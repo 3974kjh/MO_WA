@@ -85,11 +85,16 @@ describe('Q-6 렌더러 버전 불일치: 요청 단위 재렌더 (DESIGN §3-10
 		expect(out?.a).toBe('<p>옛 결과</p>');
 		expect(d.render).not.toHaveBeenCalled();
 	});
-	it('5. 24KB 초과 + 직전 캐시 없음(목록 밖 버전) → 렌더한다', async () => {
+	it('5. 24KB 초과 + 직전 캐시 없음(목록 밖 버전) → 렌더하지 않고 null(준비 중), 코드 리뷰 L-1', async () => {
 		const d = deps({ loadBody: vi.fn(async () => 'a'.repeat(RERENDER_MAX_BYTES + 1)) });
 		const out = await resolveReportRender(cols('r1', 3, 'fe14-r9'), R, {}, d);
-		expect(d.render).toHaveBeenCalledOnce();
-		expect(out?.a).toBe('<p>새 결과</p>');
+		expect(d.render).not.toHaveBeenCalled();
+		expect(out).toBeNull();
+		// 경계: 정확히 24KB는 렌더한다
+		const d2 = deps({ loadBody: vi.fn(async () => 'a'.repeat(RERENDER_MAX_BYTES)) });
+		expect((await resolveReportRender(cols('r1', 3, 'fe14-r9'), R, {}, d2))?.a).toBe(
+			'<p>새 결과</p>'
+		);
 	});
 	it('6. 목록 밖 이전 버전 캐시는 대체 표시로 쓰지 않는다', async () => {
 		const d = deps({
@@ -154,17 +159,25 @@ describe('Q-6 렌더러 버전 불일치: 요청 단위 재렌더 (DESIGN §3-10
 		expect(d.persist).toHaveBeenCalledOnce();
 		expect(d.persist).toHaveBeenCalledWith(expect.objectContaining({ a: '<p>새 결과</p>' }));
 	});
-	it('11. 일괄 재렌더·백필 스크립트가 없다(scripts/)', () => {
+	it('11. 백필은 PM 일회성 스크립트(scripts/backfill-render-cache/) 한 곳뿐이고 앱 코드는 그것을 부르지 않는다', () => {
+		// v1.3: PM 요청(2026-11-29)으로 일회성 백필을 추가했다. 그 밖의 scripts/에는 재렌더·백필이 없어야 한다
 		const files = readdirSync(join(root, 'scripts'), { recursive: true }).map(String);
 		const hits = files.filter((f) => {
 			if (!/\.(m?[jt]s|sh|sql)$/.test(f)) return false;
+			if (f.startsWith('backfill-render-cache/')) return false;
 			const src = readFileSync(join(root, 'scripts', f), 'utf8');
 			return /resolveReportRender|staleRender|rerender|backfill.*render|render.*backfill/i.test(
 				src
 			);
 		});
 		expect(hits).toEqual([]);
+		const app = readdirSync(join(root, 'src'), { recursive: true })
+			.map(String)
+			.filter((f) => /\.(ts|js|svelte)$/.test(f))
+			.filter((f) => /backfill-render-cache/.test(readFileSync(join(root, 'src', f), 'utf8')));
+		expect(app.filter((f) => !f.endsWith('staleRender.spec.ts'))).toEqual([]);
 	});
+
 	it('캐시 없음·리포트 version 불일치 → 렌더하지 않고 null(준비 중)', async () => {
 		const d = deps();
 		expect(await resolveReportRender({ body_blocks: null, toc: null }, R, {}, d)).toBeNull();

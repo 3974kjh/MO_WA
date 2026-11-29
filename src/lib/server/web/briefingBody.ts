@@ -8,7 +8,6 @@
  * 다음 upsert_report가 새 캐시를 쓴다. 그 밖(행 없음·DB 오류·리포트 version 불일치·형태 오류)은 null(준비 중 문구).
  */
 import type { RenderedReport } from '$lib/markdown/types';
-import { readStoredRender } from '$lib/server/markdown/cacheRead';
 import { renderReport } from '$lib/server/markdown/render';
 import { resolveReportRender } from '$lib/server/markdown/staleRender';
 import {
@@ -35,8 +34,7 @@ export async function readBriefingBody(
 		}
 		// 메타를 읽은 뒤 리포트가 바뀌었으면(version 다름) 쓰지 않는다
 		if (!data || data.version !== meta.version) return null;
-		const hit = readStoredRender(data, meta, STORED_RENDER_OPTIONS);
-		if (hit) return hit;
+		// 캐시 적중이면 그대로(렌더 0회). 렌더러 버전만 다를 때만 재렌더 — 검사는 resolveReportRender 안에서 한 번
 		return await resolveReportRender(data, meta, STORED_RENDER_OPTIONS, {
 			loadBody: async () => {
 				const r = await getReportBodyForRerender(repo, meta.id, meta.version);

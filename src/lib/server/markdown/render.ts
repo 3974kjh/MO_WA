@@ -15,6 +15,7 @@
 import MarkdownIt, { type PluginWithParams } from 'markdown-it';
 import containerPlugin from 'markdown-it-container';
 import type Token from 'markdown-it/lib/token.mjs';
+import type StateBlock from 'markdown-it/lib/rules_block/state_block.mjs';
 import { fromHtml } from 'hast-util-from-html';
 import { sanitize } from 'hast-util-sanitize';
 import { toHtml } from 'hast-util-to-html';
@@ -62,6 +63,40 @@ const container = containerPlugin as unknown as PluginWithParams;
 const CALLOUT_ICON = { warn: '⚠', err: '✕', info: 'ⓘ' } as const;
 type CalloutKind = keyof typeof CALLOUT_ICON;
 
+type BlockRule = (
+	state: StateBlock,
+	startLine: number,
+	endLine: number,
+	silent: boolean
+) => boolean;
+
+/**
+ * markdown-it-container 규칙을 감싸 닫는 줄을 찾지 못한 블록(문서·상위 블록 끝에서 자동으로 닫힘)의
+ * 여는·닫는 토큰에 meta.unclosed를 단다. 플러그인은 닫는 줄을 찾으면 state.line = map[1] + 1,
+ * 못 찾으면 state.line = map[1]로 둔다.
+ */
+function markUnclosed(md: MarkdownIt, ruleName: string): void {
+	const rules = (md.block.ruler as unknown as { __rules__: { name: string; fn: BlockRule }[] })
+		.__rules__;
+	const orig = rules.find((r) => r.name === ruleName)?.fn;
+	if (!orig) throw new Error(`markUnclosed: rule ${ruleName} not found`);
+	md.block.ruler.at(
+		ruleName,
+		(state, startLine, endLine, silent) => {
+			const at = state.tokens.length;
+			const ok = orig(state, startLine, endLine, silent);
+			if (!ok || silent) return ok;
+			const open = state.tokens[at];
+			if (open?.map && state.line !== open.map[1] + 1) {
+				open.meta = { unclosed: true };
+				state.tokens[state.tokens.length - 1].meta = { unclosed: true };
+			}
+			return ok;
+		},
+		{ alt: ['paragraph', 'reference', 'blockquote', 'list'] }
+	);
+}
+
 function createMd(): MarkdownIt {
 	const md = new MarkdownIt({ html: false, linkify: false, typographer: false, breaks: false });
 	// 링크 검사: markdown-it 기본(javascript:/vbscript:/file:/data: 차단)보다 좁게 — http(s)·mailto·상대 경로·#앵커만.
@@ -83,13 +118,17 @@ function createMd(): MarkdownIt {
 			return '</div></div>\n';
 		}
 	});
-	// R-FMT-14 리치 블록: 표식 div만 만들고(제목은 이스케이프), 실제 모양은 sanitize 뒤 rich.ts가 고정 값으로 만든다
+	// R-FMT-14 리치 블록: 표식 div만 만들고(제목은 이스케이프), 실제 모양은 sanitize 뒤 rich.ts가 고정 값으로 만든다.
+	// 닫는 `:::`가 없는 블록은 블록으로 보지 않는다: 여는 줄을 글자 문단으로 두고 안쪽은 보통 마크다운으로 이어진다
+	// (문서 끝까지 삼켜 A/B 구분·목차가 사라지지 않게, 코드 리뷰 M-1).
 	for (const name of RICH_CONTAINERS) {
 		md.use(container, name, {
 			validate: (params: string) => new RegExp(`^${name}(\\s|$)`).test(params.trim()),
 			render(tokens: Token[], idx: number) {
 				const t = tokens[idx];
-				if (t.nesting !== 1) return '</div>\n';
+				const unclosed = (t.meta as { unclosed?: boolean } | null)?.unclosed === true;
+				if (t.nesting !== 1) return unclosed ? '' : '</div>\n';
+				if (unclosed) return `<p>${md.utils.escapeHtml(t.markup + t.info)}</p>\n`;
 				const title = t.info.trim().slice(name.length).trim();
 				return (
 					`<div class="${name}">` +
@@ -98,6 +137,7 @@ function createMd(): MarkdownIt {
 				);
 			}
 		});
+		markUnclosed(md, `container_${name}`);
 	}
 	md.use(container, 'details', {
 		validate: (params: string) => /^details(\s|$)/.test(params.trim()),

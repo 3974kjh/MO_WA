@@ -13,7 +13,7 @@ const root = new URL('../../../../', import.meta.url).pathname;
  */
 const SNAPSHOT: Record<string, string> = {
 	'fe15-r4': '9dffc60b63362e60',
-	'fe16-r1': '21ec24dee890b23c'
+	'fe16-r1': 'e8ba16cd231b5726'
 };
 
 function rendererFingerprint(): string {

@@ -96,7 +96,7 @@ describe('R-FMT-14 :::kpi · :::tranche', () => {
 		expect(count(many, /class="k"/g)).toBe(RICH_LIMITS.kpi);
 		expect(many).toContain('class="kpi n5"');
 	});
-	it('회차: 최대 회차 대비 높이, 잘못된 비율(0·999%·글자)은 건너뜀', () => {
+	it('회차: 최대 회차 대비 높이, 잘못된 비율(0·999%·글자) 행은 그림 뒤 평문 목록으로 남는다', () => {
 		const out = html(
 			[
 				':::tranche 회차',
@@ -112,7 +112,9 @@ describe('R-FMT-14 :::kpi · :::tranche', () => {
 		expect(out).toContain('tr-bar h25');
 		expect(out).toContain('tr-bar h100');
 		expect(out).toContain('<span class="tr-c">직전가 아래</span>');
-		expect(out).not.toContain('999');
+		expect(out).toContain('<li>이상 | 999%</li>');
+		expect(out).toContain('<li>영 | 0%</li>');
+		expect(out).toContain('<li>글자 | abc</li>');
 		assertSafe(out);
 		const many = html(
 			[':::tranche', ...Array.from({ length: 14 }, (_, i) => `- ${i}회차 | 5%`), ':::'].join('\n')

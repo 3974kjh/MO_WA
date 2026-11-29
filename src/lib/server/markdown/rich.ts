@@ -76,34 +76,95 @@ function stepBox(text: string, n: number | null): Element {
 	return h('div', ['fs-box'], kids);
 }
 
-function buildFlow(box: Element): Element | null {
-	const list = firstList(box);
-	if (!list) return null;
-	const title = titleOf(box);
+/**
+ * 블록이 그림으로 바꾸지 못한 것을 담는다(R-FMT-14 (3): 내용은 하나도 사라지지 않는다).
+ * - items: 형식이 틀리거나 상한을 넘은 항목(원래 li 그대로) → 그림 바로 뒤 평문 목록
+ * - lists: 소비한 항목 안의 하위 목록(갈래로 쓰지 않은 것) → 그 뒤에 그대로
+ */
+interface Left {
+	items: Element[];
+	lists: Element[];
+}
+type Builder = (list: Element, title: string, left: Left) => Element | null;
+
+const isList = (c: ElementContent): c is Element =>
+	c.type === 'element' && (c.tagName === 'ul' || c.tagName === 'ol');
+
+/** 하위 목록(skip 제외) */
+function nestedLists(li: Element, skip?: Element): Element[] {
+	return li.children.filter((c): c is Element => isList(c) && c !== skip);
+}
+
+/** 글자로 옮기면 사라지는 내용(이미지)이 있으면 항목을 소비하지 않는다 */
+function hasMedia(n: Element): boolean {
+	for (const c of n.children) {
+		if (c.type !== 'element') continue;
+		if (c.tagName === 'img' || hasMedia(c)) return true;
+	}
+	return false;
+}
+
+/** 첫 `→` 또는 `->`에서 한 번 자른다(선형). 앞·뒤가 비면 null */
+export function splitArrow(t: string): [string, string] | null {
+	const a = t.indexOf('→');
+	const b = t.indexOf('->');
+	const i = a < 0 ? b : b < 0 ? a : Math.min(a, b);
+	if (i < 0) return null;
+	const head = t.slice(0, i).trim();
+	const tail = t.slice(i + (i === a ? 1 : 2)).trim();
+	return head && tail ? [head, tail] : null;
+}
+
+/** 첫 `:` 또는 `：`에서 한 번 자른다(선형). 앞·뒤가 비면 null */
+export function splitLabel(t: string): [string, string] | null {
+	const a = t.indexOf(':');
+	const b = t.indexOf('：');
+	const i = a < 0 ? b : b < 0 ? a : Math.min(a, b);
+	if (i < 0) return null;
+	const head = t.slice(0, i).trim();
+	const tail = t.slice(i + 1).trim();
+	return head && tail ? [head, tail] : null;
+}
+
+const buildFlow: Builder = (list, title, left) => {
 	const steps: ElementContent[] = [];
 	let nodes = 0;
 	let step = 0;
 	let emphasized = false;
 	for (const li of childEls(list, 'li')) {
-		if (nodes >= RICH_LIMITS.flowNodes) break;
 		const text = liText(li);
-		if (!text) continue;
+		if (nodes >= RICH_LIMITS.flowNodes || !text || hasMedia(li)) {
+			left.items.push(li);
+			continue;
+		}
 		nodes++;
 		if (text.startsWith('?')) {
 			const q = text.replace(/^\?\s*/, '');
 			const sub = firstList(li);
 			const branches: ElementContent[] = [];
-			for (const b of sub ? childEls(sub, 'li').slice(0, RICH_LIMITS.branches) : []) {
-				if (nodes >= RICH_LIMITS.flowNodes) break;
+			for (const b of sub ? childEls(sub, 'li') : []) {
 				const bt = liText(b);
-				if (!bt) continue;
+				if (
+					branches.length >= RICH_LIMITS.branches ||
+					nodes >= RICH_LIMITS.flowNodes ||
+					!bt ||
+					hasMedia(b)
+				) {
+					left.items.push(b);
+					continue;
+				}
 				nodes++;
-				const m = bt.match(/^(.+?)\s*(?:→|->)\s*(.+)$/);
-				const label = m ? m[1].trim() : '경우';
+				const m = splitArrow(bt);
 				branches.push(
-					h('li', ['fb'], [h('span', ['fb-l'], [txt(`${label} →`)]), stepBox(m ? m[2] : bt, null)])
+					h(
+						'li',
+						['fb'],
+						[h('span', ['fb-l'], [txt(`${m ? m[0] : '경우'} →`)]), stepBox(m ? m[1] : bt, null)]
+					)
 				);
+				left.lists.push(...nestedLists(b));
 			}
+			left.lists.push(...nestedLists(li, sub));
 			steps.push(
 				h(
 					'li',
@@ -123,10 +184,11 @@ function buildFlow(box: Element): Element | null {
 			);
 		} else {
 			step++;
-			const bang = /^!\s*/.test(text);
+			const bang = text.startsWith('!');
 			const em = bang && !emphasized;
 			if (em) emphasized = true;
 			steps.push(h('li', em ? ['fs', 'em'] : ['fs'], [stepBox(text.replace(/^!\s*/, ''), step)]));
+			left.lists.push(...nestedLists(li));
 		}
 	}
 	if (!steps.length) return null;
@@ -139,20 +201,20 @@ function buildFlow(box: Element): Element | null {
 		out,
 		title ? { role: 'group' } : { role: 'group', ariaLabel: '흐름도' }
 	);
-}
+};
 
-function buildKpi(box: Element): Element | null {
-	const list = firstList(box);
-	if (!list) return null;
+const buildKpi: Builder = (list, _title, left) => {
 	const items: ElementContent[] = [];
 	for (const li of childEls(list, 'li')) {
-		if (items.length >= RICH_LIMITS.kpi) break;
-		const m = liText(li).match(/^(.+?)\s*[:：]\s*(.+)$/);
-		if (!m) continue;
-		const [v, ...sub] = m[2].split(/\s·\s/);
+		const m = items.length < RICH_LIMITS.kpi && !hasMedia(li) ? splitLabel(liText(li)) : null;
+		if (!m) {
+			left.items.push(li);
+			continue;
+		}
+		const [v, ...sub] = m[1].split(/\s·\s/);
 		const sv = signOf(v);
 		const kids: ElementContent[] = [
-			h('dt', ['k-l'], [txt(m[1].trim())]),
+			h('dt', ['k-l'], [txt(m[0])]),
 			h('dd', sv ? ['k-v', sv] : ['k-v'], [txt(v.trim())])
 		];
 		if (sub.length) {
@@ -160,27 +222,29 @@ function buildKpi(box: Element): Element | null {
 			kids.push(h('dd', ss ? ['k-s', ss] : ['k-s'], [txt(sub.join(' · ').trim())]));
 		}
 		items.push(h('div', ['k'], kids));
+		left.lists.push(...nestedLists(li));
 	}
 	if (!items.length) return null;
 	const n = items.length;
 	return h('div', ['kpi-wrap'], [h('dl', ['kpi', n <= 4 ? `n${n}` : 'n5'], items)]);
-}
+};
 
 const PCT = /^(\d{1,3}(?:\.\d)?)%$/;
 
-function buildTranche(box: Element): Element | null {
-	const list = firstList(box);
-	if (!list) return null;
+const buildTranche: Builder = (list, title, left) => {
 	const rows: { name: string; pct: string; p: number; cond?: string }[] = [];
 	for (const li of childEls(list, 'li')) {
-		if (rows.length >= RICH_LIMITS.tranche) break;
 		const [name, pct, ...cond] = liText(li)
 			.split(/\s\|\s/)
 			.map((s) => s.trim());
 		const m = (pct ?? '').match(PCT);
 		const p = m ? Number(m[1]) : NaN;
-		if (!name || !m || !(p > 0 && p <= 100)) continue;
+		if (rows.length >= RICH_LIMITS.tranche || hasMedia(li) || !name || !m || !(p > 0 && p <= 100)) {
+			left.items.push(li);
+			continue;
+		}
 		rows.push({ name, pct: pct!, p, cond: cond.length ? cond.join(' | ') : undefined });
+		left.lists.push(...nestedLists(li));
 	}
 	if (!rows.length) return null;
 	const max = Math.max(...rows.map((r) => r.p));
@@ -197,12 +261,34 @@ function buildTranche(box: Element): Element | null {
 			]
 		);
 	});
-	const title = titleOf(box);
 	return h(
 		'figure',
 		['tranche-fig'],
 		[...(title ? [h('figcaption', ['flow-cap'], [txt(title)])] : []), h('ol', ['tranche'], cols)]
 	);
+};
+
+/**
+ * 블록 하나를 그린다. 첫 목록만 그림이 되고, 블록 안의 다른 내용(문단·다른 목록·표 등)은
+ * 원래 순서대로 그림 앞뒤에 남는다. 그린 항목이 0개면 null(호출부가 블록 전체를 평문으로 푼다).
+ */
+function buildBlock(box: Element, builder: Builder): ElementContent[] | null {
+	const list = firstList(box);
+	if (!list) return null;
+	const left: Left = { items: [], lists: [] };
+	const fig = builder(list, titleOf(box), left);
+	if (!fig) return null;
+	const out: ElementContent[] = [];
+	for (const c of box.children) {
+		if (c === list) {
+			out.push(fig);
+			if (left.items.length) out.push(h('ul', null, left.items));
+			out.push(...left.lists);
+		} else if (!(c.type === 'element' && hasClass(c, 'flow-title'))) {
+			out.push(c);
+		}
+	}
+	return out;
 }
 
 /** 그리지 못한 블록: 표식 div를 풀고 원래 내용(제목은 문단)으로 되돌린다 */
@@ -236,12 +322,6 @@ function badgeChildren(n: Element): void {
 		n.children.splice(i, 1, ...parts);
 		i += parts.length - 1;
 	}
-}
-function badgeTree(n: Element): void {
-	visit(n, 'element', (e) => {
-		if (e.tagName === 'code' || e.tagName === 'pre') return SKIP;
-		badgeChildren(e);
-	});
 }
 
 function toCallout(n: Element): void {
@@ -307,23 +387,19 @@ export function applyRich(tree: Root): void {
 			case 'pre':
 				return SKIP;
 			case 'div': {
-				const kind = hasClass(n, 'flow')
-					? 'flow'
+				const builder = hasClass(n, 'flow')
+					? buildFlow
 					: hasClass(n, 'kpi')
-						? 'kpi'
+						? buildKpi
 						: hasClass(n, 'tranche')
-							? 'tranche'
+							? buildTranche
 							: null;
-				if (!kind || !p || i === undefined) break;
-				const out = kind === 'flow' ? buildFlow(n) : kind === 'kpi' ? buildKpi(n) : buildTranche(n);
-				if (out) {
-					badgeTree(out);
-					p.children[i] = out;
-					return [SKIP, i + 1];
-				}
-				const back = unwrap(n);
-				p.children.splice(i, 1, ...back);
-				return i; // 풀어 놓은 원래 내용을 이어서 순회
+				if (!builder || !p || i === undefined) break;
+				const nodes = buildBlock(n, builder) ?? unwrap(n);
+				p.children.splice(i, 1, ...nodes);
+				// 옛 표식 div 안으로는 내려가지 않고(SKIP), 바꿔 넣은 노드를 i부터 한 번씩 순회한다
+				// (그림 안 배지, 남긴 원래 내용의 체크·표·배지). 같은 노드를 두 번 처리하지 않는다.
+				return [SKIP, i];
 			}
 			case 'blockquote':
 				toCallout(n);

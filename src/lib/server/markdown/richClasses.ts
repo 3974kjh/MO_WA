@@ -115,16 +115,66 @@ export function isAllowedRichClass(c: string): boolean {
 }
 
 /**
- * 저장된 HTML의 모든 class 값이 허용 목록 안인지(캐시 읽기 시 검사, §3-11).
- * 태그 안에서만 본다: toHtml은 본문 글자의 `<`를 `&lt;`로, 속성 값의 `"`를 `&#x22;`로 바꾸므로
- * 글자로 쓴 `class="…"`는 태그 조각 안의 실제 속성으로 잡히지 않는다(정상 캐시를 잘못 거부하지 않음).
+ * 저장된 HTML의 모든 class 값이 허용 목록 안인지(캐시 읽기 시 검사, §3-11). 코드 리뷰 L-2.
+ * 직렬화기(hast-util-to-html) 출력 모양을 엄격하게 따르는 선형 토크나이저다:
+ * - 태그 이름 뒤 속성을 하나씩 읽는다(큰따옴표·작은따옴표·따옴표 없는 값 모두). 따옴표 안의 `>`는 태그를 끝내지 않는다.
+ * - 속성 이름은 대소문자를 가리지 않는다(`CLASS=`도 class).
+ * - class 값은 큰따옴표 형식만 받는다. 작은따옴표·따옴표 없는 class, 값 없는 class, 같은 태그의 class 두 번은 실패.
+ * - 태그가 닫히지 않거나 형식이 어긋나면 실패.
+ * 본문 글자의 `<`는 `&lt;`로 직렬화되므로 글자로 쓴 `class="…"`는 태그로 읽히지 않는다.
  */
 export function htmlClassesAllowed(html: string): boolean {
-	for (const tag of html.matchAll(/<[a-zA-Z][^>]*>/g)) {
-		if (!tag[0].includes('class="')) continue;
-		for (const m of tag[0].matchAll(/\sclass="([^"]*)"/g)) {
-			for (const c of m[1].split(/\s+/)) if (c && !isAllowedRichClass(c)) return false;
+	const n = html.length;
+	let i = 0;
+	while (i < n) {
+		const lt = html.indexOf('<', i);
+		if (lt < 0) return true;
+		i = lt + 1;
+		const c0 = html.charCodeAt(i);
+		const isAlpha = (c: number) => (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
+		if (!isAlpha(c0)) continue; // `</x>`·`<!--` 등은 속성이 없다
+		while (i < n && !isSpace(html.charCodeAt(i)) && html[i] !== '>' && html[i] !== '/') i++;
+		let seenClass = false;
+		for (;;) {
+			while (i < n && (isSpace(html.charCodeAt(i)) || html[i] === '/')) i++;
+			if (i >= n) return false;
+			if (html[i] === '>') {
+				i++;
+				break;
+			}
+			const nameStart = i;
+			while (i < n && !isSpace(html.charCodeAt(i)) && !'>/="\''.includes(html[i])) i++;
+			const name = html.slice(nameStart, i).toLowerCase();
+			if (!name) return false;
+			while (i < n && isSpace(html.charCodeAt(i))) i++;
+			let value: string | null = null;
+			let quoted = false;
+			if (html[i] === '=') {
+				i++;
+				while (i < n && isSpace(html.charCodeAt(i))) i++;
+				const q = html[i];
+				if (q === '"' || q === "'") {
+					const end = html.indexOf(q, i + 1);
+					if (end < 0) return false;
+					value = html.slice(i + 1, end);
+					quoted = q === '"';
+					i = end + 1;
+				} else {
+					const vs = i;
+					while (i < n && !isSpace(html.charCodeAt(i)) && html[i] !== '>') i++;
+					value = html.slice(vs, i);
+				}
+			}
+			if (name === 'class') {
+				if (seenClass || value === null || !quoted) return false;
+				seenClass = true;
+				for (const c of value.split(/\s+/)) if (c && !isAllowedRichClass(c)) return false;
+			}
 		}
 	}
 	return true;
+}
+
+function isSpace(c: number): boolean {
+	return c === 32 || c === 9 || c === 10 || c === 12 || c === 13;
 }
