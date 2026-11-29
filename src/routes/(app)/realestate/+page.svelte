@@ -4,9 +4,13 @@
 	 * ④ 관심 단지·⑤ 지도 탭(시안 realestate-map.html). 브리핑·시세·청약은 자료원이 아직 없어 빈 상태 골격이다.
 	 * - 지도 코드(ComplexMap)는 지도 탭을 열 때, 키와 좌표가 있을 때만 import()한다 → 이 라우트 동기 클로저에 지도 코드·SDK 없음.
 	 * - 표시 전용: 쓰기 액션 없음.
+	 * - v1.7.9 지도↔카드 연동(handoff §25): `?sel=<id>`가 지속 선택(지도 핀·관심 단지 카드), `&go=1`은 다른 탭 버튼에서
+	 *   막 넘어온 도착(카드 스크롤·하이라이트 / 지도 이동·링). 도착을 처리하면 go를 지운다(replaceState, 다시 불러오기 없음).
+	 *   하위 탭 링크도 sel을 이어 붙여 탭을 바꿔도 같은 단지가 선택돼 있다. 서버 load는 그대로(sel은 화면에서만 읽음).
 	 */
-	import { invalidateAll } from '$app/navigation';
+	import { invalidateAll, replaceState } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import type { PageData } from './$types';
 	import Banner from '$lib/components/ui/Banner.svelte';
 	import Card from '$lib/components/ui/Card.svelte';
@@ -15,15 +19,36 @@
 	import MapTab from '$lib/components/realestate/MapTab.svelte';
 	import WatchTab from '$lib/components/realestate/WatchTab.svelte';
 	import { formatKstShort } from '$lib/format/datetime';
-	import { RE_TABS, type RealestateTab } from '$lib/realestate/view';
+	import {
+		RE_TABS,
+		parseRealestateSel,
+		realestateHref,
+		type RealestateTab
+	} from '$lib/realestate/view';
 
 	let { data }: { data: PageData } = $props();
 	let tab = $derived(data.query.tab);
+	let selq = $derived(parseRealestateSel(page.url.searchParams));
 
-	const href = (t: RealestateTab, c?: string) =>
-		`${resolve('/(app)/realestate')}?tab=${t}${c ? `&c=${encodeURIComponent(c)}` : ''}`;
-	const watchHref = (id: string) => href('watch', id || undefined);
-	const mapHref = (id: string) => href('map', id);
+	const base = resolve('/(app)/realestate');
+	/** 하위 탭 링크: 단지 탭끼리는 지금 선택(sel)을 이어 간다 */
+	const tabHref = (t: RealestateTab) =>
+		realestateHref(base, t, { sel: t === 'watch' || t === 'map' ? selq.sel : null });
+	/** 지도 → 관심 단지 카드(도착). id가 비면 그냥 관심 단지 탭 */
+	const watchHref = (id: string) => realestateHref(base, 'watch', { sel: id || null, go: !!id });
+	/** 카드 → 지도(도착) */
+	const mapHref = (id: string) => realestateHref(base, 'map', { sel: id, go: true });
+
+	/** 선택이 바뀌면 주소의 sel을 맞추고 go(도착 1회)는 지운다. 다시 불러오지 않는다(shallow) */
+	function syncSel(id: string | null) {
+		const u = new URL(page.url);
+		if (id) u.searchParams.set('sel', id);
+		else u.searchParams.delete('sel');
+		u.searchParams.delete('go');
+		if (u.search === page.url.search) return;
+		// eslint-disable-next-line svelte/no-navigation-without-resolve -- 같은 주소(resolve 결과)에 쿼리만 바꾼다
+		replaceState(u.pathname + u.search, page.state);
+	}
 
 	const EMPTY: Record<'brief' | 'trend' | 'subs', { title: string; desc: string }> = {
 		brief: {
@@ -46,7 +71,7 @@
 <nav class="subnav" aria-label="부동산 하위 탭">
 	{#each RE_TABS as t (t.id)}
 		<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- 주소는 page의 href()가 resolve('/(app)/realestate')에 ?tab을 붙여 만든 것 -->
-		<a href={href(t.id)} aria-current={tab === t.id ? 'page' : undefined}>{t.label}</a>
+		<a href={tabHref(t.id)} aria-current={tab === t.id ? 'page' : undefined}>{t.label}</a>
 	{/each}
 </nav>
 
@@ -79,13 +104,22 @@
 		</div>
 	{/if}
 	{#if tab === 'watch'}
-		<WatchTab items={data.items} openId={data.query.c} {mapHref} />
+		<WatchTab
+			items={data.items}
+			openId={data.query.c}
+			selId={selq.sel}
+			arrive={selq.go}
+			onsel={syncSel}
+			{mapHref}
+		/>
 	{:else}
 		<MapTab
 			items={data.items}
 			mapKeyId={data.mapKeyId}
 			asOfText={data.priceAsOf ? `${data.priceAsOf} 기준` : ''}
-			initialId={data.query.c}
+			initialId={selq.sel ?? data.query.c}
+			arrive={selq.go}
+			onsel={syncSel}
 			{watchHref}
 		/>
 	{/if}

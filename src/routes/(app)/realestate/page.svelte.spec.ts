@@ -2,12 +2,36 @@
  * FE-12 /realestate(client): 5탭 · 키 없음 폴백(네트워크 요청 없음) · 목록 대안 · 모바일 목록|지도 전환·시트 · 빈/오류 상태.
  * 키가 있는 경로(지도 상태기계)는 ComplexMap.svelte.spec.ts에서 가짜 SDK로 본다.
  */
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { page } from 'vitest/browser';
 import { flushSync } from 'svelte';
 import { buildComplexMapModel, type ComplexRow } from '$lib/maps/points';
 import Page from './+page.svelte';
+
+// 주소(sel·go)는 $app/state에서 읽고, 선택 동기화는 replaceState(얕은 이동)로 쓴다
+const nav = vi.hoisted(() => ({
+	replaceState: vi.fn<(url: string, state: unknown) => void>(),
+	invalidateAll: vi.fn(async () => {}),
+	goto: vi.fn(async () => {})
+}));
+const pageMock = vi.hoisted(() => ({
+	url: new URL('http://localhost/realestate?tab=map'),
+	state: {}
+}));
+// afterNavigate: 실제 SvelteKit처럼 마운트 직후(첫 이동 완료) 한 번 부른다
+vi.mock('$app/navigation', async () => {
+	const { onMount } = await import('svelte');
+	return { ...nav, afterNavigate: (fn: () => void) => onMount(() => fn()) };
+});
+vi.mock('$app/state', () => ({ page: pageMock }));
+const at = (search: string) => {
+	pageMock.url = new URL(`http://localhost/realestate${search}`);
+};
+beforeEach(() => {
+	nav.replaceState.mockClear();
+	at('?tab=map');
+});
 
 const row = (o: Partial<ComplexRow>): ComplexRow => ({
 	id: '00000000-0000-4000-8000-000000000001',
@@ -111,7 +135,8 @@ describe('FE-12 /realestate 탭', () => {
 		const grid = document.querySelector('[data-testid="watch-cards"]') as HTMLElement;
 		expect(getComputedStyle(grid).gridTemplateColumns.split(' ')).toHaveLength(2);
 		expect(grid.querySelectorAll('article').length).toBeGreaterThan(0);
-		expect(grid.querySelector('a[href*="tab=map&c="]')).not.toBeNull();
+		const go = grid.querySelector('a[href*="tab=map&sel="]') as HTMLAnchorElement;
+		expect(new URL(go.href).searchParams.get('go')).toBe('1');
 		r.unmount();
 		await page.viewport(414, 896);
 		const r2 = render(Page, { data: data({ query: { tab: 'watch', c: null } }) });
@@ -452,6 +477,130 @@ describe('FE-12 /realestate 모바일 목록|지도 전환·시트', () => {
 		flushSync();
 		await new Promise((res) => setTimeout(res, 50));
 		expect(document.querySelector('[role="dialog"]')).toBeNull();
+		r.unmount();
+	});
+});
+
+describe('지도 → 관심 단지 카드 도착(v1.7.9 §25-A)', () => {
+	const ID2 = '00000000-0000-4000-8000-000000000002';
+	const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+	const cardOf = (id: string) =>
+		document.querySelector(`#w-${id} [data-testid="watch-card"]`) as HTMLElement;
+	const liveText = () =>
+		[...document.querySelectorAll('[role="status"][aria-live="polite"]')]
+			.map((e) => e.textContent)
+			.join('|');
+
+	it('?sel=&go=1: 카드 가운데로 스크롤·제목 포커스·지속 선택(윤곽·틴트·칩·aria-current)·안내, 주소의 go는 지운다', async () => {
+		await page.viewport(768, 500);
+		const spy = vi.spyOn(Element.prototype, 'scrollIntoView');
+		at(`?tab=watch&sel=${ID2}&go=1`);
+		const r = render(Page, { data: data({ query: { tab: 'watch', c: null } }) });
+		await sleep(50);
+		flushSync();
+		const card = cardOf(ID2);
+		expect(spy).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' });
+		expect(spy.mock.contexts.at(-1)).toBe(document.getElementById(`w-${ID2}`));
+		expect(card.getAttribute('aria-current')).toBe('true');
+		expect(card.querySelector('.picked')?.textContent).toBe('지도에서 선택');
+		expect(document.activeElement).toBe(card.querySelector('h3'));
+		expect(liveText()).toContain('나단지 선택됨');
+		expect(nav.replaceState).toHaveBeenLastCalledWith(
+			`/realestate?tab=watch&sel=${ID2}`,
+			expect.anything()
+		);
+		// 테스트 환경엔 tokens.css가 없어 라이트 값만 심는다
+		const tok = document.createElement('style');
+		tok.textContent =
+			':root{--color-accent:#0B6E67;--color-accent-soft:#DDF1EE;--color-surface:#FFFFFF}';
+		document.head.append(tok);
+		const cs = getComputedStyle(card);
+		expect([cs.outlineStyle, cs.outlineWidth, cs.outlineOffset]).toEqual(['solid', '2px', '-1px']);
+		// 다른 카드는 선택 표시가 없고, 윤곽(outline)이라 크기가 같다
+		const other = document.querySelector(
+			'[data-testid="watch-card"]:not([aria-current])'
+		) as HTMLElement;
+		expect(other.querySelector('.picked')).toBeNull();
+		expect(card.getBoundingClientRect().width).toBe(other.getBoundingClientRect().width);
+		expect(cs.backgroundColor).not.toBe(getComputedStyle(other).backgroundColor);
+		// 스크롤이 끝나면 하이라이트 1회(1.2s)
+		await sleep(800);
+		flushSync();
+		expect(card.classList.contains('arrive')).toBe(true);
+		expect(getComputedStyle(card).animationName).toContain('sel-arrive');
+		expect(getComputedStyle(card).animationDuration).toBe('1.2s');
+		expect(getComputedStyle(card).animationIterationCount).toBe('1');
+		tok.remove();
+		spy.mockRestore();
+		r.unmount();
+	});
+
+	it('reduced-motion이면 즉시 점프하고 하이라이트 페이드 없이 최종 상태만', async () => {
+		await page.viewport(768, 500);
+		const real = window.matchMedia.bind(window);
+		const mm = vi
+			.spyOn(window, 'matchMedia')
+			.mockImplementation((q: string) =>
+				q.includes('prefers-reduced-motion')
+					? ({ ...real(q), matches: true, media: q } as MediaQueryList)
+					: real(q)
+			);
+		const spy = vi.spyOn(Element.prototype, 'scrollIntoView');
+		at(`?tab=watch&sel=${ID2}&go=1`);
+		const r = render(Page, { data: data({ query: { tab: 'watch', c: null } }) });
+		await sleep(800);
+		flushSync();
+		expect(spy).toHaveBeenCalledWith({ block: 'center', behavior: 'auto' });
+		expect(cardOf(ID2).getAttribute('aria-current')).toBe('true');
+		expect(cardOf(ID2).classList.contains('arrive')).toBe(false);
+		spy.mockRestore();
+		mm.mockRestore();
+		r.unmount();
+	});
+
+	it('go 없이 sel만(탭을 바꿔 선택 유지): 선택만 보이고 스크롤·포커스·주소 변경 없음 · Esc로 해제', async () => {
+		await page.viewport(768, 900);
+		const spy = vi.spyOn(Element.prototype, 'scrollIntoView');
+		at(`?tab=watch&sel=${ID2}`);
+		const r = render(Page, { data: data({ query: { tab: 'watch', c: null } }) });
+		await sleep(50);
+		flushSync();
+		expect(cardOf(ID2).getAttribute('aria-current')).toBe('true');
+		expect(spy).not.toHaveBeenCalled();
+		expect(nav.replaceState).not.toHaveBeenCalled();
+		expect(document.activeElement?.closest('[data-testid="watch-card"]')).toBeNull();
+		window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+		flushSync();
+		expect(cardOf(ID2).getAttribute('aria-current')).toBeNull();
+		expect(cardOf(ID2).querySelector('.picked')).toBeNull();
+		expect(nav.replaceState).toHaveBeenLastCalledWith('/realestate?tab=watch', expect.anything());
+		expect(liveText()).toContain('나단지 선택 해제');
+		spy.mockRestore();
+		r.unmount();
+	});
+
+	it('선택된 카드를 다시 탭하면 선택을 풀고 점수 근거 시트를 연다', async () => {
+		await page.viewport(768, 900);
+		at(`?tab=watch&sel=${ID2}`);
+		const r = render(Page, { data: data({ query: { tab: 'watch', c: null } }) });
+		flushSync();
+		(cardOf(ID2).querySelector('button.opener') as HTMLElement).click();
+		flushSync();
+		expect(cardOf(ID2).getAttribute('aria-current')).toBeNull();
+		expect(document.querySelector('[data-testid="score-sheet"]')).not.toBeNull();
+		r.unmount();
+	});
+
+	it('하위 탭 링크는 단지 탭(관심 단지·지도)끼리 선택(sel)을 이어 간다', async () => {
+		at(`?tab=watch&sel=${ID2}`);
+		const r = render(Page, { data: data({ query: { tab: 'watch', c: null } }) });
+		const links = [...document.querySelectorAll('.subnav a')] as HTMLAnchorElement[];
+		const sel = (t: string) =>
+			new URL(links.find((a) => new URL(a.href).searchParams.get('tab') === t)!.href).searchParams;
+		expect(sel('map').get('sel')).toBe(ID2);
+		expect(sel('watch').get('sel')).toBe(ID2);
+		expect(sel('map').get('go')).toBeNull();
+		expect(sel('brief').get('sel')).toBeNull();
 		r.unmount();
 	});
 });

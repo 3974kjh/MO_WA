@@ -113,15 +113,17 @@ export function autoPanDy(
 	map: { w: number; h: number },
 	pc: boolean
 ): number {
-	const { x, y, pinH } = pin;
+	const { x, y, pinH, tear } = pin;
 	const h = card.h;
 	if (pc) {
-		const up = y - pinH * 1.14 - 18 - h >= 8;
+		// 위쪽 판정은 placeCard와 같은 핀 끝(tipTop) 기준: 동그라미·마름모 핀은 중심 −16, 카드 간격 12
+		const offTop = tear ? pinH * 1.14 + 18 : 28;
+		const up = y - offTop - h >= 8;
 		const down = y + 14 + 12 + h <= map.h - 30;
 		const sideR = x + 34 + CARD_W <= map.w - 8;
 		const sideL = x - 34 - CARD_W >= 8;
 		if (up || down || sideR || sideL) return 0;
-		return Math.min(map.h - 40, pinH * 1.14 + 18 + h + 12) - y;
+		return Math.min(map.h - 40, offTop + h + 12) - y;
 	}
 	const lim = map.h - (h + 34) - 16 - 26;
 	let dy = 0;

@@ -14,7 +14,8 @@
 		selectedId,
 		onselect,
 		fallback = false,
-		hint = ''
+		hint = '',
+		onhover
 	}: {
 		items: ComplexItem[];
 		selectedId: string | null;
@@ -22,6 +23,8 @@
 		fallback?: boolean;
 		/** 행 읽기 이름 끝에 붙는 안내(겹친 단지 목록: '정보를 열려면 누르세요') */
 		hint?: string;
+		/** PC 행 hover → 지도 핀 미리보기(§25-C). 떠나면 null */
+		onhover?: (id: string | null) => void;
 	} = $props();
 
 	const nf = new Intl.NumberFormat('ko-KR');
@@ -52,6 +55,8 @@
 				aria-label={label(it)}
 				data-id={it.id}
 				onclick={() => onselect(it.id)}
+				onpointerenter={onhover ? (e) => e.pointerType === 'mouse' && onhover(it.id) : undefined}
+				onpointerleave={onhover ? () => onhover(null) : undefined}
 			>
 				<TierGlyph tier={it.tier} size={28} />
 				<span class="grow" aria-hidden="true">

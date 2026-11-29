@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { COMPLEX_TABS, parseRealestateQuery, RE_TABS } from './view';
+import {
+	COMPLEX_TABS,
+	parseRealestateQuery,
+	parseRealestateSel,
+	realestateHref,
+	RE_TABS
+} from './view';
 
 const q = (s: string) => parseRealestateQuery(new URLSearchParams(s));
 
@@ -28,5 +34,33 @@ describe('FE-12 /realestate 주소', () => {
 		);
 		expect(q('c=../x').c).toBeNull();
 		expect(q('').c).toBeNull();
+	});
+});
+
+describe('v1.7.9 sel·go(지도↔카드 연동)', () => {
+	const U = '00000000-0000-4000-8000-0000000000AB';
+	it('sel은 uuid만(소문자), go=1은 sel이 있을 때만', () => {
+		expect(parseRealestateSel(new URLSearchParams(`sel=${U}&go=1`))).toEqual({
+			sel: U.toLowerCase(),
+			go: true
+		});
+		expect(parseRealestateSel(new URLSearchParams(`sel=${U}`))).toEqual({
+			sel: U.toLowerCase(),
+			go: false
+		});
+		expect(parseRealestateSel(new URLSearchParams('sel=<b>&go=1'))).toEqual({
+			sel: null,
+			go: false
+		});
+		expect(parseRealestateSel(new URLSearchParams('go=1'))).toEqual({ sel: null, go: false });
+	});
+	it('주소: tab → c → sel → go 순, 없는 값은 붙이지 않는다', () => {
+		expect(realestateHref('/realestate', 'map')).toBe('/realestate?tab=map');
+		expect(realestateHref('/realestate', 'map', { sel: 'x', go: true })).toBe(
+			'/realestate?tab=map&sel=x&go=1'
+		);
+		expect(realestateHref('/realestate', 'watch', { sel: null, go: true })).toBe(
+			'/realestate?tab=watch'
+		);
 	});
 });

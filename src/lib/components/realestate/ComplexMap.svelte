@@ -732,6 +732,57 @@
 		placeCardSoon();
 	}
 
+	/** 도착 이동의 최소 줌(handoff §25-B: max(현재, 16)) */
+	const ARRIVE_ZOOM = 16;
+	const ARRIVE_RING_MS = 900;
+	const prefersReduced = () =>
+		typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+	const pinEl = (id: string) => [...ents.values()].find((e) => e.el.dataset.id === id)?.el;
+
+	/**
+	 * 카드 → 지도 도착(§25-B). 선택은 부모가 이미 selectedId로 넘긴 상태여야 한다(선택 핀은 묶음에서 빠짐).
+	 * 줌 max(현재,16) → 그 단지로 중심 → 아래쪽이 시트로 가려지면(insetBottom px) 그 절반만큼 중심을 내려 핀이
+	 * 보이는 영역 가운데에 오게 → 핀 아래 accent 링 1회(reduced-motion이면 생략) → PC는 핀 카드 제목으로 포커스.
+	 * PC 핀 카드가 핀을 가리면 카드가 다 그려진 뒤(2프레임) autoPan으로 한 번 더 민다.
+	 */
+	export function arrive(id: string, o: { insetBottom?: number; focusCard?: boolean } = {}) {
+		const it = items.find((i) => i.id === id);
+		if (!map || !ns || !it) return false;
+		const z = Math.min(MAX_ZOOM, Math.max(map.getZoom(), ARRIVE_ZOOM));
+		if (z !== map.getZoom()) map.setZoom(z, false);
+		map.setCenter(latLng(it.lat, it.lng));
+		const dy = Math.round((o.insetBottom ?? 0) / 2);
+		if (dy > 0) map.panBy(new ns.Point(0, dy));
+		render();
+		placeCardSoon();
+		// 카드 내용이 다 그려진 높이로 한 번 더: 핀을 가리면 밀고(autoPan) 다시 놓는다
+		void tick().then(() =>
+			requestAnimationFrame(() =>
+				requestAnimationFrame(() => {
+					autoPan();
+					placeCardNow();
+				})
+			)
+		);
+		const el = pinEl(id);
+		if (el && !prefersReduced()) {
+			el.classList.remove('arrive');
+			void el.offsetWidth; // 같은 핀에 다시 도착해도 처음부터
+			el.classList.add('arrive');
+			setTimeout(() => el.classList.remove('arrive'), ARRIVE_RING_MS + 100);
+		}
+		if (o.focusCard) focusCardTitle();
+		return true;
+	}
+
+	let previewId: string | null = null;
+	/** PC 목록 행 hover → 핀 1.08 미리보기(§25-C). null이면 끔 */
+	export function preview(id: string | null) {
+		if (previewId) pinEl(previewId)?.classList.remove('pv');
+		previewId = id;
+		if (id) pinEl(id)?.classList.add('pv');
+	}
+
 	/** 숨겨 둔 지도가 다시 보일 때(모바일 목록→지도) 크기를 다시 재게 한다 */
 	export function refresh() {
 		if (!map || !ns) return;
@@ -1077,6 +1128,49 @@
 	}
 	.rm-map :global(.rm-pin.sel:hover svg.sh) {
 		transform: scale(1.14);
+	}
+	/* §25-C 목록 행 hover 미리보기 */
+	.rm-map :global(.rm-pin.pv:not(.sel) svg.sh) {
+		transform: scale(1.08);
+	}
+	/* §25-B 도착 링: 핀 바닥(물방울 끝·도형 가운데)에서 지름 44→72, 불투명 .35→0, 900ms 1회.
+	   isolation으로 링(z -1)이 핀 버튼 안에서만 핀 모양 아래에 깔린다 */
+	.rm-map :global(.rm-pin.arrive) {
+		isolation: isolate;
+	}
+	.rm-map :global(.rm-pin.arrive::after) {
+		content: '';
+		position: absolute;
+		left: 50%;
+		top: 50%;
+		width: 44px;
+		height: 44px;
+		margin: -22px 0 0 -22px;
+		border-radius: 50%;
+		background: var(--color-accent);
+		opacity: 0;
+		pointer-events: none;
+		z-index: -1;
+		animation: rm-arrive 900ms ease-out 1;
+	}
+	.rm-map :global(.rm-pin.g-top.arrive::after),
+	.rm-map :global(.rm-pin.g-target.arrive::after) {
+		top: 100%;
+	}
+	@keyframes -global-rm-arrive {
+		from {
+			transform: scale(1);
+			opacity: 0.35;
+		}
+		to {
+			transform: scale(1.6364); /* 72 / 44 */
+			opacity: 0;
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.rm-map :global(.rm-pin.arrive::after) {
+			display: none;
+		}
 	}
 	@media (prefers-reduced-motion: no-preference) {
 		.rm-map :global(svg.sh) {

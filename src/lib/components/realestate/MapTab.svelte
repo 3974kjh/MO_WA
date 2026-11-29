@@ -13,8 +13,12 @@
 	 * - 모바일(<640): [목록|지도] 전환. 지도 모드는 탭 줄·전환 바 아래~하단 탭바 위를 고정 높이로 채우고 페이지 스크롤을 잠근다.
 	 *   정보는 시트(Sheet bottom). PC는 핀 카드(ComplexMap), 태블릿은 지도 칸 아래 카드.
 	 * - 표시 전용: 쓰기 액션 없음.
+	 * - v1.7.9(handoff §25-B) 카드 → 지도: `arrive`(주소 ?sel=&go=1)면 그 단지로 이동(줌 max(현재,16))·선택 핀 링 1회·
+	 *   정보(PC 핀 카드 / 태블릿 지도 칸 아래 카드 / 모바일 시트)를 연다. 지도 청크·SDK가 아직이면 기다렸다가 준비되면 한 번
+	 *   실행한다(그동안 스켈레톤). 핀·행 선택은 onsel로 주소 sel에 맞춰 관심 단지 카드도 같은 선택을 보인다.
+	 *   PC 행 hover = 핀 1.08 미리보기, 핀 선택 = 목록 칸 안에서 그 행이 보이게.
 	 */
-	import { onMount, tick } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import Layers from '@lucide/svelte/icons/layers';
 	import List from '@lucide/svelte/icons/list';
@@ -46,6 +50,8 @@
 		mapKeyId,
 		asOfText = '',
 		initialId = null,
+		arrive = false,
+		onsel,
 		watchHref,
 		loadMapChunk,
 		chunkTimeoutMs = LOAD_TIMEOUT_MS
@@ -54,6 +60,10 @@
 		mapKeyId: string | null;
 		asOfText?: string;
 		initialId?: string | null;
+		/** 카드의 [지도에서 위치 보기]로 막 넘어옴(?go=1): 지도가 준비되면 initialId로 한 번 이동 */
+		arrive?: boolean;
+		/** 선택이 바뀜(주소 sel 동기화) */
+		onsel?: (id: string | null) => void;
 		watchHref: (id: string) => string;
 		/** 시험용. 기본은 ComplexMap 청크를 lazyImport로 받는다 */
 		loadMapChunk?: () => Promise<{ default: MapComponent }>;
@@ -90,6 +100,9 @@
 	let live = $state('');
 	let mapApi = $state<MapApi>();
 	let barEl = $state<HTMLDivElement>();
+	/** 지도 준비 전에 들어온 이동 요청(카드 → 지도). 준비되면 한 번 실행하고 비운다 */
+	// svelte-ignore state_referenced_locally
+	let pendingArrive = $state<string | null>(arrive && picked ? picked : null);
 
 	const isMobile = new MediaQuery('max-width: 639px', false);
 
@@ -161,6 +174,80 @@
 		};
 	});
 
+	// 지도가 준비되면(청크 + SDK + 첫 타일) 대기 중인 이동을 한 번 실행
+	$effect(() => {
+		const id = pendingArrive;
+		if (!id || mapStatus !== 'ready' || !mapApi) return;
+		untrack(() => {
+			pendingArrive = null;
+			void arriveOnMap(id);
+		});
+	});
+	// 지도를 못 쓰면(폴백) 이동은 버리고 목록 행 선택만 남긴다
+	$effect(() => {
+		if (fallback && untrack(() => pendingArrive)) {
+			pendingArrive = null;
+			untrack(() => onsel?.(picked));
+		}
+	});
+	// 선택이 바뀌면 주소 sel을 맞춘다(첫 값은 주소에서 왔으니 건너뜀). 다른 단지를 고르면 대기 이동은 취소
+	let selSynced = false;
+	$effect(() => {
+		const id = picked;
+		if (!selSynced) {
+			selSynced = true;
+			return;
+		}
+		untrack(() => {
+			if (pendingArrive && pendingArrive !== id) pendingArrive = null;
+			onsel?.(id);
+		});
+	});
+
+	const raf = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
+
+	/** 카드 → 지도 도착: 정보 열기 → (모바일) 시트 높이만큼 가림 보정 → 지도 이동·링 */
+	async function arriveOnMap(id: string) {
+		const it = items.find((i) => i.id === id);
+		if (!it || !isLocated(it) || !mapApi) return;
+		if (hidden.includes(it.tier)) hidden = hidden.filter((t) => t !== it.tier);
+		stack = null;
+		picked = id;
+		let insetBottom = 0;
+		if (isMobile.current) {
+			view = 'map';
+			sheetFromList = false;
+			sheetOpen = true;
+			await tick();
+			await raf();
+			mapApi.refresh();
+			const sheet = document.querySelector('.sheet-root .sheet.open') as HTMLElement | null; // 열린 시트(범례 등 닫힌 시트 제외)
+			const boxEl = document.querySelector('[data-testid="map-box"]') as HTMLElement | null;
+			if (sheet && boxEl) {
+				const top = window.innerHeight - sheet.offsetHeight;
+				insetBottom = Math.max(0, Math.round(boxEl.getBoundingClientRect().bottom - top));
+			}
+		}
+		mapApi.arrive(id, { insetBottom, focusCard: !isMobile.current });
+		statusLine(it, isMobile.current ? '시트' : '카드');
+		onsel?.(id);
+	}
+
+	/** 핀을 고르면 목록 칸(스크롤 상자일 때만) 안에서 그 행이 보이게 — 페이지는 움직이지 않는다 */
+	function revealRow(id: string) {
+		void tick().then(() => {
+			const row = document.querySelector(
+				`.rm-listcol .rm-row[data-id="${CSS.escape(id)}"]`
+			) as HTMLElement | null;
+			const lb = row?.closest('.lb') as HTMLElement | null;
+			if (!row || !lb || lb.scrollHeight <= lb.clientHeight) return;
+			const r = row.getBoundingClientRect();
+			const b = lb.getBoundingClientRect();
+			if (r.top < b.top) lb.scrollTop -= b.top - r.top + 8;
+			else if (r.bottom > b.bottom) lb.scrollTop += r.bottom - b.bottom + 8;
+		});
+	}
+
 	function toggleTier(t: ComplexTier) {
 		hidden = hidden.includes(t) ? hidden.filter((x) => x !== t) : [...hidden, t];
 		if (selected && hidden.includes(selected.tier)) picked = null;
@@ -213,6 +300,7 @@
 		if (stack && !stack.includes(id)) stack = null;
 		picked = id;
 		if (!it) return;
+		if (!isMobile.current) revealRow(id);
 		if (isMobile.current) {
 			sheetFromList = false;
 			sheetOpen = true;
@@ -255,16 +343,19 @@
 		} else if (fromPin && id) setTimeout(() => mapApi?.focusPin(id), 0);
 	}
 
+	/** 모바일 목록 시트의 [지도에서 위치 보기]: 시트를 닫고 지도 모드로 넘어가 도착 동작(§25-B, C 모바일) */
 	async function showOnMap() {
 		const id = picked;
 		sheetOpen = false;
 		view = 'map';
 		await tick();
 		mapApi?.refresh();
-		if (id) mapApi?.centerOn(id);
+		if (id) await arriveOnMap(id);
 	}
 
 	async function setView(v: 'list' | 'map') {
+		// 시트가 열린 채 보기를 바꾸면 시트를 닫고 옮긴다(§25-C)
+		if (sheetOpen) sheetOpen = false;
 		view = v;
 		stack = null;
 		legendOpen = false;
@@ -420,7 +511,13 @@
 				</div>
 				<div class="lb">
 					{#if shown.length}
-						<ComplexList items={shown} selectedId={picked} onselect={onRow} {fallback} />
+						<ComplexList
+							items={shown}
+							selectedId={picked}
+							onselect={onRow}
+							onhover={fallback ? undefined : (id) => mapApi?.preview(id)}
+							{fallback}
+						/>
 					{:else if located.length}
 						<div class="none">
 							<p>보이는 단지가 없어요</p>

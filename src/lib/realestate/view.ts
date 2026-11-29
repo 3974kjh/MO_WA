@@ -29,3 +29,34 @@ export function parseRealestateQuery(sp: URLSearchParams): RealestateQuery {
 	const c = sp.get('c');
 	return { tab: t?.id ?? 'brief', c: c && UUID_RE.test(c) ? c.toLowerCase() : null };
 }
+
+/**
+ * v1.7.9 지도↔카드 연동(handoff §25). `?sel=<id>` = 지속 선택(지도 핀·관심 단지 카드가 같이 따른다),
+ * `&go=1` = 다른 탭의 버튼으로 막 넘어옴(도착 동작 1회: 카드는 스크롤·하이라이트, 지도는 이동·링).
+ * 화면(클라이언트)에서만 읽는다 — 서버 load 규칙은 그대로.
+ */
+export interface RealestateSel {
+	sel: string | null;
+	go: boolean;
+}
+
+export function parseRealestateSel(sp: URLSearchParams): RealestateSel {
+	const s = sp.get('sel');
+	const sel = s && UUID_RE.test(s) ? s.toLowerCase() : null;
+	return { sel, go: !!sel && sp.get('go') === '1' };
+}
+
+/** 탭 주소. sel·go는 있을 때만 붙인다(base는 resolve('/(app)/realestate')) */
+export function realestateHref(
+	base: string,
+	tab: RealestateTab,
+	o: { sel?: string | null; go?: boolean; c?: string | null } = {}
+): string {
+	const q = new URLSearchParams({ tab });
+	if (o.c) q.set('c', o.c);
+	if (o.sel) {
+		q.set('sel', o.sel);
+		if (o.go) q.set('go', '1');
+	}
+	return `${base}?${q.toString()}`;
+}

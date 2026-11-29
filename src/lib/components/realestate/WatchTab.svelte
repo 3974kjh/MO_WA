@@ -6,7 +6,11 @@
 	 *   도로명 한 줄 말줄임 → 점수 | 실거래 중앙값 2열(라벨 13) → 기준일 → 구분선 + [지도에서 위치 보기][네이버 지도 ↗] 같은 폭 44.
 	 * - 카드 전체 탭 = 점수 근거 시트. 단지명 버튼을 카드 전체로 늘린 층(::after)으로 열고(버튼 안에 다른 컨트롤을 넣지 않음),
 	 *   금액·액션은 그 층 위에 두어 각자 동작한다(금액 탭 = 정확한 값, 기존 동작 그대로).
-	 * - 지도 핀 카드의 '점수 근거 보기'(?tab=watch&c=)로 들어오면 그 단지 시트를 바로 연다.
+	 * - 옛 주소 `?tab=watch&c=`로 들어오면 그 단지 시트를 바로 연다.
+	 * - v1.7.9(handoff §25-A) 지도 → 카드: `?sel=<id>`면 그 카드가 지속 선택(2px accent 윤곽·옅은 틴트·'지도에서 선택' 칩,
+	 *   aria-current). `&go=1`(지도의 [점수 근거 보기]로 막 넘어옴)이면 카드를 화면 가운데로 스크롤하고(reduced-motion이면 즉시)
+	 *   제목에 포커스(preventScroll), 스크롤이 끝나면 틴트 18%→6% 1.2s 한 번, aria-live로 안내한다.
+	 *   해제: 같은 카드 다시 탭 · Esc. 선택 색·하이라이트 값은 아래 style의 `--sel-*` 한 곳에서 고친다.
 	 * 시안의 최저 호가·180일 거래·세부 점수 항목은 이 화면이 읽는 자료에 없어 후속(FE-12d)으로 둔다.
 	 */
 	import ExternalLink from '@lucide/svelte/icons/external-link';
@@ -15,15 +19,29 @@
 	import Money from '$lib/components/ui/Money.svelte';
 	import Sheet from '$lib/components/ui/Sheet.svelte';
 	import { TIER_LABEL, isAllowedMapLink, isLocated, type ComplexItem } from '$lib/maps/points';
-	import { untrack } from 'svelte';
+	import { afterNavigate } from '$app/navigation';
+	import { tick, untrack } from 'svelte';
 	import ComplexInfo from './ComplexInfo.svelte';
 	import TierGlyph from './TierGlyph.svelte';
 
 	let {
 		items,
 		openId = null,
+		selId = null,
+		arrive = false,
+		onsel,
 		mapHref
-	}: { items: ComplexItem[]; openId?: string | null; mapHref: (id: string) => string } = $props();
+	}: {
+		items: ComplexItem[];
+		openId?: string | null;
+		/** 지속 선택(주소 ?sel=) */
+		selId?: string | null;
+		/** 다른 탭 버튼에서 막 넘어옴(?go=1): 스크롤·하이라이트 1회 */
+		arrive?: boolean;
+		/** 선택이 바뀜(주소 동기화, go 지움) */
+		onsel?: (id: string | null) => void;
+		mapHref: (id: string) => string;
+	} = $props();
 
 	const nf = new Intl.NumberFormat('ko-KR');
 	let groups = $derived(
@@ -46,7 +64,87 @@
 	/** 점수 근거 시트에 연 단지 */
 	let sheetId = $state<string | null>(untrack(() => openId));
 	let sheetItem = $derived(sheetId ? (items.find((i) => i.id === sheetId) ?? null) : null);
+
+	/* ── 지도 → 카드 선택(§25-A) ── */
+	const known = (id: string | null) => (id && items.some((i) => i.id === id) ? id : null);
+	let sel = $state<string | null>(untrack(() => known(selId)));
+	/** 도착 하이라이트 중인 카드 */
+	let arriving = $state<string | null>(null);
+	let live = $state('');
+	// 뒤로/앞으로로 주소의 sel만 바뀐 경우(같은 탭): 하이라이트 없이 선택만 맞춘다
+	$effect(() => {
+		const next = known(selId);
+		untrack(() => {
+			if (next !== sel) sel = next;
+		});
+	});
+
+	const reduced = () =>
+		typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+	function clearSel() {
+		if (!sel) return;
+		const it = items.find((i) => i.id === sel);
+		sel = null;
+		arriving = null;
+		onsel?.(null);
+		if (it) live = `${it.name} 선택 해제`;
+	}
+
+	function openCard(id: string) {
+		// 지속 선택된 카드를 다시 누르면 선택을 풀고(§25-A), 시트는 늘 연다(카드의 기본 동작)
+		if (sel === id) clearSel();
+		sheetId = id;
+	}
+
+	/**
+	 * 부드러운 스크롤이 끝나면 한 번: 마지막 scroll 뒤 150ms(스크롤이 안 일어나면 200ms), 길어도 2s.
+	 * scrollend는 쓰지 않는다 — 이동 직후 SvelteKit의 맨 위 리셋이 남긴 scrollend가 먼저 와서 너무 일찍 끝난다.
+	 */
+	function afterScroll(fn: () => void) {
+		let done = false;
+		let t = setTimeout(run, 200);
+		const cap = setTimeout(run, 2000);
+		function onScroll() {
+			clearTimeout(t);
+			t = setTimeout(run, 150);
+		}
+		function run() {
+			if (done) return;
+			done = true;
+			clearTimeout(t);
+			clearTimeout(cap);
+			window.removeEventListener('scroll', onScroll);
+			fn();
+		}
+		window.addEventListener('scroll', onScroll, { passive: true });
+	}
+
+	// 도착은 이동이 끝난 뒤(afterNavigate) 한 번: SvelteKit이 링크 이동 끝에 맨 위로 올리므로 onMount에서 스크롤하면 덮인다.
+	let arrived = false;
+	afterNavigate(() => {
+		if (arrived) return;
+		arrived = true;
+		const id = sel;
+		if (!id || !arrive) return;
+		const it = items.find((i) => i.id === id)!;
+		void tick().then(() => {
+			const card = document.getElementById(`w-${id}`);
+			if (!card) return;
+			const instant = reduced();
+			card.scrollIntoView({ block: 'center', behavior: instant ? 'auto' : 'smooth' });
+			(card.querySelector('h3') as HTMLElement | null)?.focus({ preventScroll: true });
+			live = `${it.name} 선택됨`;
+			if (!instant) afterScroll(() => (arriving = id));
+			onsel?.(id);
+		});
+	});
+	function onKey(e: KeyboardEvent) {
+		if (e.key === 'Escape' && sel && !sheetId) clearSel();
+	}
 </script>
+
+<svelte:window onkeydown={onKey} />
 
 {#if groups.length === 0}
 	<Card>
@@ -64,14 +162,23 @@
 				{#each g.rows as it (it.id)}
 					{@const meta = metaOf(it)}
 					<li id="w-{it.id}" class:open={openId === it.id}>
-						<article class="wc card" data-testid="watch-card">
+						<article
+							class="wc card"
+							class:sel={sel === it.id}
+							class:arrive={arriving === it.id}
+							aria-current={sel === it.id ? 'true' : undefined}
+							data-testid="watch-card"
+							onanimationend={() => {
+								if (arriving === it.id) arriving = null;
+							}}
+						>
 							<div class="top">
-								<h3 class="name" title={it.name}>
+								<h3 class="name" title={it.name} tabindex="-1">
 									<button
 										type="button"
 										class="opener"
 										aria-haspopup="dialog"
-										onclick={() => (sheetId = it.id)}
+										onclick={() => openCard(it.id)}
 										><span class="clamp">{it.name}</span><span class="sr-only">
 											점수 근거 보기</span
 										></button
@@ -81,6 +188,7 @@
 									><TierGlyph tier={it.tier} size={16} /><span>{TIER_LABEL[it.tier]}</span></span
 								>
 							</div>
+							{#if sel === it.id}<p class="picked"><span>지도에서 선택</span></p>{/if}
 							{#if meta}<p class="meta">{meta}</p>{/if}
 							{#if it.address}<p class="meta addr" title={it.address}>{it.address}</p>{/if}
 							<dl class="vals">
@@ -129,6 +237,8 @@
 		</section>
 	{/each}
 {/if}
+
+<div class="sr-only" role="status" aria-live="polite" aria-atomic="true">{live}</div>
 
 {#if sheetItem}
 	<Sheet open onclose={() => (sheetId = null)} title={sheetItem.name} variant="bottom">
@@ -218,6 +328,70 @@
 	}
 	.open .wc {
 		outline: 2px solid var(--color-accent);
+	}
+
+	/* ── §25-A 지도에서 고른 카드: 선택 표현 값은 여기 한 곳(디자이너 명세 v1.7.9) ── */
+	.re-cards {
+		--sel-ring: var(--color-accent);
+		/* 지속 틴트 6% · 도착 시작 18% (accent를 카드 면에 섞음, 다크는 다크 토큰이 그대로 따라옴) */
+		--sel-tint: color-mix(in srgb, var(--color-accent) 6%, var(--color-surface));
+		--sel-tint-arrive: color-mix(in srgb, var(--color-accent) 18%, var(--color-surface));
+		--sel-arrive-ms: 1.2s;
+	}
+	/* 스크롤 도착 자리: 상단 바(+12) 아래, 모바일은 하단 탭바 위 */
+	.re-cards > li {
+		scroll-margin-top: calc(var(--size-topbar) + var(--safe-top, 0px) + 12px);
+	}
+	@media (max-width: 639px) {
+		.re-cards > li {
+			scroll-margin-bottom: 72px;
+		}
+	}
+	/* 두께 증가로 밀리지 않게 outline(안쪽 -1px). 왼쪽 세로선·색 그림자 없음 */
+	.wc.sel {
+		outline: 2px solid var(--sel-ring);
+		outline-offset: -1px;
+		background: var(--sel-tint);
+	}
+	.wc.sel.arrive {
+		animation: sel-arrive var(--sel-arrive-ms) ease-out 1;
+	}
+	@keyframes sel-arrive {
+		from {
+			background: var(--sel-tint-arrive);
+		}
+		to {
+			background: var(--sel-tint);
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.wc.sel.arrive {
+			animation: none;
+		}
+	}
+	/* 색만으로 구분하지 않게 글자 칩 */
+	.picked {
+		margin: 6px 0 0;
+		line-height: 1;
+	}
+	.picked span {
+		display: inline-block;
+		padding: 4px 8px;
+		border-radius: 999px;
+		font-size: 13px;
+		font-weight: 600;
+		line-height: 1.2;
+		background: var(--color-accent-soft);
+		color: var(--color-accent);
+	}
+	/* 도착 때 제목으로 옮긴 포커스: 링은 키보드일 때만 */
+	.name:focus {
+		outline: none;
+	}
+	.name:focus-visible {
+		outline: 2px solid var(--color-focus);
+		outline-offset: 2px;
+		border-radius: 4px;
 	}
 	.top {
 		display: flex;

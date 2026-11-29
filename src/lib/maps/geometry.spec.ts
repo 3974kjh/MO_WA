@@ -57,6 +57,17 @@ describe('카드 자리·자동 이동(PC)', () => {
 		const tiny = { w: 340, h: 300 };
 		expect(autoPanDy({ x: 170, y: 150, ...tear }, { h: 260 }, tiny, true)).not.toBe(0);
 	});
+	it('동그라미·마름모 핀: autoPan의 "위에 들어감" 판정이 placeCard와 같다(가운데 핀 + 큰 카드가 핀을 덮지 않음)', () => {
+		const dot = { tear: false, pinH: 0 };
+		const m = { w: 565, h: 640 };
+		const pin = { x: 283, y: 405, ...dot };
+		// 위로는 10px 모자라고 옆·아래도 안 들어간다 → 밀어야 한다
+		const dy = autoPanDy(pin, { h: 375 }, m, true);
+		expect(dy).toBeGreaterThan(0);
+		const moved = placeCard({ ...pin, y: pin.y + dy }, { h: 375 }, m);
+		expect(moved.cls).toBe('up');
+		expect(moved.top + 375).toBeLessThanOrEqual(pin.y + dy - 16);
+	});
 	it('태블릿: 카드가 지도 아래를 덮으면 핀을 위로 올린다', () => {
 		const dy = autoPanDy({ x: 300, y: 560, ...tear }, { h: 200 }, map, false);
 		expect(dy).toBeLessThan(0);
