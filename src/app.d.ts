@@ -26,6 +26,11 @@ declare global {
 			journalId?: string | null;
 			/** 목록에서 pushState로 연 상세(닫기 = history.back) */
 			journalFromList?: boolean;
+			/**
+			 * v1.7.9 부동산 지도↔카드: 이 history 항목에서 화면이 바꾼 선택(sel)·닫은 옛 시트(?c=).
+			 * 있으면 page.url보다 우선(얕은 replaceState는 page.url을 안 바꾸므로). 이 항목의 도착(go)은 이미 처리됨.
+			 */
+			realestate?: { sel: string | null; noC?: boolean };
 		}
 		interface Platform {
 			env: Env;

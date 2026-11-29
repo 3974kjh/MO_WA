@@ -7,6 +7,8 @@
 	 * - v1.7.9 지도↔카드 연동(handoff §25): `?sel=<id>`가 지속 선택(지도 핀·관심 단지 카드), `&go=1`은 다른 탭 버튼에서
 	 *   막 넘어온 도착(카드 스크롤·하이라이트 / 지도 이동·링). 도착을 처리하면 go를 지운다(replaceState, 다시 불러오기 없음).
 	 *   하위 탭 링크도 sel을 이어 붙여 탭을 바꿔도 같은 단지가 선택돼 있다. 서버 load는 그대로(sel은 화면에서만 읽음).
+	 * - 얕은 replaceState는 주소창만 바꾸고 page.url은 그대로다. 그래서 화면이 바꾼 선택은 page.state.realestate에 싣고
+	 *   (history 항목마다 저장돼 뒤로/앞으로에 복원) 주소창은 그 상태로 다시 쓴다. selq·하위 탭 링크·도착은 모두 이 상태를 먼저 읽는다.
 	 */
 	import { invalidateAll, replaceState } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -28,7 +30,15 @@
 
 	let { data }: { data: PageData } = $props();
 	let tab = $derived(data.query.tab);
-	let selq = $derived(parseRealestateSel(page.url.searchParams));
+	/** 이 history 항목에서 화면이 바꾼 상태(없으면 서버가 렌더한 주소 그대로) */
+	let st = $derived(page.state.realestate);
+	let selq = $derived.by(() => {
+		const fromUrl = parseRealestateSel(page.url.searchParams);
+		// 화면이 한 번이라도 고쳐 쓴 항목은 도착(go)을 이미 처리했다 → 뒤로 와도 다시 재생하지 않는다
+		return st ? { sel: st.sel, go: false } : fromUrl;
+	});
+	/** 옛 딥링크 ?c=(점수 근거 시트). 시트를 닫았으면 이 항목에선 다시 열지 않는다 */
+	let cq = $derived(st?.noC ? null : data.query.c);
 
 	const base = resolve('/(app)/realestate');
 	/** 하위 탭 링크: 단지 탭끼리는 지금 선택(sel)을 이어 간다 */
@@ -39,15 +49,28 @@
 	/** 카드 → 지도(도착) */
 	const mapHref = (id: string) => realestateHref(base, 'map', { sel: id, go: true });
 
-	/** 선택이 바뀌면 주소의 sel을 맞추고 go(도착 1회)는 지운다. 다시 불러오지 않는다(shallow) */
-	function syncSel(id: string | null) {
+	/**
+	 * 화면 상태를 이 history 항목에 싣고 주소창을 그 상태로 맞춘다(다시 불러오지 않음, shallow).
+	 * 주소 = page.url(이 항목의 원래 주소) − go + 상태의 sel, 닫은 시트면 − c.
+	 */
+	function writeState(patch: { sel?: string | null; noC?: boolean }) {
+		const next: NonNullable<App.PageState['realestate']> = {
+			sel: patch.sel !== undefined ? patch.sel : selq.sel
+		};
+		if (patch.noC || st?.noC) next.noC = true;
 		const u = new URL(page.url);
-		if (id) u.searchParams.set('sel', id);
+		if (next.sel) u.searchParams.set('sel', next.sel);
 		else u.searchParams.delete('sel');
 		u.searchParams.delete('go');
-		if (u.search === page.url.search) return;
+		if (next.noC) u.searchParams.delete('c');
 		// eslint-disable-next-line svelte/no-navigation-without-resolve -- 같은 주소(resolve 결과)에 쿼리만 바꾼다
-		replaceState(u.pathname + u.search, page.state);
+		replaceState(u.pathname + u.search, { ...page.state, realestate: next });
+	}
+	/** 선택이 바뀜(핀·행·카드·Esc): sel을 맞추고 go(도착 1회)는 지운다 */
+	const syncSel = (id: string | null) => writeState({ sel: id });
+	/** 옛 딥링크(?c=)로 연 점수 시트를 닫음: 주소에서 c를 지운다(새로고침·뒤로에 다시 안 열림) */
+	function closeLegacySheet() {
+		if (data.query.c && !st?.noC) writeState({ noC: true });
 	}
 
 	const EMPTY: Record<'brief' | 'trend' | 'subs', { title: string; desc: string }> = {
@@ -106,18 +129,19 @@
 	{#if tab === 'watch'}
 		<WatchTab
 			items={data.items}
-			openId={data.query.c}
+			openId={cq}
 			selId={selq.sel}
 			arrive={selq.go}
 			onsel={syncSel}
 			{mapHref}
+			onsheetclose={closeLegacySheet}
 		/>
 	{:else}
 		<MapTab
 			items={data.items}
 			mapKeyId={data.mapKeyId}
 			asOfText={data.priceAsOf ? `${data.priceAsOf} 기준` : ''}
-			initialId={selq.sel ?? data.query.c}
+			initialId={selq.sel ?? cq}
 			arrive={selq.go}
 			onsel={syncSel}
 			{watchHref}

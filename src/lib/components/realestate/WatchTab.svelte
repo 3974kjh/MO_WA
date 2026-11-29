@@ -30,7 +30,8 @@
 		selId = null,
 		arrive = false,
 		onsel,
-		mapHref
+		mapHref,
+		onsheetclose
 	}: {
 		items: ComplexItem[];
 		openId?: string | null;
@@ -41,6 +42,8 @@
 		/** 선택이 바뀜(주소 동기화, go 지움) */
 		onsel?: (id: string | null) => void;
 		mapHref: (id: string) => string;
+		/** 점수 시트를 닫음(옛 ?c= 주소 정리) */
+		onsheetclose?: () => void;
 	} = $props();
 
 	const nf = new Intl.NumberFormat('ko-KR');
@@ -91,6 +94,11 @@
 		if (it) live = `${it.name} 선택 해제`;
 	}
 
+	function closeSheet() {
+		sheetId = null;
+		onsheetclose?.();
+	}
+
 	function openCard(id: string) {
 		// 카드를 누르면 점수 시트만 연다. 지속 선택은 유지 — 시트를 닫아도 어느 카드였는지 남는다(디자이너 검수 ②).
 		// 해제는 Esc·다른 카드/핀 선택·필터 변경으로만.
@@ -127,7 +135,9 @@
 		if (arrived) return;
 		arrived = true;
 		const id = sel;
-		if (!id || !arrive) return;
+		if (!arrive) return;
+		// 없는 단지로 온 도착: 선택 없이 주소의 sel·go만 정리(새로고침해도 남지 않게)
+		if (!id) return onsel?.(null);
 		const it = items.find((i) => i.id === id)!;
 		void tick().then(() => {
 			const card = document.getElementById(`w-${id}`);
@@ -242,7 +252,7 @@
 <div class="sr-only" role="status" aria-live="polite" aria-atomic="true">{live}</div>
 
 {#if sheetItem}
-	<Sheet open onclose={() => (sheetId = null)} title={sheetItem.name} variant="bottom">
+	<Sheet open onclose={closeSheet} title={sheetItem.name} variant="bottom">
 		<div data-testid="score-sheet">
 			<ComplexInfo item={sheetItem} />
 			<p class="why">
@@ -255,7 +265,7 @@
 				<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- page의 href()가 만든 주소 -->
 				<a class="map btn preset-tonal-primary" href={mapHref(sheetItem!.id)}>지도에서 위치 보기</a>
 			{/if}
-			<button type="button" class="btn preset-outlined-surface-500" onclick={() => (sheetId = null)}
+			<button type="button" class="btn preset-outlined-surface-500" onclick={closeSheet}
 				>닫기</button
 			>
 		{/snippet}
