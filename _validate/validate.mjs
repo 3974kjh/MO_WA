@@ -2873,6 +2873,94 @@ console.log('\n[L-1 feed_id RPC / L-5 market:feed exclusivity]');
 			.rows[0].close,
 		151000
 	);
+
+	// L-5: two un-revoked market:feed keys for one owner must abort apply with no changes.
+	const applyPath = join(
+		root,
+		'supabase/migrations/20261129092100_feed_id_rpc_and_market_feed_exclusivity.sql'
+	);
+	const runApplyFile = () => {
+		const env = { ...process.env, PGPASSWORD: dbTarget.password };
+		delete env.DATABASE_URL;
+		const r = spawnSync(
+			'psql',
+			[
+				'-h',
+				dbTarget.host,
+				'-p',
+				dbTarget.port,
+				'-U',
+				dbTarget.user,
+				'-d',
+				dbTarget.dbName,
+				'-v',
+				'ON_ERROR_STOP=1',
+				'-f',
+				applyPath
+			],
+			{ encoding: 'utf8', env }
+		);
+		if (r.status !== 0) {
+			throw new Error((r.stderr || r.stdout || 'psql failed').trim());
+		}
+		return r;
+	};
+	const botCkSql = `select md5(coalesce(string_agg(x, '|' order by x), '')) as ck, count(*)::int as n
+        from (
+          select id::text||','||name||','||profile||','||scopes::text||','||
+                 coalesce(revoked_at::text,'')||','||coalesce(expires_at::text,'')||','||
+                 rate_limit_per_min::text||','||created_at::text as x
+            from bot_clients
+        ) s`;
+	const l5ObjSql = `select
+        (select count(*)::int from pg_indexes where schemaname='public'
+           and indexname='bot_clients_one_active_market_feed_idx') as idx,
+        (select count(*)::int from pg_trigger
+           where tgname='trg_bot_clients_market_feed_guard') as trg,
+        (select count(*)::int from information_schema.columns
+           where table_schema='public' and table_name='market_indicators'
+             and column_name='feed_id') as feed_col`;
+
+	await db.query(`drop trigger if exists trg_bot_clients_market_feed_guard on public.bot_clients`);
+	await db.query(`drop index if exists public.bot_clients_one_active_market_feed_idx`);
+	await db.query(
+		`insert into bot_clients(owner_id,name,profile,key_prefix,key_hash,scopes)
+       values ('${U}','l5-feed-dup','finance-manager','l5feeddup1','${'7'.repeat(64)}','{market:feed}')`
+	);
+	const beforeFail = (await db.query(botCkSql)).rows[0];
+	const beforeObj = (await db.query(l5ObjSql)).rows[0];
+	eq('L-5 fail-apply fixture: unique index and trigger are down', [beforeObj.idx, beforeObj.trg], [
+		0, 0
+	]);
+	let applyErr = '';
+	await err(
+		'L-5 apply aborts when an owner has 2+ un-revoked market:feed keys',
+		() => runApplyFile(),
+		/L-5 precheck.*2 or more un-revoked market:feed keys/
+	);
+	try {
+		runApplyFile();
+	} catch (e) {
+		applyErr = e.message || '';
+	}
+	eq(
+		'L-5 abort message has no owner id or key material',
+		!/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(applyErr) &&
+			!/l5feeddup1|7{8,}/.test(applyErr) &&
+			/\d+ owner/.test(applyErr),
+		true
+	);
+	const afterFail = (await db.query(botCkSql)).rows[0];
+	const afterObj = (await db.query(l5ObjSql)).rows[0];
+	eq('L-5 failed apply left bot_clients checksum and count unchanged', afterFail, beforeFail);
+	eq('L-5 failed apply left objects unchanged', afterObj, beforeObj);
+
+	await db.query(`delete from bot_clients where name = 'l5-feed-dup' and key_prefix = 'l5feeddup1'`);
+	await ok('L-5 apply restores the index after the extra key is removed', () => runApplyFile());
+	const restored = (await db.query(l5ObjSql)).rows[0];
+	eq('L-5 unique index and trigger restored', [restored.idx, restored.trg, restored.feed_col], [
+		1, 1, 1
+	]);
 }
 
 console.log('\n[GATED drop]');

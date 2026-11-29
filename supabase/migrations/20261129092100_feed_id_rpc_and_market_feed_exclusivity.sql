@@ -55,7 +55,7 @@ begin
       having count(*) > 1
     ) d;
   if v_dup > 0 then
-    raise exception 'L-5 precheck failed: % owner(s) have more than one active market:feed key; not applying (no rows changed)', v_dup;
+    raise exception 'L-5 precheck (active market:feed keys): % owner(s) have 2 or more un-revoked market:feed keys; not applying (no rows changed)', v_dup;
   end if;
 end
 $$;
@@ -73,6 +73,31 @@ begin
     alter table public.bot_clients
       add constraint bot_clients_market_feed_alone
       check (not ('market:feed' = any(scopes)) or scopes = array['market:feed']::text[]);
+  end if;
+end
+$$;
+
+-- ---------------------------------------------------------------------------
+-- L-5 precheck (before unique index): abort if any owner has 2 or more
+-- un-revoked market:feed keys. Message is counts only — no owner id, no key.
+-- The opening precheck already refuses this before any DDL; this block is the
+-- explicit, named gate immediately before the index (same rule).
+-- ---------------------------------------------------------------------------
+do $$
+declare
+  v_dup int;
+begin
+  select count(*)::int into v_dup
+    from (
+      select b.owner_id
+        from public.bot_clients b
+       where 'market:feed' = any(b.scopes)
+         and b.revoked_at is null
+       group by b.owner_id
+      having count(*) > 1
+    ) d;
+  if v_dup > 0 then
+    raise exception 'L-5 precheck (before unique index): % owner(s) have 2 or more un-revoked market:feed keys; not applying (no rows changed)', v_dup;
   end if;
 end
 $$;
