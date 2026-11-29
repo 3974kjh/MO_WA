@@ -93,6 +93,146 @@ class FakeDb {
 		return new Query(this, table);
 	}
 
+	rpc(fn: string, args: Record<string, unknown>) {
+		if (fn !== 'apply_market_feed') {
+			return Promise.resolve({ data: null, error: { message: `unknown rpc ${fn}` } });
+		}
+		return Promise.resolve(this.applyMarketFeed(args));
+	}
+
+	/** In-memory stand-in for public.apply_market_feed (one transaction, same write order). */
+	applyMarketFeed(args: Record<string, unknown>): { data: unknown; error: unknown } {
+		const feedId = args.p_feed_id;
+		if (typeof feedId !== 'string' || !/^fm-\d{8}-[1-9]$/.test(feedId)) {
+			return { data: null, error: { code: '22023', message: '[R-FEED-01] feed_id must match fm-YYYYMMDD-N (N 1-9)' } };
+		}
+		const updates = (args.p_price_updates as Row[] | undefined) ?? [];
+		const inserts = (args.p_price_inserts as Row[] | undefined) ?? [];
+		const corrections = (args.p_price_corrections as Row[] | undefined) ?? [];
+		const indicators = (args.p_indicators as Row[] | undefined) ?? [];
+		const snapPrices = this.tables.price_snapshots!.map((r) => structuredClone(r));
+		const snapInds = this.tables.market_indicators!.map((r) => structuredClone(r));
+		const writesAt = this.writes.length;
+		const writtenPriceIds = new Set<number>();
+		const insertedPriceIds = new Set<number>();
+		const writtenIndKeys = new Set<string>();
+		const rollback = (error: { code: string; message: string }) => {
+			// Restore only rows this call had already written so a hook's concurrent
+			// mutation on a not-yet-written row (the CAS target) is kept.
+			this.tables.price_snapshots = this.tables.price_snapshots!.flatMap((r) => {
+				const id = r.id as number;
+				if (insertedPriceIds.has(id)) return [];
+				if (writtenPriceIds.has(id)) {
+					const prev = snapPrices.find((s) => s.id === id);
+					return prev ? [structuredClone(prev)] : [];
+				}
+				return [r];
+			});
+			this.tables.market_indicators = this.tables.market_indicators!.flatMap((r) => {
+				const k = `${r.owner_id}|${r.key}|${r.as_of}`;
+				if (!writtenIndKeys.has(k)) return [r];
+				const prev = snapInds.find(
+					(s) => s.owner_id === r.owner_id && s.key === r.key && s.as_of === r.as_of
+				);
+				return prev ? [structuredClone(prev)] : [];
+			});
+			this.writes.length = writesAt;
+			return { data: null, error };
+		};
+		// RPC stamps owner from the calling bot; the fake infers it from rows already in the plan.
+		let owner: unknown;
+		for (const el of [...updates, ...corrections]) {
+			owner = this.tables.price_snapshots!.find((r) => r.id === el.id)?.owner_id;
+			if (owner) break;
+		}
+		if (!owner) {
+			for (const ins of inserts) {
+				owner = this.instrumentOwner(ins.instrument_id);
+				if (owner) break;
+			}
+		}
+		const applyUpdate = (el: Row): { code: string; message: string } | null => {
+			const hooked = this.hook?.('price_snapshots', 'update');
+			if (hooked) return hooked;
+			const id = el.id as number;
+			const patch = (el.patch ?? {}) as Row;
+			const expect = (el.expect ?? {}) as Row;
+			const row = this.tables.price_snapshots!.find((r) => r.id === id);
+			if (
+				!row ||
+				row.close !== expect.close ||
+				(row.source ?? null) !== (expect.source ?? null) ||
+				(row.foreign_net_buy ?? null) !== (expect.foreign_net_buy ?? null) ||
+				(row.inst_net_buy ?? null) !== (expect.inst_net_buy ?? null) ||
+				!jsonbEq(row.extra ?? {}, expect.extra ?? {})
+			) {
+				return { code: 'MW034', message: `[R-FEED-34] price row ${id} changed or is missing (concurrent submit?)` };
+			}
+			this.writes.push({ op: 'update', table: 'price_snapshots', payload: [{ id, ...patch, source_bot_id: null }] });
+			Object.assign(row, { ...patch, source_bot_id: null });
+			writtenPriceIds.add(id);
+			return null;
+		};
+		for (const el of updates) {
+			const err = applyUpdate(el);
+			if (err) return rollback(err);
+		}
+		if (inserts.length) {
+			const hooked = this.hook?.('price_snapshots', 'insert');
+			if (hooked) return rollback(hooked);
+			const created: Row[] = [];
+			for (const raw of inserts) {
+				const row: Row = { id: this.nextId(), extra: {}, ...raw, owner_id: owner };
+				if (this.instrumentOwner(row.instrument_id) !== row.owner_id) {
+					return rollback({ code: '42501', message: '[R-PERM-01] instrument owner mismatch' });
+				}
+				if (
+					this.tables.price_snapshots!.some(
+						(r) => r.instrument_id === row.instrument_id && r.as_of === row.as_of
+					)
+				) {
+					return rollback({ code: '23505', message: 'duplicate key' });
+				}
+				created.push(row);
+			}
+			this.writes.push({ op: 'insert', table: 'price_snapshots', payload: structuredClone(created) });
+			this.tables.price_snapshots!.push(...created);
+			for (const row of created) insertedPriceIds.add(row.id as number);
+		}
+		for (const el of corrections) {
+			const err = applyUpdate(el);
+			if (err) return rollback(err);
+		}
+		if (indicators.length) {
+			const hooked = this.hook?.('market_indicators', 'upsert');
+			if (hooked) return rollback(hooked);
+			this.writes.push({
+				op: 'upsert',
+				table: 'market_indicators',
+				payload: indicators.map((ind) => ({ ...ind, owner_id: owner, feed_id: feedId, source_bot_id: null }))
+			});
+			for (const ind of indicators) {
+				const existing = this.tables.market_indicators!.find(
+					(r) => r.key === ind.key && r.as_of === ind.as_of && r.owner_id === owner
+				);
+				const body = { ...ind, owner_id: owner, feed_id: feedId, source_bot_id: null };
+				if (existing) Object.assign(existing, body);
+				else this.tables.market_indicators!.push({ id: this.nextId(), ...body });
+				writtenIndKeys.add(`${owner}|${ind.key}|${ind.as_of}`);
+			}
+		}
+		return {
+			data: {
+				price_updated: updates.length + corrections.length,
+				price_inserted: inserts.length
+					? this.tables.price_snapshots!.slice(-inserts.length).map((r) => r.id)
+					: [],
+				indicators: indicators.length
+			},
+			error: null
+		};
+	}
+
 	nextId() {
 		this.seq += 1;
 		return this.seq;
@@ -1395,6 +1535,7 @@ describe('L1 — conflicts and partial writes are explicit, retryable errors', (
 		expect(body.code).toBe('INTERNAL');
 		expect(body.errors.map((e) => e.rule)).toContain('R-FEED-33');
 		expect(JSON.stringify(body)).toContain('resend the same feed_id');
+		expect(JSON.stringify(body)).toContain('rolled back');
 		expect(JSON.stringify(body)).not.toContain('secret detail');
 		const intent = h.sink.rows.find((r) => r.tool === 'submit_daily_market_feed:intent')!;
 		expect(
@@ -1404,13 +1545,17 @@ describe('L1 — conflicts and partial writes are explicit, retryable errors', (
 		expect(errRow.result).toBe('error');
 		expect(errRow.tool).toBe('submit_daily_market_feed');
 		expect(errRow.warnings.some((w) => /before=/.test(w.message))).toBe(false);
+		// transactional RPC: a later indicator failure rolls back earlier price writes
+		expect(priceRow(OWNER_A, '035420', '2026-11-30')?.close).not.toBe(163400);
+		expect(db.writes).toEqual([]);
 		// retry converges once the DB is healthy
 		db.hook = null;
 		ok(await feed(correctedPayload()));
-		expect(
-			db.tables.market_indicators!.find((r) => r.key === 'usdkrw' && r.as_of === '2026-11-30')!
-				.value
-		).toBe(1337.9);
+		const usd = db.tables.market_indicators!.find(
+			(r) => r.key === 'usdkrw' && r.as_of === '2026-11-30'
+		)!;
+		expect(usd.value).toBe(1337.9);
+		expect(usd.feed_id).toBe('fm-20261130-1');
 	});
 });
 

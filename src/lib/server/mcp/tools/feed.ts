@@ -9,17 +9,16 @@
  */
 import { z } from 'zod';
 import {
-	insertFeedPriceRows,
+	applyMarketFeedWrites,
 	listFeedIndicatorWindow,
 	listFeedPriceWindow,
 	listInstruments,
 	FeedRowChangedError,
-	updateFeedPriceRow,
-	upsertMarketIndicators,
 	type FeedIndicatorRow,
 	type FeedPriceInsert,
 	type FeedPricePatch,
 	type FeedPriceRow,
+	type FeedPriceWrite,
 	type RepoClient
 } from '$lib/server/repo';
 import type { InstrumentRow } from '$lib/types/mowa.contract';
@@ -1284,13 +1283,10 @@ function writeFailure(
 	notes: McpRuleIssue[]
 ): McpToolError {
 	const code = (err as { code?: unknown } | null)?.code;
-	const conflict = err instanceof FeedRowChangedError || code === '23505';
+	const conflict = err instanceof FeedRowChangedError || code === '23505' || code === 'MW034';
 	const mapped = conflict ? null : dbErrorToMcpToolError(err);
 	const done = `price updates ${progress.priceUpdates}/${planned.priceUpdates}, price inserts ${progress.priceInserts}/${planned.priceInserts}, indicators ${progress.indicators}/${planned.indicators}`;
-	const partial = progress.priceUpdates + progress.priceInserts + progress.indicators > 0;
-	const advice = partial
-		? `write failed part-way (${done}); nothing is rolled back — resend the same feed_id to converge`
-		: 'write failed before any row changed; resend the same feed_id';
+	const advice = `the write was rolled back (${done}); resend the same feed_id`;
 	const out = conflict
 		? new McpToolError('CONFLICT', [
 				{
@@ -1438,17 +1434,14 @@ export async function submitDailyMarketFeedHandler(
 		v: op.value
 	}));
 	const affected: McpAffectedId[] = [];
-	// L-a mitigation: today's rows (they carry the correction marker + indicator stamps) are
-	// written BEFORE any correction update, so a concurrent loser fails (duplicate key / CAS on
-	// extra) before it has changed a corrected row. Corrections run after, indicators last.
-	const updateOps = [
-		...plan.priceOps.filter((o) => o.kind === 'update' && !o.price?.correction),
-		...plan.priceOps.filter((o) => o.kind === 'update' && o.price?.correction)
-	];
-	const todayUpdateCount = updateOps.filter((o) => !o.price?.correction).length;
+	// L-1/L-a: today's rows (markers + indicator stamps) are applied BEFORE correction
+	// updates, then indicators, all inside apply_market_feed (one transaction). A concurrent
+	// loser fails CAS / unique key and nothing from that call is committed.
+	const todayOps = plan.priceOps.filter((o) => o.kind === 'update' && !o.price?.correction);
+	const correctionOps = plan.priceOps.filter((o) => o.kind === 'update' && o.price?.correction);
 	const insertOps = plan.priceOps.filter((o) => o.kind === 'insert' && o.price);
 	const progress: WriteProgress = { priceUpdates: 0, priceInserts: 0, indicators: 0 };
-	const applyUpdate = async (op: PriceOp) => {
+	const toWrite = (op: PriceOp): FeedPriceWrite => {
 		const patch: FeedPricePatch = {
 			extra: buildExtra(op, args.feed_date, args.feed_id, stamps)
 		};
@@ -1463,19 +1456,19 @@ export async function submitDailyMarketFeedHandler(
 			patch.inst_net_buy = op.flow.inst;
 		}
 		const e = op.existing!;
-		const r = await updateFeedPriceRow(repo, e.id, patch, {
-			close: e.close,
-			source: e.source,
-			foreign_net_buy: e.foreign_net_buy,
-			inst_net_buy: e.inst_net_buy,
-			extra: e.extra
-		});
-		if (r.error) throw r.error;
-		progress.priceUpdates += 1;
-		affected.push({ table: 'price_snapshots', id: String(e.id) });
+		return {
+			id: e.id,
+			patch,
+			expect: {
+				close: e.close,
+				source: e.source,
+				foreign_net_buy: e.foreign_net_buy,
+				inst_net_buy: e.inst_net_buy,
+				extra: e.extra
+			}
+		};
 	};
 	try {
-		for (const op of updateOps.slice(0, todayUpdateCount)) await applyUpdate(op);
 		const insertRows: FeedPriceInsert[] = insertOps.map((op) => ({
 			instrument_id: op.instrumentId,
 			as_of: op.asOf,
@@ -1486,37 +1479,36 @@ export async function submitDailyMarketFeedHandler(
 			extra: buildExtra(op, args.feed_date, args.feed_id, stamps),
 			...(op.flow ? { foreign_net_buy: op.flow.foreign, inst_net_buy: op.flow.inst } : {})
 		}));
-		if (insertRows.length) {
-			const r = await insertFeedPriceRows(repo, insertRows);
-			if (r.error) throw r.error;
-			progress.priceInserts = insertRows.length;
-			for (const id of r.ids) affected.push({ table: 'price_snapshots', id: String(id) });
-		}
-		for (const op of updateOps.slice(todayUpdateCount)) await applyUpdate(op);
-		if (plan.indicatorOps.length) {
-			const r = await upsertMarketIndicators(
-				repo,
-				// change_pct is always sent (number or explicit null): a batch with mixed keys must
-				// not turn an omitted value into a silent NULL (L2).
-				plan.indicatorOps.map((op) => ({
-					key: op.key,
-					as_of: op.asOf,
-					value: op.value,
-					change_pct: op.change_pct,
-					source: FEED_SOURCE
-				}))
-			);
-			if (r.error) throw r.error;
-			progress.indicators = plan.indicatorOps.length;
-			for (const op of plan.indicatorOps)
-				affected.push({ table: 'market_indicators', id: `${op.key}:${op.asOf}` });
-		}
+		const r = await applyMarketFeedWrites(repo, {
+			feedId: args.feed_id,
+			priceUpdates: todayOps.map(toWrite),
+			priceInserts: insertRows,
+			priceCorrections: correctionOps.map(toWrite),
+			// change_pct is always sent (number or explicit null): a batch with mixed keys must
+			// not turn an omitted value into a silent NULL (L2).
+			indicators: plan.indicatorOps.map((op) => ({
+				key: op.key,
+				as_of: op.asOf,
+				value: op.value,
+				change_pct: op.change_pct,
+				source: FEED_SOURCE
+			}))
+		});
+		if (r.error) throw r.error;
+		progress.priceUpdates = r.priceUpdated;
+		progress.priceInserts = r.priceInsertedIds.length;
+		progress.indicators = r.indicators;
+		for (const op of [...todayOps, ...correctionOps])
+			affected.push({ table: 'price_snapshots', id: String(op.existing!.id) });
+		for (const id of r.priceInsertedIds) affected.push({ table: 'price_snapshots', id: String(id) });
+		for (const op of plan.indicatorOps)
+			affected.push({ table: 'market_indicators', id: `${op.key}:${op.asOf}` });
 	} catch (err) {
 		throw writeFailure(
 			err,
 			progress,
 			{
-				priceUpdates: updateOps.length,
+				priceUpdates: todayOps.length + correctionOps.length,
 				priceInserts: insertOps.length,
 				indicators: plan.indicatorOps.length
 			},

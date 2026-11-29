@@ -802,6 +802,7 @@ export type Database = {
 					change: number | null;
 					change_pct: number | null;
 					created_at: string;
+					feed_id: string | null;
 					id: number;
 					key: string;
 					owner_id: string;
@@ -815,6 +816,7 @@ export type Database = {
 					change?: number | null;
 					change_pct?: number | null;
 					created_at?: string;
+					feed_id?: string | null;
 					id?: never;
 					key: string;
 					owner_id: string;
@@ -827,6 +829,7 @@ export type Database = {
 					change?: number | null;
 					change_pct?: number | null;
 					created_at?: string;
+					feed_id?: string | null;
 					id?: never;
 					key?: string;
 					owner_id?: string;
@@ -2082,6 +2085,16 @@ export type Database = {
 			[_ in never]: never;
 		};
 		Functions: {
+			apply_market_feed: {
+				Args: {
+					p_feed_id: string;
+					p_price_updates?: Json;
+					p_price_inserts?: Json;
+					p_price_corrections?: Json;
+					p_indicators?: Json;
+				};
+				Returns: Json;
+			};
 			acknowledge_proposal: {
 				Args: { p_id: string };
 				Returns: {

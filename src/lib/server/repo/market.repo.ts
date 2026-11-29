@@ -2,7 +2,7 @@
  * Market / price helpers for BE-11 loads (kospi join, usdkrw FX, latest closes).
  */
 import { serverCreateStamps, type RepoClient } from './client';
-import { fromRepo } from './db';
+import { fromRepo, rpcFromRepo } from './db';
 import { requireOwnerId, withOwnerFilter } from './owner';
 
 export type PriceSnapshotLite = {
@@ -453,4 +453,116 @@ export async function updateFeedPriceRow(
 		};
 	}
 	return { error: null };
+}
+
+
+export type FeedPriceWrite = {
+	id: number;
+	patch: FeedPricePatch;
+	expect: FeedPriceExpect;
+};
+
+export type ApplyMarketFeedResult = {
+	priceUpdated: number;
+	priceInsertedIds: number[];
+	indicators: number;
+	error: Error | null;
+};
+
+function isFeedConflictCode(err: { code?: unknown; message?: unknown } | null): boolean {
+	const code = err?.code;
+	const msg = typeof err?.message === 'string' ? err.message : '';
+	return code === '23505' || code === 'MW034' || msg.includes('R-FEED-34');
+}
+
+/**
+ * Apply one feed's planned writes in a single DB transaction (L-1 RPC).
+ * Order inside the function: today-row CAS updates, inserts, correction CAS updates,
+ * indicator upserts (sets market_indicators.feed_id). A CAS miss or unique conflict
+ * is FeedRowChangedError. The calling bot's owner is taken from the session, not
+ * from the payload.
+ */
+export async function applyMarketFeedWrites(
+	repo: RepoClient,
+	input: {
+		feedId: string;
+		priceUpdates: readonly FeedPriceWrite[];
+		priceInserts: readonly FeedPriceInsert[];
+		priceCorrections: readonly FeedPriceWrite[];
+		indicators: readonly MarketIndicatorInput[];
+	}
+): Promise<ApplyMarketFeedResult> {
+	const empty: ApplyMarketFeedResult = {
+		priceUpdated: 0,
+		priceInsertedIds: [],
+		indicators: 0,
+		error: null
+	};
+	const total =
+		input.priceUpdates.length +
+		input.priceInserts.length +
+		input.priceCorrections.length +
+		input.indicators.length;
+	if (total === 0) return empty;
+	if (total > MAX_SNAPSHOT_BATCH) {
+		return { ...empty, error: new Error(`batch exceeds ${MAX_SNAPSHOT_BATCH} rows`) };
+	}
+	const toUpdate = (u: FeedPriceWrite) => {
+		const patch: Record<string, unknown> = {};
+		for (const k of FEED_PRICE_PATCH_KEYS) {
+			if (u.patch[k] !== undefined) patch[k] = u.patch[k];
+		}
+		return {
+			id: u.id,
+			patch,
+			expect: {
+				close: u.expect.close,
+				source: u.expect.source,
+				foreign_net_buy: u.expect.foreign_net_buy,
+				inst_net_buy: u.expect.inst_net_buy,
+				extra: u.expect.extra ?? {}
+			}
+		};
+	};
+	const { data, error } = await rpcFromRepo(repo, 'apply_market_feed', {
+		p_feed_id: input.feedId,
+		p_price_updates: input.priceUpdates.map(toUpdate),
+		p_price_inserts: input.priceInserts.map((r) => ({
+			instrument_id: r.instrument_id,
+			as_of: r.as_of,
+			close: r.close,
+			change_pct: r.change_pct,
+			currency: r.currency,
+			source: r.source,
+			extra: r.extra ?? {},
+			...(r.foreign_net_buy !== undefined ? { foreign_net_buy: r.foreign_net_buy } : {}),
+			...(r.inst_net_buy !== undefined ? { inst_net_buy: r.inst_net_buy } : {})
+		})),
+		p_price_corrections: input.priceCorrections.map(toUpdate),
+		p_indicators: input.indicators.map((r) => ({
+			key: r.key,
+			as_of: r.as_of,
+			value: r.value,
+			change_pct: r.change_pct,
+			source: r.source
+		}))
+	});
+	if (error) {
+		const err = error as Error & { code?: unknown; message?: unknown };
+		return {
+			...empty,
+			error: isFeedConflictCode(err) ? new FeedRowChangedError(0) : err
+		};
+	}
+	const row = (data ?? {}) as {
+		price_updated?: number;
+		price_inserted?: Array<number | string>;
+		indicators?: number;
+	};
+	return {
+		priceUpdated: Number(row.price_updated ?? 0),
+		priceInsertedIds: (row.price_inserted ?? []).map((id) => Number(id)),
+		indicators: Number(row.indicators ?? 0),
+		error: null
+	};
 }
