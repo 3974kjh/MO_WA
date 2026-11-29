@@ -455,7 +455,6 @@ export async function updateFeedPriceRow(
 	return { error: null };
 }
 
-
 export type FeedPriceWrite = {
 	id: number;
 	patch: FeedPricePatch;

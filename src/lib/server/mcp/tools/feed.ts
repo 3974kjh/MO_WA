@@ -1500,7 +1500,8 @@ export async function submitDailyMarketFeedHandler(
 		progress.indicators = r.indicators;
 		for (const op of [...todayOps, ...correctionOps])
 			affected.push({ table: 'price_snapshots', id: String(op.existing!.id) });
-		for (const id of r.priceInsertedIds) affected.push({ table: 'price_snapshots', id: String(id) });
+		for (const id of r.priceInsertedIds)
+			affected.push({ table: 'price_snapshots', id: String(id) });
 		for (const op of plan.indicatorOps)
 			affected.push({ table: 'market_indicators', id: `${op.key}:${op.asOf}` });
 	} catch (err) {

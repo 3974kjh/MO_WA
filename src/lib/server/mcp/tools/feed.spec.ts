@@ -104,7 +104,10 @@ class FakeDb {
 	applyMarketFeed(args: Record<string, unknown>): { data: unknown; error: unknown } {
 		const feedId = args.p_feed_id;
 		if (typeof feedId !== 'string' || !/^fm-\d{8}-[1-9]$/.test(feedId)) {
-			return { data: null, error: { code: '22023', message: '[R-FEED-01] feed_id must match fm-YYYYMMDD-N (N 1-9)' } };
+			return {
+				data: null,
+				error: { code: '22023', message: '[R-FEED-01] feed_id must match fm-YYYYMMDD-N (N 1-9)' }
+			};
 		}
 		const updates = (args.p_price_updates as Row[] | undefined) ?? [];
 		const inserts = (args.p_price_inserts as Row[] | undefined) ?? [];
@@ -166,9 +169,16 @@ class FakeDb {
 				(row.inst_net_buy ?? null) !== (expect.inst_net_buy ?? null) ||
 				!jsonbEq(row.extra ?? {}, expect.extra ?? {})
 			) {
-				return { code: 'MW034', message: `[R-FEED-34] price row ${id} changed or is missing (concurrent submit?)` };
+				return {
+					code: 'MW034',
+					message: `[R-FEED-34] price row ${id} changed or is missing (concurrent submit?)`
+				};
 			}
-			this.writes.push({ op: 'update', table: 'price_snapshots', payload: [{ id, ...patch, source_bot_id: null }] });
+			this.writes.push({
+				op: 'update',
+				table: 'price_snapshots',
+				payload: [{ id, ...patch, source_bot_id: null }]
+			});
 			Object.assign(row, { ...patch, source_bot_id: null });
 			writtenPriceIds.add(id);
 			return null;
@@ -195,7 +205,11 @@ class FakeDb {
 				}
 				created.push(row);
 			}
-			this.writes.push({ op: 'insert', table: 'price_snapshots', payload: structuredClone(created) });
+			this.writes.push({
+				op: 'insert',
+				table: 'price_snapshots',
+				payload: structuredClone(created)
+			});
 			this.tables.price_snapshots!.push(...created);
 			for (const row of created) insertedPriceIds.add(row.id as number);
 		}
@@ -209,7 +223,12 @@ class FakeDb {
 			this.writes.push({
 				op: 'upsert',
 				table: 'market_indicators',
-				payload: indicators.map((ind) => ({ ...ind, owner_id: owner, feed_id: feedId, source_bot_id: null }))
+				payload: indicators.map((ind) => ({
+					...ind,
+					owner_id: owner,
+					feed_id: feedId,
+					source_bot_id: null
+				}))
 			});
 			for (const ind of indicators) {
 				const existing = this.tables.market_indicators!.find(

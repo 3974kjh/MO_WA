@@ -2660,26 +2660,21 @@ console.log('\n[L-1 feed_id RPC / L-5 market:feed exclusivity]');
         where table_schema='public' and table_name='market_indicators' and column_name='feed_id'`
 		)
 	).rows[0];
-	eq('L-1 market_indicators.feed_id exists and is nullable', [col?.is_nullable, col?.column_default], [
-		'YES',
-		null
-	]);
+	eq(
+		'L-1 market_indicators.feed_id exists and is nullable',
+		[col?.is_nullable, col?.column_default],
+		['YES', null]
+	);
 	eq(
 		'L-1 feed_id format check exists',
-		(
-			await db.query(
-				`select 1 from pg_constraint where conname='market_indicators_feed_id_format'`
-			)
-		).rows.length,
+		(await db.query(`select 1 from pg_constraint where conname='market_indicators_feed_id_format'`))
+			.rows.length,
 		1
 	);
 	eq(
 		'L-5 market_feed_alone check exists',
-		(
-			await db.query(
-				`select 1 from pg_constraint where conname='bot_clients_market_feed_alone'`
-			)
-		).rows.length,
+		(await db.query(`select 1 from pg_constraint where conname='bot_clients_market_feed_alone'`))
+			.rows.length,
 		1
 	);
 	eq(
@@ -2696,8 +2691,11 @@ console.log('\n[L-1 feed_id RPC / L-5 market:feed exclusivity]');
 	const FEED_FN = 'public.apply_market_feed(text, jsonb, jsonb, jsonb, jsonb)';
 	eq(
 		'L-1 apply_market_feed: authenticated EXECUTE = false',
-		(await db.query(`select has_function_privilege('authenticated', '${FEED_FN}', 'EXECUTE') as ok`))
-			.rows[0].ok,
+		(
+			await db.query(
+				`select has_function_privilege('authenticated', '${FEED_FN}', 'EXECUTE') as ok`
+			)
+		).rows[0].ok,
 		false
 	);
 	eq(
@@ -2753,33 +2751,32 @@ console.log('\n[L-1 feed_id RPC / L-5 market:feed exclusivity]');
 	if (!feedKey) {
 		eq('L-5 issued scopes are exactly {market:feed}', null, ['market:feed']);
 	} else {
-	eq('L-5 issued scopes are exactly {market:feed}', feedKey.scopes, ['market:feed']);
-	await err(
-		'L-5 a second active market:feed key is refused',
-		() =>
-			user(
-				`select * from issue_bot_client(
+		eq('L-5 issued scopes are exactly {market:feed}', feedKey.scopes, ['market:feed']);
+		await err(
+			'L-5 a second active market:feed key is refused',
+			() =>
+				user(
+					`select * from issue_bot_client(
           'l5-feed-2','finance-manager','l5feedkey2','${'6'.repeat(64)}',
           '{market:feed}'::text[], null, 10, null)`
-			),
-		/R-PERM-10|already exists/
-	);
-	const beforeScopes = (
-		await db.query(`select scopes from bot_clients where id='${feedKey.id}'`)
-	).rows[0].scopes;
-	await err(
-		'L-5 scopes UPDATE cannot broaden a market:feed key',
-		() =>
-			user(
-				`update bot_clients set scopes = '{market:feed,read}'::text[] where id='${feedKey.id}'`
-			),
-		/R-PERM-10|market_feed_alone|must be the only scope/
-	);
-	eq(
-		'L-5 broadened UPDATE left scopes unchanged',
-		(await db.query(`select scopes from bot_clients where id='${feedKey.id}'`)).rows[0].scopes,
-		beforeScopes
-	);
+				),
+			/R-PERM-10|already exists/
+		);
+		const beforeScopes = (await db.query(`select scopes from bot_clients where id='${feedKey.id}'`))
+			.rows[0].scopes;
+		await err(
+			'L-5 scopes UPDATE cannot broaden a market:feed key',
+			() =>
+				user(
+					`update bot_clients set scopes = '{market:feed,read}'::text[] where id='${feedKey.id}'`
+				),
+			/R-PERM-10|market_feed_alone|must be the only scope/
+		);
+		eq(
+			'L-5 broadened UPDATE left scopes unchanged',
+			(await db.query(`select scopes from bot_clients where id='${feedKey.id}'`)).rows[0].scopes,
+			beforeScopes
+		);
 	}
 
 	// L-1 RPC behaviour against a price row of inst (035420).
@@ -2810,6 +2807,19 @@ console.log('\n[L-1 feed_id RPC / L-5 market:feed exclusivity]');
 		extra: {}
 	});
 
+	const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+	const assertNoUuid = (name, text) => {
+		eq(name, typeof text === 'string' && text.length > 0 && !UUID_RE.test(text), true);
+	};
+	const captureErr = async (fn) => {
+		try {
+			await fn();
+			return '';
+		} catch (e) {
+			return e.message || '';
+		}
+	};
+
 	await err(
 		'L-1 apply_market_feed without a bot identity is denied',
 		() => asBot(null)(`select apply_market_feed('fm-20261130-1')`),
@@ -2820,11 +2830,18 @@ console.log('\n[L-1 feed_id RPC / L-5 market:feed exclusivity]');
 		() => user(`select apply_market_feed('fm-20261130-1')`),
 		/permission denied/
 	);
+	const noScopeMsg = await captureErr(() => asBot(FM)(`select apply_market_feed('fm-20261130-1')`));
+	eq(
+		'L-b apply_market_feed without market:feed scope is denied',
+		/R-PERM-04|market:feed scope required/.test(noScopeMsg),
+		true
+	);
+	assertNoUuid('L-b missing-scope message has no owner id', noScopeMsg);
 
 	await err(
 		'L-1 CAS miss rolls back the earlier price update in the same call',
 		() =>
-			asBot(FM)(
+			asBot(feedKey.id)(
 				`select apply_market_feed(
           'fm-20261130-1',
           '[{"id":${priceRow.id},"patch":${patch},"expect":${expect}}]'::jsonb,
@@ -2845,7 +2862,7 @@ console.log('\n[L-1 feed_id RPC / L-5 market:feed exclusivity]');
 	);
 
 	const appliedRes = await ok('L-1 apply_market_feed writes prices and indicators atomically', () =>
-		asBot(FM)(
+		asBot(feedKey.id)(
 			`select apply_market_feed(
           'fm-20261130-1',
           '[{"id":${priceRow.id},"patch":${patch},"expect":${expect}}]'::jsonb,
@@ -2874,6 +2891,97 @@ console.log('\n[L-1 feed_id RPC / L-5 market:feed exclusivity]');
 		151000
 	);
 
+	// N-2: upsert without `change` must keep an existing numeric change (not write NULL).
+	await db.query(
+		`update market_indicators set change = 5
+          where owner_id='${U}' and key='kospi' and as_of='2026-11-28'`
+	);
+	await ok('N-2 apply_market_feed upsert without change succeeds', () =>
+		asBot(feedKey.id)(
+			`select apply_market_feed(
+          'fm-20261130-2',
+          '[]'::jsonb,
+          '[]'::jsonb,
+          '[]'::jsonb,
+          '[{"key":"kospi","as_of":"2026-11-28","value":4916.00,"change_pct":1.3,"source":"fm:daily-feed"}]'::jsonb
+        ) as r`
+		)
+	);
+	eq(
+		'N-2 existing change was not overwritten with NULL',
+		(
+			await db.query(
+				`select change::float8 as change, value::float8 as value
+           from market_indicators
+          where owner_id='${U}' and key='kospi' and as_of='2026-11-28'`
+			)
+		).rows[0],
+		{ change: 5, value: 4916 }
+	);
+
+	// L-b: revoked / expired feed keys use the existing R-PERM-03 path.
+	await db.query(`update bot_clients set revoked_at = now() where id='${feedKey.id}'`);
+	const revokedMsg = await captureErr(() =>
+		asBot(feedKey.id)(`select apply_market_feed('fm-20261130-3')`)
+	);
+	eq(
+		'L-b apply_market_feed with a revoked key is denied',
+		/R-PERM-03|revoked/.test(revokedMsg),
+		true
+	);
+	assertNoUuid('L-b revoked-key message has no owner id', revokedMsg);
+	await db.query(`update bot_clients set revoked_at = null where id='${feedKey.id}'`);
+	await db.query(
+		`update bot_clients set expires_at = now() - interval '1 hour' where id='${feedKey.id}'`
+	);
+	const expiredMsg = await captureErr(() =>
+		asBot(feedKey.id)(`select apply_market_feed('fm-20261130-4')`)
+	);
+	eq(
+		'L-b apply_market_feed with an expired key is denied',
+		/R-PERM-03|expired/.test(expiredMsg),
+		true
+	);
+	assertNoUuid('L-b expired-key message has no owner id', expiredMsg);
+	await db.query(`update bot_clients set expires_at = null where id='${feedKey.id}'`);
+
+	// L-a: a legacy active market:feed key whose profile is not finance-manager can be revoked.
+	await db.query(`alter table bot_clients disable trigger trg_bot_clients_market_feed_guard`);
+	await db.query(
+		`insert into bot_clients(owner_id,name,profile,key_prefix,key_hash,scopes)
+       values ('${X}','l5-legacy-nonfm','equity-analyst','l5legacyn1','${'8'.repeat(64)}','{market:feed}')`
+	);
+	await db.query(`alter table bot_clients enable trigger trg_bot_clients_market_feed_guard`);
+	await ok('L-a a legacy non-FM market:feed key can be revoked', () =>
+		db.query(
+			`update bot_clients set revoked_at = now()
+          where name='l5-legacy-nonfm' and key_prefix='l5legacyn1'`
+		)
+	);
+	eq(
+		'L-a legacy non-FM key now has revoked_at set',
+		(
+			await db.query(
+				`select (revoked_at is not null) as revoked
+           from bot_clients where name='l5-legacy-nonfm' and key_prefix='l5legacyn1'`
+			)
+		).rows[0].revoked,
+		true
+	);
+	await db.query(
+		`delete from bot_clients where name='l5-legacy-nonfm' and key_prefix='l5legacyn1'`
+	);
+
+	const broadenMsg = await captureErr(() =>
+		user(`update bot_clients set scopes = '{market:feed,read}'::text[] where id='${feedKey.id}'`)
+	);
+	eq(
+		'L-5 trigger mixed-scope message matches R-PERM-10',
+		/R-PERM-10|must be the only scope|market_feed_alone/.test(broadenMsg),
+		true
+	);
+	assertNoUuid('L-5 trigger mixed-scope message has no owner id', broadenMsg);
+
 	// L-5: two un-revoked market:feed keys for one owner must abort apply with no changes.
 	const applyPath = join(
 		root,
@@ -2895,6 +3003,7 @@ console.log('\n[L-1 feed_id RPC / L-5 market:feed exclusivity]');
 				dbTarget.dbName,
 				'-v',
 				'ON_ERROR_STOP=1',
+				'--single-transaction',
 				'-f',
 				applyPath
 			],
@@ -2929,9 +3038,11 @@ console.log('\n[L-1 feed_id RPC / L-5 market:feed exclusivity]');
 	);
 	const beforeFail = (await db.query(botCkSql)).rows[0];
 	const beforeObj = (await db.query(l5ObjSql)).rows[0];
-	eq('L-5 fail-apply fixture: unique index and trigger are down', [beforeObj.idx, beforeObj.trg], [
-		0, 0
-	]);
+	eq(
+		'L-5 fail-apply fixture: unique index and trigger are down',
+		[beforeObj.idx, beforeObj.trg],
+		[0, 0]
+	);
 	let applyErr = '';
 	await err(
 		'L-5 apply aborts when an owner has 2+ un-revoked market:feed keys',
@@ -2955,12 +3066,67 @@ console.log('\n[L-1 feed_id RPC / L-5 market:feed exclusivity]');
 	eq('L-5 failed apply left bot_clients checksum and count unchanged', afterFail, beforeFail);
 	eq('L-5 failed apply left objects unchanged', afterObj, beforeObj);
 
-	await db.query(`delete from bot_clients where name = 'l5-feed-dup' and key_prefix = 'l5feeddup1'`);
+	await db.query(
+		`delete from bot_clients where name = 'l5-feed-dup' and key_prefix = 'l5feeddup1'`
+	);
 	await ok('L-5 apply restores the index after the extra key is removed', () => runApplyFile());
 	const restored = (await db.query(l5ObjSql)).rows[0];
-	eq('L-5 unique index and trigger restored', [restored.idx, restored.trg, restored.feed_col], [
-		1, 1, 1
-	]);
+	eq(
+		'L-5 unique index and trigger restored',
+		[restored.idx, restored.trg, restored.feed_col],
+		[1, 1, 1]
+	);
+	assertNoUuid('L-5 2+ key abort message has no UUID (captured above)', applyErr);
+
+	// Mixed-scope abort path (opening precheck). Drop CHECK + trigger so the fixture can exist.
+	await db.query(`alter table bot_clients disable trigger trg_bot_clients_market_feed_guard`);
+	await db.query(`alter table bot_clients drop constraint if exists bot_clients_market_feed_alone`);
+	await db.query(
+		`update bot_clients set scopes = '{market:feed,read}'::text[] where id='${feedKey.id}'`
+	);
+	let mixedErr = '';
+	try {
+		runApplyFile();
+	} catch (e) {
+		mixedErr = e.message || '';
+	}
+	eq(
+		'L-5 apply aborts when a row has market:feed mixed with other scopes',
+		/L-5 precheck failed:.*mixed with other scopes/.test(mixedErr),
+		true
+	);
+	assertNoUuid('L-5 mixed-scope abort message has no owner id', mixedErr);
+	await db.query(
+		`update bot_clients set scopes = '{market:feed}'::text[] where id='${feedKey.id}'`
+	);
+	await ok('L-5 apply restores CHECK after mixed scopes are fixed', () => runApplyFile());
+
+	// Non-FM profile abort path.
+	await db.query(`alter table bot_clients disable trigger trg_bot_clients_market_feed_guard`);
+	await db.query(`update bot_clients set profile = 'equity-analyst' where id='${feedKey.id}'`);
+	await db.query(`alter table bot_clients enable trigger trg_bot_clients_market_feed_guard`);
+	let nonFmErr = '';
+	try {
+		runApplyFile();
+	} catch (e) {
+		nonFmErr = e.message || '';
+	}
+	eq(
+		'L-5 apply aborts when an active market:feed key is not finance-manager',
+		/L-5 precheck \(active market:feed profile\):.*not finance-manager/.test(nonFmErr),
+		true
+	);
+	assertNoUuid('L-5 non-FM profile abort message has no owner id', nonFmErr);
+	await db.query(`alter table bot_clients disable trigger trg_bot_clients_market_feed_guard`);
+	await db.query(`update bot_clients set profile = 'finance-manager' where id='${feedKey.id}'`);
+	await db.query(`alter table bot_clients enable trigger trg_bot_clients_market_feed_guard`);
+	await ok('L-5 apply succeeds after the non-FM profile is restored', () => runApplyFile());
+	const restored2 = (await db.query(l5ObjSql)).rows[0];
+	eq(
+		'L-5 objects present after abort-path fixtures are cleaned',
+		[restored2.idx, restored2.trg, restored2.feed_col],
+		[1, 1, 1]
+	);
 }
 
 console.log('\n[GATED drop]');

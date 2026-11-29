@@ -27,16 +27,35 @@
 -- Rollback (manual, after this file applied; PM only):
 --   supabase/rollbacks/20261129092100_feed_id_rpc_and_market_feed_exclusivity.down.sql
 -- Re-apply is supported (IF NOT EXISTS / CREATE OR REPLACE / guarded DO blocks).
+--
+-- Apply this file in one transaction:
+--   psql --single-transaction -v ON_ERROR_STOP=1 -f apply.sql
+-- SET LOCAL lock_timeout is a no-op outside a transaction; the wrapping
+-- transaction (this command, or the supabase migration runner) is required
+-- so a failed guard rolls back earlier DDL and no owner UUID can leak from a
+-- unique-index DETAIL. A duplicate must never reach CREATE UNIQUE INDEX.
+
+-- lock_timeout and LOCK TABLE cannot be bare statements: test:db applies
+-- files in autocommit, and a top-level LOCK errors. They live inside the
+-- DO below (one transaction in autocommit, and they last until COMMIT when
+-- the file is wrapped with --single-transaction or the supabase runner).
+-- Operators should also set lock_timeout='3s' on the session (see DEPLOY.md).
 
 -- ---------------------------------------------------------------------------
--- L-5 precheck: refuse to apply if existing rows would violate the new rules.
--- Read-only; does not change rows.
+-- L-5 precheck + CHECK + unique index, in one transaction-scoped block.
+-- Messages are counts only — no owner id, no key. The lock is held until
+-- the index is created so a duplicate cannot reach CREATE UNIQUE INDEX
+-- (whose DETAIL would include owner_id).
 -- ---------------------------------------------------------------------------
 do $$
 declare
   v_mixed int;
   v_dup int;
+  v_non_fm int;
 begin
+  perform set_config('lock_timeout', '3s', true);
+  lock table public.bot_clients in share row exclusive mode;
+
   select count(*)::int into v_mixed
     from public.bot_clients
    where 'market:feed' = any(scopes)
@@ -57,14 +76,17 @@ begin
   if v_dup > 0 then
     raise exception 'L-5 precheck (active market:feed keys): % owner(s) have 2 or more un-revoked market:feed keys; not applying (no rows changed)', v_dup;
   end if;
-end
-$$;
 
--- ---------------------------------------------------------------------------
--- L-5 CHECK: if scopes includes market:feed, it must be exactly {market:feed}.
--- ---------------------------------------------------------------------------
-do $$
-begin
+  select count(*)::int into v_non_fm
+    from public.bot_clients
+   where 'market:feed' = any(scopes)
+     and revoked_at is null
+     and profile is distinct from 'finance-manager';
+  if v_non_fm > 0 then
+    raise exception 'L-5 precheck (active market:feed profile): % un-revoked market:feed key(s) are not finance-manager; not applying (no rows changed)', v_non_fm;
+  end if;
+
+  -- L-5 CHECK: if scopes includes market:feed, it must be exactly {market:feed}.
   if not exists (
     select 1 from pg_constraint
      where conname = 'bot_clients_market_feed_alone'
@@ -74,19 +96,9 @@ begin
       add constraint bot_clients_market_feed_alone
       check (not ('market:feed' = any(scopes)) or scopes = array['market:feed']::text[]);
   end if;
-end
-$$;
 
--- ---------------------------------------------------------------------------
--- L-5 precheck (before unique index): abort if any owner has 2 or more
--- un-revoked market:feed keys. Message is counts only — no owner id, no key.
--- The opening precheck already refuses this before any DDL; this block is the
--- explicit, named gate immediately before the index (same rule).
--- ---------------------------------------------------------------------------
-do $$
-declare
-  v_dup int;
-begin
+  -- Named gate immediately before the unique index (same 2+ keys rule).
+  v_dup := 0;
   select count(*)::int into v_dup
     from (
       select b.owner_id
@@ -99,15 +111,24 @@ begin
   if v_dup > 0 then
     raise exception 'L-5 precheck (before unique index): % owner(s) have 2 or more un-revoked market:feed keys; not applying (no rows changed)', v_dup;
   end if;
+
+  -- One un-revoked market:feed key per owner. Expired but un-revoked keys still
+  -- occupy the slot (revoke first, then issue a replacement). Predicate is
+  -- immutable (cannot use now()), matching the held-migration sketch.
+  execute $idx$
+    create unique index if not exists bot_clients_one_active_market_feed_idx
+      on public.bot_clients (owner_id)
+      where 'market:feed' = any(scopes) and revoked_at is null
+  $idx$;
+exception
+  when check_violation then
+    -- Do not re-raise the original error: it must not expose a row/owner id.
+    raise exception 'L-5 precheck failed: existing row(s) have market:feed mixed with other scopes; not applying (no rows changed)';
+  when unique_violation then
+    -- CREATE UNIQUE INDEX DETAIL would include owner_id. Never re-raise it.
+    raise exception 'L-5 precheck (unique index): one or more owners have 2 or more un-revoked market:feed keys; not applying (no rows changed)';
 end
 $$;
-
--- One un-revoked market:feed key per owner. Expired but un-revoked keys still
--- occupy the slot (revoke first, then issue a replacement). Predicate is
--- immutable (cannot use now()), matching the held-migration sketch.
-create unique index if not exists bot_clients_one_active_market_feed_idx
-  on public.bot_clients (owner_id)
-  where 'market:feed' = any(scopes) and revoked_at is null;
 
 -- Guard trigger: clear R-PERM-10 messages (unique index is the race backstop).
 create or replace function public.bot_clients_market_feed_guard()
@@ -116,6 +137,11 @@ language plpgsql
 set search_path = public, pg_temp
 as $$
 begin
+  -- Revoke-only updates must succeed for legacy keys that would not pass the
+  -- profile/scope rules; otherwise a non-finance-manager key cannot be turned off.
+  if new.revoked_at is not null then
+    return new;
+  end if;
   if 'market:feed' = any(new.scopes) then
     if new.scopes is distinct from array['market:feed']::text[] then
       raise exception '[R-PERM-10] market:feed must be the only scope' using errcode = '22023';
@@ -369,6 +395,9 @@ declare
   v_new_id bigint;
   v_allowed text[] := array['close','change_pct','currency','source','extra','foreign_net_buy','inst_net_buy'];
   v_limit int := 500;
+  v_scopes text[];
+  v_revoked timestamptz;
+  v_expires timestamptz;
 begin
   perform set_config('lock_timeout', '5s', true);
 
@@ -393,9 +422,19 @@ begin
   v_bot := public.mowa_current_bot();
   -- Resolve the tenant from the calling bot (do not trust a client-supplied owner).
   -- mowa_assert_bot_tenant returns the bot id; look up owner_id separately.
-  select b.owner_id into v_owner from public.bot_clients b where b.id = v_bot;
+  -- Also require an un-revoked, un-expired market:feed key (defense in depth;
+  -- MCP already gates the tool). Use the existing R-PERM-03 / R-PERM-04 paths.
+  select b.owner_id, b.scopes, b.revoked_at, b.expires_at
+    into v_owner, v_scopes, v_revoked, v_expires
+    from public.bot_clients b where b.id = v_bot;
   if v_owner is null then
     raise exception '[R-PERM-03] missing bot identity' using errcode = '42501';
+  end if;
+  if v_revoked is not null or (v_expires is not null and v_expires <= now()) then
+    raise exception '[R-PERM-03] bot identity invalid, revoked, or expired' using errcode = '42501';
+  end if;
+  if not ('market:feed' = any(v_scopes)) then
+    raise exception '[R-PERM-04] market:feed scope required' using errcode = '42501';
   end if;
   perform public.mowa_assert_bot_tenant(v_owner);
 
@@ -491,7 +530,7 @@ begin
     )
     on conflict (owner_id, key, as_of) do update
       set value = excluded.value,
-          change = excluded.change,
+          change = coalesce(excluded.change, market_indicators.change),
           change_pct = excluded.change_pct,
           source = excluded.source,
           source_bot_id = excluded.source_bot_id,
