@@ -63,7 +63,7 @@
 	.datef {
 		position: relative;
 		min-width: 132px;
-		min-height: 44px;
+		min-height: 40px;
 		padding-right: 12px;
 		cursor: pointer;
 	}
@@ -84,11 +84,12 @@
 		color: var(--color-ink);
 	}
 	/* 네이티브 입력: 상자 전체를 덮는 투명 층(글자·기본 빈 칸·달력 버튼 모두 안 보임) */
+	/* 높이는 검색창과 같은 mw-input-group(PC·태블릿 40, 모바일 44). 누름 영역은 위아래 2px씩 넓혀 늘 44 이상 */
 	.datef .native {
 		position: absolute;
-		inset: 0;
+		inset: -2px 0;
+		height: calc(100% + 4px);
 		width: 100%;
-		height: 100%;
 		margin: 0;
 		opacity: 0;
 		cursor: pointer;

@@ -338,8 +338,10 @@
 		background: var(--color-line);
 	}
 	.acts .btn {
+		width: 100%;
 		min-height: 44px;
 		gap: 4px;
+		justify-content: center;
 	}
 	.acts .btn:only-of-type {
 		grid-column: 1 / -1;

@@ -19,7 +19,8 @@ describe('DateFilter', () => {
 		expect(cs.opacity).toBe('0');
 		expect(cs.position).toBe('absolute');
 		expect(b.getBoundingClientRect().width).toBeGreaterThanOrEqual(132);
-		expect(b.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+		// 보이는 높이는 검색창과 같은 mw-input-group, 누름 영역(네이티브 층)은 44 이상
+		expect(input.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
 	});
 
 	it('고른 상태: 11월 25일 (수) + 선택됨 이름 + 지우기(누름 44)', () => {
