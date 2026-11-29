@@ -74,6 +74,11 @@ export type PositionCard = {
 	latest_price: number | null;
 	latest_price_as_of: string | null;
 	latest_price_currency: string | null;
+	/**
+	 * 종목 이름·코드·자산 유형 — 포지션 조회에 instruments를 같이 붙여 받는다(종목 이름 전용 요청 없음).
+	 * 종목을 읽지 못하면 null(보관된 종목도 이름은 그대로 온다).
+	 */
+	label: InstrumentLabel | null;
 };
 
 type RawProposal = AttentionLike & {
@@ -105,6 +110,28 @@ type RawProposal = AttentionLike & {
  */
 export const POSITION_PROPOSAL_COLUMNS =
 	'id, display_id, change_type, status, calc_note, reason_md, decision_note, proposed_by_type, proposed_by, evidence, attention_started_at, acknowledged_at, base_version, proposed_values, applied_values, current_values, position_id, instrument_id, created_at, expires_at, held_at, decided_at';
+
+type CountedListResponse = { data: unknown; error: unknown; count: number | null };
+type HeadCountResponse = { count: number | null; error: unknown };
+
+/**
+ * 쪽 목록과 전체 건수를 요청 한 번으로 받는다(select(..., { count: 'exact' }) — 건수 전용 요청을 따로 보내지 않음).
+ * 쪽 범위가 전체 건수를 넘으면 PostgREST가 416(PGRST103)을 돌려주므로 그때만 건수를 따로 세어
+ * 예전과 같은 결과(빈 쪽 + 실제 건수)를 낸다.
+ */
+async function listWithCount<Row>(
+	list: PromiseLike<CountedListResponse>,
+	headCount: () => PromiseLike<HeadCountResponse>
+): Promise<{ rows: Row[]; count: number; error: Error | null }> {
+	const res = await list;
+	if (res.error && (res.error as { code?: unknown }).code === 'PGRST103') {
+		const c = await headCount();
+		if (c.error) return { rows: [], count: 0, error: c.error as Error };
+		return { rows: [], count: c.count ?? 0, error: null };
+	}
+	if (res.error) return { rows: [], count: 0, error: res.error as Error };
+	return { rows: (res.data ?? []) as Row[], count: res.count ?? 0, error: null };
+}
 
 async function botNameMap(repo: RepoClient, botIds: string[]): Promise<Map<string, string>> {
 	const map = new Map<string, string>();
@@ -215,27 +242,22 @@ export async function listQueueProposals(
 	params: PageParams
 ): Promise<{ data: PageResult<ProposalCard>; error: Error | null }> {
 	const ownerId = requireOwnerId(repo);
-	let countQ = fromRepo(repo, 'position_proposals').select('id', {
-		count: 'exact',
-		head: true
-	});
-	countQ = withOwnerFilter(countQ, ownerId).in('status', ['pending', 'on_hold']);
+	const statuses = ['pending', 'on_hold'];
 	let q = fromRepo(repo, 'position_proposals')
-		.select(POSITION_PROPOSAL_COLUMNS)
-		.in('status', ['pending', 'on_hold'])
+		.select(POSITION_PROPOSAL_COLUMNS, { count: 'exact' })
+		.in('status', statuses)
 		.order('created_at', { ascending: false })
 		.range(params.offset, params.offset + params.limit - 1);
 	q = withOwnerFilter(q, ownerId);
-	const [{ count, error: countErr }, { data, error }] = await Promise.all([countQ, q]);
-	if (countErr) {
-		return {
-			data: toPageResult([], 0, params),
-			error: countErr as Error
-		};
-	}
-	if (error) return { data: toPageResult([], 0, params), error: error as Error };
-	const cards = await enrichProposals(repo, (data ?? []) as RawProposal[]);
-	return { data: toPageResult(cards, count ?? 0, params), error: null };
+	const res = await listWithCount<RawProposal>(q, () =>
+		withOwnerFilter(
+			fromRepo(repo, 'position_proposals').select('id', { count: 'exact', head: true }),
+			ownerId
+		).in('status', statuses)
+	);
+	if (res.error) return { data: toPageResult([], 0, params), error: res.error };
+	const cards = await enrichProposals(repo, res.rows);
+	return { data: toPageResult(cards, res.count, params), error: null };
 }
 
 /** FE-07 '지난 내역' 상태(pending·on_hold가 아닌 종결 상태). */
@@ -257,23 +279,22 @@ export async function listProposalHistory(
 	params: PageParams
 ): Promise<{ data: PageResult<ProposalCard>; error: Error | null }> {
 	const ownerId = requireOwnerId(repo);
-	let countQ = fromRepo(repo, 'position_proposals').select('id', {
-		count: 'exact',
-		head: true
-	});
-	countQ = withOwnerFilter(countQ, ownerId).in('status', [...PROPOSAL_HISTORY_STATUSES]);
 	let q = fromRepo(repo, 'position_proposals')
-		.select(POSITION_PROPOSAL_COLUMNS)
+		.select(POSITION_PROPOSAL_COLUMNS, { count: 'exact' })
 		.in('status', [...PROPOSAL_HISTORY_STATUSES])
 		.order('decided_at', { ascending: false, nullsFirst: false })
 		.order('created_at', { ascending: false })
 		.range(params.offset, params.offset + params.limit - 1);
 	q = withOwnerFilter(q, ownerId);
-	const [{ count, error: countErr }, { data, error }] = await Promise.all([countQ, q]);
-	if (countErr) return { data: toPageResult([], 0, params), error: countErr as Error };
-	if (error) return { data: toPageResult([], 0, params), error: error as Error };
-	const cards = await enrichProposals(repo, (data ?? []) as RawProposal[]);
-	return { data: toPageResult(cards, count ?? 0, params), error: null };
+	const res = await listWithCount<RawProposal>(q, () =>
+		withOwnerFilter(
+			fromRepo(repo, 'position_proposals').select('id', { count: 'exact', head: true }),
+			ownerId
+		).in('status', [...PROPOSAL_HISTORY_STATUSES])
+	);
+	if (res.error) return { data: toPageResult([], 0, params), error: res.error };
+	const cards = await enrichProposals(repo, res.rows);
+	return { data: toPageResult(cards, res.count, params), error: null };
 }
 
 /** FE-07: 원칙 개정 요청 카드(principle_proposals). 본문은 평문 미리보기만(앞부분). */
@@ -362,21 +383,23 @@ async function listPrinciplesByStatus(
 	orderByDecided: boolean
 ): Promise<{ data: PageResult<PrincipleCard>; error: Error | null }> {
 	const ownerId = requireOwnerId(repo);
-	let countQ = fromRepo(repo, 'principle_proposals').select('id', { count: 'exact', head: true });
-	countQ = withOwnerFilter(countQ, ownerId).in('status', [...statuses]);
 	let q = fromRepo(repo, 'principle_proposals')
-		.select(PRINCIPLE_LIST_COLUMNS)
+		.select(PRINCIPLE_LIST_COLUMNS, { count: 'exact' })
 		.in('status', [...statuses]);
 	if (orderByDecided) q = q.order('decided_at', { ascending: false, nullsFirst: false });
 	q = q
 		.order('created_at', { ascending: false })
 		.range(params.offset, params.offset + params.limit - 1);
 	q = withOwnerFilter(q, ownerId);
-	const [{ count, error: countErr }, { data, error }] = await Promise.all([countQ, q]);
-	if (countErr) return { data: toPageResult([], 0, params), error: countErr as Error };
-	if (error) return { data: toPageResult([], 0, params), error: error as Error };
-	const cards = await principleCards(repo, (data ?? []) as unknown as RawPrinciple[]);
-	return { data: toPageResult(cards, count ?? 0, params), error: null };
+	const res = await listWithCount<RawPrinciple>(q, () =>
+		withOwnerFilter(
+			fromRepo(repo, 'principle_proposals').select('id', { count: 'exact', head: true }),
+			ownerId
+		).in('status', [...statuses])
+	);
+	if (res.error) return { data: toPageResult([], 0, params), error: res.error };
+	const cards = await principleCards(repo, res.rows);
+	return { data: toPageResult(cards, res.count, params), error: null };
 }
 
 /** FE-07 확인 대기 — 원칙 개정 요청 pending + on_hold. 읽기 전용. */
@@ -413,8 +436,9 @@ export async function listAttentionNeeded(
 	const filter = attentionNeededFilter(now);
 	const ownerId = requireOwnerId(repo);
 
+	// 실제 건수는 목록과 같은 요청으로 받는다(count=exact는 상한(limit)과 무관한 전체 건수 — 건수 전용 요청 없음).
 	let pq = fromRepo(repo, 'position_proposals')
-		.select(POSITION_PROPOSAL_COLUMNS)
+		.select(POSITION_PROPOSAL_COLUMNS, { count: 'exact' })
 		.in('status', [...filter.statuses])
 		.is('acknowledged_at', null)
 		.gt('attention_started_at', filter.attentionStartedAfter)
@@ -423,7 +447,7 @@ export async function listAttentionNeeded(
 	pq = withOwnerFilter(pq, ownerId);
 
 	let rq = fromRepo(repo, 'principle_proposals')
-		.select(PRINCIPLE_LIST_COLUMNS)
+		.select(PRINCIPLE_LIST_COLUMNS, { count: 'exact' })
 		.in('status', [...filter.statuses])
 		.is('acknowledged_at', null)
 		.gt('attention_started_at', filter.attentionStartedAfter)
@@ -431,22 +455,7 @@ export async function listAttentionNeeded(
 		.limit(ATTENTION_NEEDED_LIMIT);
 	rq = withOwnerFilter(rq, ownerId);
 
-	// 실제 건수: 목록과 같은 필터(status·acknowledged_at·attention_started_at·owner), 상한 없음.
-	let pc = fromRepo(repo, 'position_proposals')
-		.select('id', { count: 'exact', head: true })
-		.in('status', [...filter.statuses])
-		.is('acknowledged_at', null)
-		.gt('attention_started_at', filter.attentionStartedAfter);
-	pc = withOwnerFilter(pc, ownerId);
-
-	let rc = fromRepo(repo, 'principle_proposals')
-		.select('id', { count: 'exact', head: true })
-		.in('status', [...filter.statuses])
-		.is('acknowledged_at', null)
-		.gt('attention_started_at', filter.attentionStartedAfter);
-	rc = withOwnerFilter(rc, ownerId);
-
-	const [posRes, prinRes, posCount, prinCount] = await Promise.all([pq, rq, pc, rc]);
+	const [posRes, prinRes] = await Promise.all([pq, rq]);
 	if (posRes.error) {
 		return {
 			data: { positions: [], principles: [], total: null },
@@ -461,17 +470,27 @@ export async function listAttentionNeeded(
 			error: prinRes.error as Error
 		};
 	}
-	const countError = (posCount.error ?? prinCount.error) as Error | null;
-	const total =
-		countError || posCount.count == null || prinCount.count == null
-			? null
-			: posCount.count + prinCount.count;
+	// 건수 헤더가 없으면(목록은 정상) 지어내지 않고 null — 화면은 목록 길이로 대신한다.
+	const countError: Error | null = null;
+	const total = posRes.count == null || prinRes.count == null ? null : posRes.count + prinRes.count;
 
-	const positions = await enrichProposals(repo, (posRes.data ?? []) as RawProposal[]);
 	// FE-07: 원칙은 확인 대기·지난 내역과 같은 매퍼(평문 미리보기 앞 2000자·잘림·조항).
-	const principles = await principleCards(repo, (prinRes.data ?? []) as unknown as RawPrinciple[]);
+	// 두 매핑(봇 이름·승인 버전 조회)은 서로 기다릴 이유가 없다 — 동시에 보낸다.
+	const [positions, principles] = await Promise.all([
+		enrichProposals(repo, (posRes.data ?? []) as RawProposal[]),
+		principleCards(repo, (prinRes.data ?? []) as unknown as RawPrinciple[])
+	]);
 
 	return { data: { positions, principles, total }, countError, error: null };
+}
+
+/** PostgREST 다대일 임베드는 객체로 오지만, 타입 생성기·목은 배열로 줄 때가 있어 둘 다 받는다. */
+function embeddedLabel(
+	v: InstrumentLabel | InstrumentLabel[] | null | undefined
+): InstrumentLabel | null {
+	const one = Array.isArray(v) ? v[0] : v;
+	if (!one || typeof one.id !== 'string') return null;
+	return { id: one.id, name: one.name, ticker: one.ticker, asset_type: one.asset_type ?? null };
 }
 
 export async function listPositionCards(
@@ -480,7 +499,7 @@ export async function listPositionCards(
 	const ownerId = requireOwnerId(repo);
 	let q = fromRepo(repo, 'positions')
 		.select(
-			'id, instrument_id, status, currency, qty, avg_price, approval_version, trigger_price, trigger_direction, watch_only, archived_at'
+			'id, instrument_id, status, currency, qty, avg_price, approval_version, trigger_price, trigger_direction, watch_only, archived_at, instruments(id, name, ticker, asset_type)'
 		)
 		.is('archived_at', null)
 		.in('status', ['holding', 'planned']);
@@ -499,6 +518,7 @@ export async function listPositionCards(
 		trigger_price: number | null;
 		trigger_direction: 'below' | 'above';
 		watch_only: boolean;
+		instruments: InstrumentLabel | InstrumentLabel[] | null;
 	}>;
 	const instrumentIds = rows.map((r) => r.instrument_id);
 	const { data: prices, error: priceErr } = await listLatestPrices(repo, instrumentIds);
@@ -521,7 +541,8 @@ export async function listPositionCards(
 				watch_only: r.watch_only,
 				latest_price: p?.close ?? null,
 				latest_price_as_of: p?.as_of ?? null,
-				latest_price_currency: p?.currency ?? null
+				latest_price_currency: p?.currency ?? null,
+				label: embeddedLabel(r.instruments)
 			};
 		}),
 		error: null
@@ -741,13 +762,8 @@ export async function listBriefingsWithKospi(
 	filter?: Partial<BriefingListFilter>
 ): Promise<{ data: PageResult<BriefingListItem>; error: Error | null }> {
 	const ownerId = requireOwnerId(repo);
-	let countQ = fromRepo(repo, 'reports').select('id', { count: 'exact', head: true });
-	countQ = withOwnerFilter(countQ, ownerId)
-		.in('kind', ['daily_brief', 'weekly_report'])
-		.is('archived_at', null);
-	countQ = applyBriefingFilter(countQ, filter);
 	let q = fromRepo(repo, 'reports')
-		.select('id, kind, slug, headline, title, report_date, tags')
+		.select('id, kind, slug, headline, title, report_date, tags', { count: 'exact' })
 		.in('kind', ['daily_brief', 'weekly_report'])
 		.is('archived_at', null);
 	q = applyBriefingFilter(q, filter);
@@ -755,11 +771,7 @@ export async function listBriefingsWithKospi(
 	const pageQ = q
 		.order('report_date', { ascending: false })
 		.range(params.offset, params.offset + params.limit - 1);
-	const [{ count, error: countErr }, { data, error }] = await Promise.all([countQ, pageQ]);
-	if (countErr) return { data: toPageResult([], 0, params), error: countErr as Error };
-	if (error) return { data: toPageResult([], 0, params), error: error as Error };
-
-	const rows = (data ?? []) as Array<{
+	const res = await listWithCount<{
 		id: string;
 		kind: string;
 		slug: string;
@@ -767,7 +779,16 @@ export async function listBriefingsWithKospi(
 		title: string;
 		report_date: string;
 		tags: string[];
-	}>;
+	}>(pageQ, () => {
+		let countQ = fromRepo(repo, 'reports').select('id', { count: 'exact', head: true });
+		countQ = withOwnerFilter(countQ, ownerId)
+			.in('kind', ['daily_brief', 'weekly_report'])
+			.is('archived_at', null);
+		return applyBriefingFilter(countQ, filter);
+	});
+	if (res.error) return { data: toPageResult([], 0, params), error: res.error };
+
+	const rows = res.rows;
 	const { data: kospiMap, error: kospiErr } = await kospiChangePctByDates(
 		repo,
 		rows.map((r) => r.report_date)
@@ -779,7 +800,7 @@ export async function listBriefingsWithKospi(
 		tags: r.tags ?? [],
 		kospi_change_pct: kospiMap.get(r.report_date) ?? null
 	}));
-	return { data: toPageResult(items, count ?? 0, params), error: null };
+	return { data: toPageResult(items, res.count, params), error: null };
 }
 
 export type BriefingSource = { label: string; publisher: string; accessed_at: string };
@@ -861,27 +882,22 @@ export async function listJournalPage(
 	error: Error | null;
 }> {
 	const ownerId = requireOwnerId(repo);
-	let countQ = fromRepo(repo, 'journal_entries').select('id', {
-		count: 'exact',
-		head: true
-	});
-	countQ = withOwnerFilter(countQ, ownerId).is('archived_at', null);
-	countQ = applyJournalFilter(countQ, filter);
-
-	let q = fromRepo(repo, 'journal_entries').select(JOURNAL_WEB_COLUMNS).is('archived_at', null);
+	let q = fromRepo(repo, 'journal_entries')
+		.select(JOURNAL_WEB_COLUMNS, { count: 'exact' })
+		.is('archived_at', null);
 	q = applyJournalFilter(q, filter);
 	q = withOwnerFilter(q, ownerId);
 	const pageQ = q
 		.order('entry_date', { ascending: false })
 		.range(params.offset, params.offset + params.limit - 1);
-	// 건수와 쪽 목록은 서로 기다릴 이유가 없다(브리핑 목록과 같이 동시에 보낸다 — 필터 탭 지연 한 왕복 줄임).
-	const [{ count, error: countErr }, { data, error }] = await Promise.all([countQ, pageQ]);
-	if (countErr) return { data: toPageResult([], 0, params), error: countErr as Error };
-	if (error) return { data: toPageResult([], 0, params), error: error as Error };
-	return {
-		data: toPageResult((data ?? []) as Record<string, unknown>[], count ?? 0, params),
-		error: null
-	};
+	// 건수는 쪽 목록과 같은 요청으로 받는다(필터 탭 지연 한 왕복 줄임 — 건수 전용 요청 없음).
+	const res = await listWithCount<Record<string, unknown>>(pageQ, () => {
+		let countQ = fromRepo(repo, 'journal_entries').select('id', { count: 'exact', head: true });
+		countQ = withOwnerFilter(countQ, ownerId).is('archived_at', null);
+		return applyJournalFilter(countQ, filter);
+	});
+	if (res.error) return { data: toPageResult([], 0, params), error: res.error };
+	return { data: toPageResult(res.rows, res.count, params), error: null };
 }
 
 /** Re-export fixture helper for tests that still use status arrays. */

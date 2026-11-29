@@ -77,6 +77,14 @@ async function catchRedirect(fn: () => unknown) {
 	throw new Error('redirect not thrown');
 }
 
+/** 홈 load의 스트리밍 블록(확인 대기·최근 브리핑·코스피 추이)을 기다려 예전처럼 한 객체로 펼친다. */
+async function flatHome(p: unknown): Promise<Record<string, unknown>> {
+	const d = (await p) as Record<string, unknown>;
+	const { queueBlock, briefingsBlock, seriesBlock, ...rest } = d;
+	const [q, b, sr] = await Promise.all([queueBlock, briefingsBlock, seriesBlock]);
+	return { ...rest, ...(q as object), ...(b as object), ...(sr as object) };
+}
+
 describe('홈(`/`)은 (app) 셸 안 (#12 Low 1, 사용자 결정 21:27)', () => {
 	it('홈 페이지는 (app) 그룹에만 있고 루트에는 없다', () => {
 		expect(existsSync(resolvePath(root, 'src/routes/(app)/+page.svelte'))).toBe(true);
@@ -150,14 +158,16 @@ describe('홈(`/`)은 (app) 셸 안 (#12 Low 1, 사용자 결정 21:27)', () => 
 		expect(r).toEqual({ status: 303, location: '/login' });
 	});
 	it('로그인한 `/`는 빈 데이터면 빈 배열·null만 돌려준다(샘플로 채우지 않음)', async () => {
-		const data = await homeLoad({
-			locals: {
-				user: { id: 'u1', email: 'a@b.c', app_metadata: {} },
-				supabase: {}
-			},
-			parent: async () => ({}),
-			url: new URL('https://example.test/?page=9&pageSize=99')
-		} as never);
+		const data = await flatHome(
+			homeLoad({
+				locals: {
+					user: { id: 'u1', email: 'a@b.c', app_metadata: {} },
+					supabase: {}
+				},
+				parent: async () => ({}),
+				url: new URL('https://example.test/?page=9&pageSize=99')
+			} as never)
+		);
 		expect(data).toEqual({
 			user: { id: 'u1', email: 'a@b.c' },
 			valuation: { totalKrw: 0, usdkrw: null, usdkrwAsOf: null, positions: [] },
@@ -248,7 +258,9 @@ describe('홈(`/`)은 (app) 셸 안 (#12 Low 1, 사용자 결정 21:27)', () => 
 					watch_only: false,
 					latest_price: 12,
 					latest_price_as_of: '2026-11-20',
-					latest_price_currency: 'USD'
+					latest_price_currency: 'USD',
+					// 종목 이름은 포지션 조회에 붙어 온다(이름 전용 요청 없음)
+					label: { id: 'ins1', name: '종목 하나', ticker: 'AAA', asset_type: 'stock' }
 				}
 			],
 			error: null
@@ -295,10 +307,7 @@ describe('홈(`/`)은 (app) 셸 안 (#12 Low 1, 사용자 결정 21:27)', () => 
 		});
 		repoMock.countPendingProposals.mockResolvedValueOnce({ data: 4, error: null });
 		repoMock.listInstrumentLabels.mockResolvedValueOnce({
-			data: [
-				{ id: 'ins1', name: '종목 하나', ticker: 'AAA', asset_type: 'stock' },
-				{ id: 'ins2', name: '종목 둘', ticker: 'BBB' }
-			],
+			data: [{ id: 'ins2', name: '종목 둘', ticker: 'BBB' }],
 			error: null
 		});
 		repoMock.listIndicatorSeries.mockResolvedValueOnce({
@@ -309,10 +318,12 @@ describe('홈(`/`)은 (app) 셸 안 (#12 Low 1, 사용자 결정 21:27)', () => 
 			error: null
 		});
 
-		const data = (await homeLoad({
-			locals: { user: { id: 'u1', email: null }, supabase: {} },
-			parent: async () => ({})
-		} as never)) as Record<string, unknown>;
+		const data = await flatHome(
+			homeLoad({
+				locals: { user: { id: 'u1', email: null }, supabase: {} },
+				parent: async () => ({})
+			} as never)
+		);
 
 		// 이미 읽은 포지션을 valuation에 넘겨 두 번 읽지 않는다.
 		expect(repoMock.loadDashboardValuation).toHaveBeenCalledWith(
@@ -320,11 +331,8 @@ describe('홈(`/`)은 (app) 셸 안 (#12 Low 1, 사용자 결정 21:27)', () => 
 			expect.arrayContaining([expect.objectContaining({ id: 'pos1' })]),
 			expect.objectContaining({ error: null })
 		);
-		expect(repoMock.listInstrumentLabels).toHaveBeenCalledWith(expect.anything(), [
-			'ins1',
-			'ins1',
-			'ins2'
-		]);
+		// 포지션에 없는 큐 종목(ins2)만 이름을 따로 읽는다.
+		expect(repoMock.listInstrumentLabels).toHaveBeenCalledWith(expect.anything(), ['ins2']);
 		expect(data.positions).toEqual([
 			{
 				id: 'pos1',
@@ -398,10 +406,12 @@ describe('홈(`/`)은 (app) 셸 안 (#12 Low 1, 사용자 결정 21:27)', () => 
 		});
 		repoMock.listIndicatorSeries.mockResolvedValueOnce({ data: [], error: RAW });
 		repoMock.getLatestIndicator.mockResolvedValueOnce({ data: null, error: RAW as never });
-		const data = (await homeLoad({
-			locals: { user: { id: 'u1', email: null }, supabase: {} },
-			parent: async () => ({})
-		} as never)) as Record<string, unknown>;
+		const data = await flatHome(
+			homeLoad({
+				locals: { user: { id: 'u1', email: null }, supabase: {} },
+				parent: async () => ({})
+			} as never)
+		);
 		const json = JSON.stringify(data);
 		expect(json).not.toContain('permission denied');
 		expect(json).not.toContain('42501');

@@ -30,7 +30,12 @@ const OWNER = '00000000-0000-4000-8000-0000000000aa';
 
 type Req = { method: string; table: string; params: URLSearchParams; prefer: string | null };
 
-function stubClient(rows: Record<string, unknown[]> = {}, failTables: string[] = []) {
+function stubClient(
+	rows: Record<string, unknown[]> = {},
+	failTables: string[] = [],
+	/** 이 테이블의 count=exact GET에 PostgREST처럼 416(PGRST103, 쪽 범위가 전체를 넘음)을 준다. */
+	rangeFail: string[] = []
+) {
 	const requests: Req[] = [];
 	const fetchStub = async (input: RequestInfo | URL, init?: RequestInit) => {
 		const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
@@ -47,6 +52,13 @@ function stubClient(rows: Record<string, unknown[]> = {}, failTables: string[] =
 				status: 500,
 				headers: { 'content-type': 'application/json' }
 			});
+		}
+		const prefer = new Headers(init?.headers).get('prefer') ?? '';
+		if (method === 'GET' && rangeFail.includes(table) && prefer.includes('count=exact')) {
+			return new Response(
+				JSON.stringify({ code: 'PGRST103', message: 'Requested range not satisfiable' }),
+				{ status: 416, headers: { 'content-type': 'application/json', 'content-range': '*/3' } }
+			);
 		}
 		const body = rows[table] ?? [];
 		return new Response(method === 'HEAD' ? null : JSON.stringify(body), {
@@ -80,8 +92,35 @@ function expectOwnerOnly(p: URLSearchParams) {
 const page = { page: 1, pageSize: 20, offset: 0, limit: 20 };
 
 describe('FE-10 listBriefingsWithKospi: count·page 요청 모두 같은 owner·필터', () => {
-	it('q·tag·month가 두 요청에 같은 모양으로 붙는다', async () => {
-		const { repo, requests } = stubClient();
+	it('건수는 목록 요청 하나에 count=exact로 같이 받는다(건수 전용 요청 없음)', async () => {
+		const { repo, requests } = stubClient({ reports: [] });
+		const { data, error } = await listBriefingsWithKospi(repo, page, { q: 'FOMC' });
+		expect(error).toBeNull();
+		expect(data.total).toBe(0);
+		const reports = requests.filter((r) => r.table === 'reports');
+		expect(reports.map((r) => r.method)).toEqual(['GET']);
+		expect(reports[0].prefer).toContain('count=exact');
+		expectOwnerOnly(reports[0].params);
+	});
+
+	it('쪽 범위가 전체를 넘으면(416) 같은 필터로 건수만 다시 세어 빈 쪽 + 실제 건수', async () => {
+		const { repo, requests } = stubClient({}, [], ['reports']);
+		const { data, error } = await listBriefingsWithKospi(
+			repo,
+			{ page: 9, pageSize: 20, offset: 160, limit: 20 },
+			{ q: 'FOMC' }
+		);
+		expect(error).toBeNull();
+		expect(data.items).toEqual([]);
+		expect(data.total).toBe(0);
+		expect(requests.filter((r) => r.table === 'reports').map((r) => r.method)).toEqual([
+			'GET',
+			'HEAD'
+		]);
+	});
+
+	it('q·tag·month가 목록 요청과 (416일 때) 건수 요청에 같은 모양으로 붙는다', async () => {
+		const { repo, requests } = stubClient({}, [], ['reports']);
 		const { error } = await listBriefingsWithKospi(repo, page, {
 			q: 'FOMC',
 			tag: '52주 저가',
@@ -89,8 +128,8 @@ describe('FE-10 listBriefingsWithKospi: count·page 요청 모두 같은 owner·
 		});
 		expect(error).toBeNull();
 		const reports = requests.filter((r) => r.table === 'reports');
-		expect(reports.map((r) => r.method)).toEqual(['HEAD', 'GET']);
-		const [count, list] = reports;
+		expect(reports.map((r) => r.method)).toEqual(['GET', 'HEAD']);
+		const [list, count] = reports;
 		expect(filterParams(count.params)).toEqual(filterParams(list.params));
 		expectOwnerOnly(count.params);
 		expectOwnerOnly(list.params);
@@ -105,7 +144,7 @@ describe('FE-10 listBriefingsWithKospi: count·page 요청 모두 같은 owner·
 
 	it('허용 밖 tag는 두 요청 어디에도 실리지 않는다', async () => {
 		for (const tag of ['a,b', 'a}', 'x"y', '{a}', 'a\\b']) {
-			const { repo, requests } = stubClient();
+			const { repo, requests } = stubClient({}, [], ['reports']);
 			await listBriefingsWithKospi(repo, page, { q: '', tag, month: '' });
 			const reports = requests.filter((r) => r.table === 'reports');
 			expect(reports).toHaveLength(2);
@@ -154,8 +193,17 @@ describe('FE-10 listBriefingsWithKospi: count·page 요청 모두 같은 owner·
 });
 
 describe('FE-10 listJournalPage: count·page 요청 모두 같은 owner·필터', () => {
-	it('type·ticker·q가 두 요청에 같은 모양으로 붙는다', async () => {
-		const { repo, requests } = stubClient();
+	it('정상이면 목록 요청 하나(count=exact)로 건수까지 받는다', async () => {
+		const { repo, requests } = stubClient({ journal_entries: [] });
+		const { error } = await listJournalPage(repo, { page: 1, pageSize: 30, offset: 0, limit: 30 });
+		expect(error).toBeNull();
+		const journal = requests.filter((r) => r.table === 'journal_entries');
+		expect(journal.map((r) => r.method)).toEqual(['GET']);
+		expect(journal[0].prefer).toContain('count=exact');
+	});
+
+	it('type·ticker·q가 목록 요청과 (416일 때) 건수 요청에 같은 모양으로 붙는다', async () => {
+		const { repo, requests } = stubClient({}, [], ['journal_entries']);
 		const { error } = await listJournalPage(
 			repo,
 			{ page: 1, pageSize: 30, offset: 0, limit: 30 },
@@ -163,8 +211,8 @@ describe('FE-10 listJournalPage: count·page 요청 모두 같은 owner·필터'
 		);
 		expect(error).toBeNull();
 		const journal = requests.filter((r) => r.table === 'journal_entries');
-		expect(journal.map((r) => r.method)).toEqual(['HEAD', 'GET']);
-		const [count, list] = journal;
+		expect(journal.map((r) => r.method)).toEqual(['GET', 'HEAD']);
+		const [list, count] = journal;
 		expect(filterParams(count.params)).toEqual(filterParams(list.params));
 		for (const r of journal) {
 			expectOwnerOnly(r.params);
@@ -269,9 +317,9 @@ describe('FE-07 변경 요청 보조 load', () => {
 			proposer_name: '나'
 		});
 		const pp = requests.filter((r) => r.table === 'position_proposals');
-		expect(pp.map((r) => r.method)).toEqual(['HEAD', 'GET']);
-		const [count, list] = pp;
-		expect(filterParams(count.params)).toEqual(filterParams(list.params));
+		expect(pp.map((r) => r.method)).toEqual(['GET']);
+		const [list] = pp;
+		expect(list.prefer).toContain('count=exact');
 		for (const r of pp) {
 			expectOwnerOnly(r.params);
 			expect(r.params.get('status')).toBe(
@@ -330,8 +378,8 @@ describe('FE-07 변경 요청 보조 load', () => {
 		});
 		expect([...data.items[0].body_preview]).toHaveLength(PRINCIPLE_BODY_PREVIEW_MAX);
 		const pr = requests.filter((r) => r.table === 'principle_proposals');
-		expect(pr.map((r) => r.method)).toEqual(['HEAD', 'GET']);
-		expect(filterParams(pr[0].params)).toEqual(filterParams(pr[1].params));
+		expect(pr.map((r) => r.method)).toEqual(['GET']);
+		expect(pr[0].prefer).toContain('count=exact');
 		for (const r of pr) {
 			expectOwnerOnly(r.params);
 			expect(r.params.get('status')).toBe('in.(pending,on_hold)');
@@ -351,7 +399,35 @@ describe('FE-07 변경 요청 보조 load', () => {
 				'in.(approved,rejected,superseded,cancelled,expired,conflict)'
 			);
 		}
-		expect(pr[1].params.get('order')).toBe('decided_at.desc.nullslast,created_at.desc');
+		expect(pr.map((r) => r.method)).toEqual(['GET']);
+		expect(pr[0].params.get('order')).toBe('decided_at.desc.nullslast,created_at.desc');
+	});
+
+	it('변경 요청·원칙 목록도 쪽 범위가 넘으면(416) 같은 필터로 건수만 다시 센다', async () => {
+		const { repo, requests } = stubClient({}, [], ['position_proposals', 'principle_proposals']);
+		const far = { page: 9, pageSize: 20, offset: 160, limit: 20 };
+		const [q, h, pq] = await Promise.all([
+			listQueueProposals(repo, far),
+			listProposalHistory(repo, far),
+			listPrincipleQueue(repo, far)
+		]);
+		for (const r of [q, h, pq]) {
+			expect(r.error).toBeNull();
+			expect(r.data.items).toEqual([]);
+		}
+		const heads = requests.filter((r) => r.method === 'HEAD');
+		expect(heads).toHaveLength(3);
+		for (const head of heads) {
+			expectOwnerOnly(head.params);
+			const get = requests.find(
+				(r) =>
+					r.method === 'GET' &&
+					r.table === head.table &&
+					r.params.get('status') === head.params.get('status')
+			);
+			expect(get).toBeDefined();
+			expect(filterParams(head.params)).toEqual(filterParams(get!.params));
+		}
 	});
 
 	it('listAttentionNeeded: 원칙은 같은 매퍼(앞 2000자 평문·잘림·조항), 명시 컬럼, owner 조건', async () => {
@@ -423,7 +499,7 @@ describe('FE-07 확인 필요 실제 건수 조회', () => {
 	const strip = (p: URLSearchParams) =>
 		[...p.entries()].filter(([k]) => !['select', 'order', 'limit'].includes(k)).sort();
 
-	it('두 테이블에 목록과 같은 필터의 HEAD count 조회를 하고 합계를 돌려준다', async () => {
+	it('건수는 두 목록 요청(count=exact, 상한과 무관한 전체 건수)으로 같이 받아 합계를 돌려준다', async () => {
 		const { repo, requests } = stubClient({
 			position_proposals: [{ id: 'x' }],
 			principle_proposals: []
@@ -432,24 +508,29 @@ describe('FE-07 확인 필요 실제 건수 조회', () => {
 		expect(error).toBeNull();
 		expect(countError).toBeNull();
 		expect(data.total).toBe(1);
+		expect(requests.filter((r) => r.method === 'HEAD')).toHaveLength(0);
 		for (const table of ['position_proposals', 'principle_proposals']) {
-			const head = requests.filter((r) => r.table === table && r.method === 'HEAD');
 			const get = requests.filter((r) => r.table === table && r.method === 'GET');
-			expect(head).toHaveLength(1);
 			expect(get).toHaveLength(1);
-			expect(head[0].params.get('limit')).toBeNull();
-			expect(strip(head[0].params)).toEqual(strip(get[0].params));
-			expectOwnerOnly(head[0].params);
+			expect(get[0].prefer).toContain('count=exact');
+			expect(strip(get[0].params).length).toBeGreaterThan(0);
+			expectOwnerOnly(get[0].params);
 		}
 	});
 
-	it('건수 조회만 실패하면 목록은 정상, total은 null, countError가 채워진다', async () => {
-		const { repo } = stubClient({ position_proposals: [], principle_proposals: [] }, [
-			'HEAD:principle_proposals'
-		]);
-		const { data, countError, error } = await listAttentionNeeded(repo, now);
+	it('건수 헤더가 없으면 목록은 정상, total은 null(지어내지 않음)', async () => {
+		const sb = createClient('http://stub.local', 'stub-anon-key', {
+			auth: { persistSession: false, autoRefreshToken: false },
+			global: {
+				fetch: (async () =>
+					new Response('[]', {
+						status: 200,
+						headers: { 'content-type': 'application/json' }
+					})) as typeof fetch
+			}
+		});
+		const { data, error } = await listAttentionNeeded(forUser(sb as never, OWNER), now);
 		expect(error).toBeNull();
-		expect(countError).not.toBeNull();
 		expect(data.total).toBeNull();
 		expect(data.positions).toEqual([]);
 	});
@@ -850,19 +931,60 @@ describe('목록 조회: count·page와 보강 조회는 같이 보낸다', () =
 		return { repo: forUser(sb as never, OWNER), starts };
 	}
 
-	it('listQueueProposals: 건수와 목록을 한 번에, 봇 이름과 버전도 한 번에', async () => {
+	it('listQueueProposals: 건수와 목록은 요청 하나로, 봇 이름과 버전도 한 번에', async () => {
 		const { repo, starts } = delayedClient();
 		const { data, error } = await listQueueProposals(repo, page);
 		expect(error).toBeNull();
 		expect(data.items).toHaveLength(1);
+		expect(data.total).toBe(1);
 		expect(data.items[0]?.proposer_name).toBe('시세봇');
 		const wave1 = starts.filter((s) => s.table === 'position_proposals');
-		expect(wave1.map((s) => s.method).sort()).toEqual(['GET', 'HEAD']);
-		expect(Math.abs(wave1[0].at - wave1[1].at)).toBeLessThan(DELAY / 2);
+		expect(wave1.map((s) => s.method)).toEqual(['GET']);
 		const bot = starts.find((s) => s.table === 'bot_clients');
 		const ver = starts.find((s) => s.table === 'positions');
 		if (!bot || !ver) throw new Error('보강 조회가 없다');
 		expect(Math.abs(bot.at - ver.at)).toBeLessThan(DELAY / 2);
-		expect(Math.min(bot.at, ver.at)).toBeGreaterThan(Math.max(wave1[0].at, wave1[1].at));
+		expect(Math.min(bot.at, ver.at)).toBeGreaterThan(wave1[0].at);
+	});
+});
+
+describe('홈 속도: 포지션 카드에 종목 이름을 같이 붙인다(종목 이름 전용 요청 없음)', () => {
+	const pos = (id: string, ins: string, instruments: unknown) => ({
+		id,
+		instrument_id: ins,
+		status: 'holding',
+		currency: 'KRW',
+		qty: 1,
+		avg_price: 1,
+		approval_version: 1,
+		trigger_price: null,
+		trigger_direction: 'below',
+		watch_only: false,
+		archived_at: null,
+		instruments
+	});
+
+	it('positions select에 instruments(id,name,ticker,asset_type) 임베드, 결과 label로 싣는다', async () => {
+		const { repo, requests } = stubClient({
+			positions: [
+				pos('p1', 'i1', { id: 'i1', name: '삼성전자', ticker: '005930', asset_type: 'stock' }),
+				// 타입 생성기·목처럼 배열로 와도 첫 행을 쓴다
+				pos('p2', 'i2', [{ id: 'i2', name: 'SGOV', ticker: 'SGOV', asset_type: 'etf' }]),
+				// 종목을 못 읽으면(null) 이름도 null — 지어내지 않는다
+				pos('p3', 'i3', null)
+			],
+			price_snapshots: []
+		});
+		const { data, error } = await listPositionCards(repo);
+		expect(error).toBeNull();
+		expect(data.map((c) => c.label)).toEqual([
+			{ id: 'i1', name: '삼성전자', ticker: '005930', asset_type: 'stock' },
+			{ id: 'i2', name: 'SGOV', ticker: 'SGOV', asset_type: 'etf' },
+			null
+		]);
+		const p = requests.find((r) => r.table === 'positions');
+		expect(p?.params.get('select')).toContain('instruments(id,name,ticker,asset_type)');
+		expectOwnerOnly(p!.params);
+		expect(requests.filter((r) => r.table === 'instruments')).toHaveLength(0);
 	});
 });

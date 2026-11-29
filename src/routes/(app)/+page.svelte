@@ -21,6 +21,10 @@
 	import Pill from '$lib/components/ui/Pill.svelte';
 	import StatusBadge from '$lib/components/ui/StatusBadge.svelte';
 	import Tag from '$lib/components/ui/Tag.svelte';
+	import LoadingShimmer from '$lib/components/ui/LoadingShimmer.svelte';
+	import ChartPending from '$lib/components/charts/ChartPending.svelte';
+	import { Streamed } from '$lib/stream/streamed.svelte';
+	import type { HomeBriefingsBlock, HomeQueueBlock, HomeSeriesBlock } from '$lib/dashboard/home';
 	import LazyChart from '$lib/components/charts/LazyChart.svelte';
 	import LazyDonut from '$lib/components/charts/LazyDonut.svelte';
 	import { lazyImport } from '$lib/lazyImport';
@@ -60,6 +64,29 @@
 
 	let { data }: { data: PageData } = $props();
 
+	// 기다리지 않고 내려온 블록(스트리밍). 도착 전엔 같은 자리의 스켈레톤, 실패하면 그 카드만 조용한 오류.
+	const LOAD_ERROR = '잠시 후 다시 시도해 주세요.';
+	const queueS = new Streamed<HomeQueueBlock>(
+		() => data.queueBlock,
+		() => ({
+			queue: { items: [], total: 0, pendingCount: null },
+			queueError: LOAD_ERROR,
+			queueNote: null
+		})
+	);
+	const briefingsS = new Streamed<HomeBriefingsBlock>(
+		() => data.briefingsBlock,
+		() => ({ recentBriefings: [], briefingsError: LOAD_ERROR })
+	);
+	const seriesS = new Streamed<HomeSeriesBlock>(
+		() => data.seriesBlock,
+		() => ({ kospiSeries: [], kospiSeriesError: LOAD_ERROR })
+	);
+	let qb = $derived(queueS.value);
+	let bb = $derived(briefingsS.value);
+	let sb = $derived(seriesS.value);
+	let recentBriefings = $derived(bb?.recentBriefings ?? []);
+
 	let summary = $derived(holdingSummary(data.positions, data.valuation?.usdkrw ?? null));
 	let held = $derived(
 		data.positions
@@ -83,12 +110,12 @@
 	);
 	// 오늘 요약 lead는 daily_brief만(주간 리포트가 더 최신이어도 쓰지 않는다)
 	let lead = $derived.by(() => {
-		const dailies = data.recentBriefings.filter((b) => b.kind === DAILY_BRIEF_KIND);
+		const dailies = recentBriefings.filter((b) => b.kind === DAILY_BRIEF_KIND);
 		return dailies.find((b) => briefingDetailPath(b) != null) ?? dailies[0];
 	});
 	let leadPath = $derived(lead ? briefingDetailPath(lead) : null);
 	let leadHeadline = $derived(lead ? headlineText(lead.headline) : null);
-	let series = $derived(data.kospiSeries);
+	let series = $derived(sb?.kospiSeries ?? []);
 	let seriesRange = $derived(
 		series.length >= 2 ? `${shortDate(series[0].as_of)}~${shortDate(series.at(-1)!.as_of)}` : ''
 	);
@@ -145,20 +172,24 @@
 	<!-- 모바일 1순위: 확인 대기 (DOM 순서 먼저) -->
 	<Card class="c-4 queue" title="확인 대기">
 		{#snippet aside()}
-			{#if data.queue.pendingCount}<Pill count={data.queue.pendingCount} />{/if}
+			{#if qb?.queue.pendingCount}<Pill count={qb.queue.pendingCount} />{/if}
 		{/snippet}
 		<p class="hint">봇이 보낸 변경 요청은 <b>내가 반영해야</b> 보유 기록에 적용돼요.</p>
-		{#if data.queueError}
+		{#if !qb}
+			<div class="stream-slot q-slot" data-testid="home-queue-pending">
+				<LoadingShimmer lines={3} label="확인 대기 불러오는 중" />
+			</div>
+		{:else if qb.queueError}
 			<ErrorState desc="잠시 후 다시 시도해 주세요." />
-		{:else if data.queue.items.length === 0 && !data.queueNote}
+		{:else if qb.queue.items.length === 0 && !qb.queueNote}
 			<EmptyState icon="✓" title="확인할 요청이 없어요" />
 		{:else}
-			{#if data.queueNote}
-				<p class="queue-note" role="status" data-testid="home-queue-note">{data.queueNote}</p>
+			{#if qb.queueNote}
+				<p class="queue-note" role="status" data-testid="home-queue-note">{qb.queueNote}</p>
 			{/if}
-			{#if data.queue.items.length}
+			{#if qb.queue.items.length}
 				<ul class="list" data-testid="home-queue">
-					{#each data.queue.items as q (`${q.kind}:${q.id}`)}
+					{#each qb.queue.items as q (`${q.kind}:${q.id}`)}
 						<li data-kind={q.kind}>
 							<a class="q-item" href="{resolve('/portfolio')}#queue">
 								<span class="grow">
@@ -176,8 +207,8 @@
 					{/each}
 				</ul>
 			{/if}
-			{#if data.queue.total > data.queue.items.length}
-				<p class="more-note">외 {data.queue.total - data.queue.items.length}건</p>
+			{#if qb.queue.total > qb.queue.items.length}
+				<p class="more-note">외 {qb.queue.total - qb.queue.items.length}건</p>
 			{/if}
 		{/if}
 		<a class="btn-primary-m go btn preset-filled-brand" href="{resolve('/portfolio')}#queue"
@@ -187,7 +218,11 @@
 
 	<!-- 오늘 요약(최근 일간 브리핑 + 지수·환율) -->
 	<Card class="c-8 t-12 summary" title="오늘 요약">
-		{#if data.briefingsError}
+		{#if !bb}
+			<div class="stream-slot hl-slot" data-testid="home-headline-pending">
+				<LoadingShimmer lines={1} label="오늘 요약 불러오는 중" />
+			</div>
+		{:else if bb.briefingsError}
 			<ErrorState desc="잠시 후 다시 시도해 주세요." />
 		{:else if !lead || !leadHeadline}
 			<EmptyState title="아직 브리핑이 없어요" />
@@ -218,13 +253,17 @@
 					{/each}
 				</div>
 			{/if}
-			{#if lead?.tags.length}
+			{#if !bb}
+				<div class="tags tags-slot" aria-hidden="true"></div>
+			{:else if lead?.tags.length}
 				<div class="tags">
 					{#each uniqueValues(lead.tags) as tag (tag)}<Tag>{tag}</Tag>{/each}
 				</div>
 			{/if}
 		</details>
-		{#if lead}
+		{#if !bb}
+			<div class="sum-link" aria-hidden="true">&nbsp;</div>
+		{:else if lead}
 			<div class="sum-link">
 				{#if leadPath}
 					<a href={resolve(leadPath)}>{formatBriefingDate(lead.report_date)} 브리핑 전체 읽기 →</a>
@@ -306,7 +345,9 @@
 		title="코스피 추이"
 		sub={seriesRange ? `${seriesRange} · 기록된 날만` : undefined}
 	>
-		{#if data.kospiSeriesError}
+		{#if !sb}
+			<div data-testid="home-series-pending"><ChartPending height={260} /></div>
+		{:else if sb.kospiSeriesError}
 			<ErrorState desc="잠시 후 다시 시도해 주세요." />
 		{:else if series.length < 2}
 			<EmptyState icon="📈" title="추이를 그릴 기록이 아직 부족해요" />
@@ -388,13 +429,17 @@
 
 	<Card class="c-5 t-12" flush title="최근 브리핑">
 		{#snippet aside()}<a class="text-link" href={resolve('/briefings')}>더 보기</a>{/snippet}
-		{#if data.briefingsError}
+		{#if !bb}
+			<div class="pad stream-slot recent-slot" data-testid="home-recent-pending">
+				<LoadingShimmer lines={5} label="최근 브리핑 불러오는 중" />
+			</div>
+		{:else if bb.briefingsError}
 			<div class="pad"><ErrorState desc="잠시 후 다시 시도해 주세요." /></div>
-		{:else if data.recentBriefings.length === 0}
+		{:else if recentBriefings.length === 0}
 			<div class="pad"><EmptyState title="아직 브리핑이 없어요" /></div>
 		{:else}
 			<ul class="list" data-testid="home-recent">
-				{#each data.recentBriefings as b (b.id)}
+				{#each recentBriefings as b (b.id)}
 					{@const path = briefingDetailPath(b)}
 					{@const d = dateParts(b.report_date)}
 					{@const hl = headlineText(b.headline)}
@@ -698,6 +743,33 @@
 	@media (max-width: 639px) {
 		.tiles {
 			gap: 8px;
+		}
+	}
+	/* 스트리밍 블록 자리: 채워진 뒤 높이와 맞춰 밀림을 막는다(값은 768·390 실측 기준).
+	   확인 대기는 건수에 따라 달라서 2건 높이로 잡는다. 최근 브리핑은 늘 5건(L-8). */
+	.stream-slot {
+		display: flex;
+		flex-direction: column;
+		justify-content: center;
+	}
+	.q-slot {
+		min-height: 190px;
+	}
+	.hl-slot {
+		min-height: 1.85rem;
+	}
+	.tags-slot {
+		min-height: 24px;
+	}
+	.recent-slot {
+		min-height: 390px;
+	}
+	@media (max-width: 639px) {
+		.hl-slot {
+			min-height: 1.5rem;
+		}
+		.recent-slot {
+			min-height: 462px;
 		}
 	}
 	.pad {

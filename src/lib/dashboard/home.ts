@@ -88,6 +88,34 @@ export const HOME_QUEUE_PARTIAL_NOTE = {
 	count: '대기 건수를 불러오지 못했어요.'
 } as const;
 
+/** 홈 '확인 대기' 카드 블록(스트리밍 — 화면이 뜬 뒤 채운다). */
+export type HomeQueueBlock = {
+	queue: { items: HomeQueueItem[]; total: number; pendingCount: number | null };
+	queueError: string | null;
+	queueNote: string | null;
+};
+
+/** 홈 최근 브리핑 한 줄(오늘 요약 헤드라인·태그 포함). */
+export type HomeBriefing = {
+	id: string;
+	kind: string;
+	slug: string;
+	headline: string | null;
+	title: string;
+	report_date: string;
+	tags: string[];
+	kospi_change_pct: number | null;
+};
+
+/** 홈 최근 브리핑 블록(스트리밍). 오늘 요약 헤드라인도 여기서 고른다. */
+export type HomeBriefingsBlock = { recentBriefings: HomeBriefing[]; briefingsError: string | null };
+
+/** 홈 코스피 추이 블록(스트리밍). */
+export type HomeSeriesBlock = {
+	kospiSeries: Array<{ as_of: string; value: number }>;
+	kospiSeriesError: string | null;
+};
+
 /** 원칙 개정 요청 항목 제목: 조항이 있으면 조항, 없으면 '투자 원칙'. */
 export function principleLabel(q: { clause_ref: string | null }): string {
 	return q.clause_ref?.trim() || '투자 원칙';

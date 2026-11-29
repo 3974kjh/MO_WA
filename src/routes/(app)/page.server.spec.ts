@@ -63,6 +63,7 @@ type HomeOut = {
 			status: string;
 			clause_ref: string | null;
 			currency: 'KRW' | 'USD' | null;
+			name?: string | null;
 		}>;
 		total: number;
 		pendingCount: number | null;
@@ -71,11 +72,18 @@ type HomeOut = {
 	queueNote: string | null;
 };
 
-const call = async () =>
+const raw = async () =>
 	(await (load as unknown as (e: unknown) => Promise<unknown>)({
 		locals: { user: { id: 'u1', email: null }, supabase: {} },
 		parent: async () => ({})
-	})) as HomeOut;
+	})) as Record<string, unknown> & {
+		queueBlock: Promise<HomeOut>;
+		briefingsBlock: Promise<{ recentBriefings: unknown[]; briefingsError: string | null }>;
+		seriesBlock: Promise<{ kospiSeries: unknown[]; kospiSeriesError: string | null }>;
+	};
+
+/** 확인 대기는 스트리밍 블록(queueBlock) — 기다려서 예전 모양으로 본다. */
+const call = async () => (await (await raw()).queueBlock) as HomeOut;
 
 let log: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
@@ -239,5 +247,78 @@ describe('홈 확인 대기: 큐 항목 통화(KRW로 짐작하지 않음)', () 
 	it('통화를 알 수 없으면 KRW가 아니라 null(화면은 기호 없이 숫자만)', async () => {
 		repo.listQueueProposals.mockResolvedValue(page([buy({})]));
 		expect((await call()).queue.items[0].currency).toBeNull();
+	});
+});
+
+describe('홈 첫 화면 속도: 스트리밍 블록과 요청 모양', () => {
+	it('확인 대기·최근 브리핑·코스피 추이는 기다리지 않는 Promise로, 위쪽 값은 바로 싣는다', async () => {
+		let releaseQueue!: () => void;
+		repo.listQueueProposals.mockImplementation(
+			() => new Promise((r) => (releaseQueue = () => r(page([posCard({})]))))
+		);
+		const out = await raw();
+		// 큐 조회가 아직 안 끝났어도 load는 돌아온다(위쪽 값만 기다림)
+		expect(out.positions).toEqual([]);
+		expect(out.tickers).toBeDefined();
+		expect(out.queueBlock).toBeInstanceOf(Promise);
+		expect(out.briefingsBlock).toBeInstanceOf(Promise);
+		expect(out.seriesBlock).toBeInstanceOf(Promise);
+		expect('queue' in out).toBe(false);
+		expect('recentBriefings' in out).toBe(false);
+		releaseQueue();
+		expect((await out.queueBlock).queue.items).toHaveLength(1);
+		expect(await out.briefingsBlock).toEqual({ recentBriefings: [], briefingsError: null });
+		expect(await out.seriesBlock).toEqual({ kospiSeries: [], kospiSeriesError: null });
+	});
+
+	it('스트리밍 블록 안에서 예외가 나도 reject하지 않고 그 블록만 일반 문구 오류(원문 없음)', async () => {
+		repo.listQueueProposals.mockRejectedValue(new Error('secret raw failure'));
+		repo.listBriefingsWithKospi.mockRejectedValue(new Error('secret raw failure'));
+		repo.listIndicatorSeries.mockRejectedValue(new Error('secret raw failure'));
+		const out = await raw();
+		const [q, b, sr] = await Promise.all([out.queueBlock, out.briefingsBlock, out.seriesBlock]);
+		expect(q.queueError).toBe('정보를 불러오지 못했어요.');
+		expect(q.queue.items).toEqual([]);
+		expect(b).toEqual({ recentBriefings: [], briefingsError: '정보를 불러오지 못했어요.' });
+		expect(sr).toEqual({ kospiSeries: [], kospiSeriesError: '정보를 불러오지 못했어요.' });
+		expect(JSON.stringify([q, b, sr])).not.toContain('secret');
+		// 위쪽 값은 그대로
+		expect(out.positionsError).toBeNull();
+	});
+
+	it('포지션에 붙어 온 종목 이름을 쓰고, 큐 종목이 모두 포지션에 있으면 이름 조회를 하지 않는다', async () => {
+		repo.listPositionCards.mockResolvedValue({
+			data: [
+				{
+					id: 'p1',
+					instrument_id: 'i1',
+					status: 'holding',
+					currency: 'KRW',
+					qty: 1,
+					label: { id: 'i1', name: '붙은이름', ticker: 'AAA', asset_type: 'stock' }
+				}
+			],
+			error: null
+		});
+		repo.listQueueProposals.mockResolvedValue(page([posCard({ instrument_id: 'i1' })]));
+		const out = await raw();
+		expect((out.positions as Array<{ name: string }>)[0].name).toBe('붙은이름');
+		expect((await out.queueBlock).queue.items[0].name).toBe('붙은이름');
+		expect(repo.listInstrumentLabels).not.toHaveBeenCalled();
+	});
+
+	it('포지션에 없는 큐 종목만 이름을 따로 읽는다', async () => {
+		repo.listQueueProposals.mockResolvedValue(page([posCard({ instrument_id: 'i1' })]));
+		const out = await raw();
+		expect((await out.queueBlock).queue.items[0].name).toBe('테스트종목');
+		expect(repo.listInstrumentLabels).toHaveBeenCalledWith(expect.anything(), ['i1']);
+	});
+
+	it('평가금액은 이미 읽은 포지션·환율로 계산한다(가격·환율 재조회 인자 없음)', async () => {
+		await raw();
+		expect(repo.loadDashboardValuation).toHaveBeenCalledTimes(1);
+		const args = repo.loadDashboardValuation.mock.calls[0];
+		expect(args[1]).toEqual([]);
+		expect(args[2]).toEqual({ data: null, error: null });
 	});
 });

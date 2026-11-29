@@ -23,9 +23,34 @@ const empty = {
 
 const text = (c: Element) => c.textContent ?? '';
 
+/**
+ * 확인 대기·최근 브리핑·코스피 추이는 서버에서 스트리밍 블록(queueBlock·briefingsBlock·seriesBlock)으로 온다.
+ * 아래 케이스는 예전처럼 펼친 값으로 쓰고 여기서 블록 모양으로 바꾼다(이미 풀린 값 = 바로 그림).
+ */
+function toStreamed(d: Record<string, unknown>) {
+	const {
+		queue,
+		queueError,
+		queueNote,
+		recentBriefings,
+		briefingsError,
+		kospiSeries,
+		kospiSeriesError,
+		...rest
+	} = d;
+	return {
+		...rest,
+		queueBlock: d.queueBlock ?? { queue, queueError, queueNote },
+		briefingsBlock: d.briefingsBlock ?? { recentBriefings, briefingsError },
+		seriesBlock: d.seriesBlock ?? { kospiSeries, kospiSeriesError }
+	};
+}
+const renderHome = (props: { data: unknown }) =>
+	render(Page, { data: toStreamed(props.data as Record<string, unknown>) as never });
+
 describe('홈 대시보드 렌더 (FE-03)', () => {
 	it('데이터가 없으면 카드마다 빈 상태만 보이고 숫자를 지어내지 않는다', async () => {
-		const { container } = render(Page, { data: empty as never });
+		const { container } = renderHome({ data: empty as never });
 		const t = text(container);
 		expect(container.querySelector('[data-testid="home-dashboard"]')).not.toBeNull();
 		expect(container.querySelector('[data-testid="mo-wa-authenticated-landing"]')).toBeNull();
@@ -47,7 +72,7 @@ describe('홈 대시보드 렌더 (FE-03)', () => {
 
 	it('오류면 일반 오류 상태(원문 없음)', async () => {
 		const err = '정보를 불러오지 못했어요.';
-		const { container } = render(Page, {
+		const { container } = renderHome({
 			data: {
 				...empty,
 				valuationError: err,
@@ -75,7 +100,7 @@ describe('홈 대시보드 렌더 (FE-03)', () => {
 			changes: [{ field: 'avg_price', from: null, to: 12.5 }],
 			created_at: '2026-11-20T00:00:00Z'
 		});
-		const { container } = render(Page, {
+		const { container } = renderHome({
 			data: {
 				...empty,
 				queue: { items: [item('u', 'USD'), item('n', null)], total: 2, pendingCount: 2 }
@@ -92,7 +117,7 @@ describe('홈 대시보드 렌더 (FE-03)', () => {
 	});
 
 	it('실제 load 값으로 큐·감시 가격·브리핑을 그린다(확인 대기가 DOM에서 먼저)', async () => {
-		const { container } = render(Page, {
+		const { container } = renderHome({
 			data: {
 				...empty,
 				kospi: { key: 'kospi', value: 2500, change_pct: -1, as_of: '2026-11-20' },
@@ -172,7 +197,7 @@ describe('홈 대시보드 렌더 (FE-03)', () => {
 	});
 
 	it('오늘 요약 lead는 daily_brief만: 주간 리포트만 있으면 요약은 빈 상태(최근 브리핑 목록에는 남는다)', async () => {
-		const { container } = render(Page, {
+		const { container } = renderHome({
 			data: {
 				...empty,
 				recentBriefings: [
@@ -219,7 +244,7 @@ describe('홈 대시보드 렌더 (FE-03)', () => {
 			value_krw: 204
 		};
 		const withFx = (usdkrw: number | null, usdkrwAsOf: string | null) =>
-			render(Page, {
+			renderHome({
 				data: {
 					...empty,
 					positions: [held],
@@ -274,7 +299,7 @@ describe('홈 대시보드 렌더 (FE-03)', () => {
 			status: 'holding',
 			...over
 		});
-		const { container } = render(Page, {
+		const { container } = renderHome({
 			data: {
 				...empty,
 				positions: [
@@ -303,7 +328,7 @@ describe('홈 대시보드 렌더 (FE-03)', () => {
 			status: 'holding',
 			...over
 		});
-		const { container } = render(Page, {
+		const { container } = renderHome({
 			data: {
 				...empty,
 				positions: [
@@ -343,7 +368,7 @@ describe('홈 대시보드 렌더 (FE-03)', () => {
 			status: 'holding',
 			...over
 		});
-		const { container } = render(Page, {
+		const { container } = renderHome({
 			data: {
 				...empty,
 				positions: [
@@ -371,7 +396,7 @@ describe('홈 대시보드 렌더 (FE-03)', () => {
 	});
 
 	it('감시 대상이 하나도 없으면(일반 보유뿐) 감시 카드는 빈 상태', async () => {
-		const { container } = render(Page, {
+		const { container } = renderHome({
 			data: {
 				...empty,
 				positions: [
@@ -400,7 +425,7 @@ describe('홈 대시보드 렌더 (FE-03)', () => {
 
 	it('≥640에서 지표·키워드를 접으면 높이가 줄고, 다시 누르면 펼쳐진다 (M1)', async () => {
 		await page.viewport(768, 1024);
-		const { container } = render(Page, {
+		const { container } = renderHome({
 			data: {
 				...empty,
 				tickers: {
@@ -466,7 +491,7 @@ describe('홈 확인 대기: 투자 원칙 개정 요청 + 일부 실패 (FE-07 
 	const pill = (c: Element) => c.querySelector('[aria-label^="확인 대기"]');
 
 	it('원칙 요청은 조항·"투자 원칙 개정"·상태 배지로, 포지션과 한 목록에', async () => {
-		const { container } = render(Page, {
+		const { container } = renderHome({
 			data: {
 				...empty,
 				queue: {
@@ -496,7 +521,7 @@ describe('홈 확인 대기: 투자 원칙 개정 요청 + 일부 실패 (FE-07 
 
 	it('원칙만 못 읽으면 포지션 항목 + 안내(카드 오류 아님)', async () => {
 		const note = '투자 원칙 개정 요청을 불러오지 못했어요. 목록과 건수가 실제보다 적을 수 있어요.';
-		const { container } = render(Page, {
+		const { container } = renderHome({
 			data: {
 				...empty,
 				queue: { items: [posItem], total: 1, pendingCount: null },
@@ -510,7 +535,7 @@ describe('홈 확인 대기: 투자 원칙 개정 요청 + 일부 실패 (FE-07 
 	});
 
 	it('한쪽 실패 + 읽힌 항목 0건이면 "없어요" 대신 안내만', async () => {
-		const { container } = render(Page, {
+		const { container } = renderHome({
 			data: { ...empty, queueNote: '보유 기록 변경 요청을 불러오지 못했어요.' } as never
 		});
 		expect(container.querySelector('[data-testid="home-queue-note"]')).not.toBeNull();
@@ -519,7 +544,7 @@ describe('홈 확인 대기: 투자 원칙 개정 요청 + 일부 실패 (FE-07 
 	});
 
 	it('둘 다 실패면 카드 오류 상태만', async () => {
-		const { container } = render(Page, {
+		const { container } = renderHome({
 			data: {
 				...empty,
 				queue: { items: [], total: 0, pendingCount: null },
@@ -533,13 +558,13 @@ describe('홈 확인 대기: 투자 원칙 개정 요청 + 일부 실패 (FE-07 
 	});
 
 	it('둘 다 0건이면 빈 상태, 건수 pill 없음', async () => {
-		const { container } = render(Page, { data: empty as never });
+		const { container } = renderHome({ data: empty as never });
 		expect(text(container)).toContain('확인할 요청이 없어요');
 		expect(pill(container)).toBeNull();
 		expect(container.querySelector('[data-testid="home-queue-note"]')).toBeNull();
 	});
 	it('같은 태그가 두 번 든 브리핑도 화면이 멈추지 않고 태그는 한 번씩(값-키 each)', () => {
-		const { container } = render(Page, {
+		const { container } = renderHome({
 			data: {
 				...empty,
 				recentBriefings: [
@@ -562,5 +587,77 @@ describe('홈 확인 대기: 투자 원칙 개정 요청 + 일부 실패 (FE-07 
 		expect(tags.length).toBeGreaterThan(0);
 		for (const n of tags) expect(n).toBe(1);
 		expect(text(container)).toContain('환율');
+	});
+});
+
+describe('홈 스트리밍 블록: 도착 전 스켈레톤 → 채움, 실패는 그 카드만 조용한 오류', () => {
+	const pending = <T>() => {
+		let resolve!: (v: T) => void;
+		let reject!: (e: unknown) => void;
+		const promise = new Promise<T>((res, rej) => {
+			resolve = res;
+			reject = rej;
+		});
+		return { promise, resolve, reject };
+	};
+	const tick = () => new Promise((r) => setTimeout(r, 0));
+
+	it('도착 전에는 세 자리 모두 스켈레톤(자리 높이 유지), 위쪽 카드는 바로 그린다', async () => {
+		const q = pending<unknown>();
+		const b = pending<unknown>();
+		const sr = pending<unknown>();
+		const { container } = renderHome({
+			data: { ...empty, queueBlock: q.promise, briefingsBlock: b.promise, seriesBlock: sr.promise }
+		});
+		await tick();
+		// 헤드라인 자리는 한 줄(채워진 헤드라인 줄 높이), 나머지는 목록·차트 높이만큼 잡는다
+		for (const [id, minH] of [
+			['home-queue-pending', 40],
+			['home-headline-pending', 20],
+			['home-series-pending', 40],
+			['home-recent-pending', 40]
+		] as const) {
+			const el = container.querySelector(`[data-testid="${id}"]`) as HTMLElement | null;
+			expect(el, id).not.toBeNull();
+			expect(el!.getBoundingClientRect().height, id).toBeGreaterThan(minH);
+		}
+		// 빈/오류 상태 문구는 아직 없다(도착 전에 '없어요'로 단정하지 않음)
+		expect(text(container)).not.toContain('확인할 요청이 없어요');
+		expect(text(container)).not.toContain('아직 브리핑이 없어요');
+		// 위쪽(보유 요약) 카드는 기다리지 않는다
+		expect(text(container)).toContain('아직 보유 종목이 없어요');
+
+		q.resolve({
+			queue: { items: [], total: 0, pendingCount: 0 },
+			queueError: null,
+			queueNote: null
+		});
+		b.resolve({ recentBriefings: [], briefingsError: null });
+		sr.resolve({ kospiSeries: [], kospiSeriesError: null });
+		await tick();
+		await tick();
+		expect(container.querySelector('[data-testid$="-pending"]')).toBeNull();
+		expect(text(container)).toContain('확인할 요청이 없어요');
+		expect(text(container)).toContain('아직 브리핑이 없어요');
+		expect(text(container)).toContain('추이를 그릴 기록이 아직 부족해요');
+	});
+
+	it('블록 Promise가 reject돼도 화면이 멈추지 않고 그 카드만 일반 오류 상태', async () => {
+		const q = pending<unknown>();
+		const b = pending<unknown>();
+		const sr = pending<unknown>();
+		const { container } = renderHome({
+			data: { ...empty, queueBlock: q.promise, briefingsBlock: b.promise, seriesBlock: sr.promise }
+		});
+		q.reject(new Error('raw secret'));
+		b.reject(new Error('raw secret'));
+		sr.reject(new Error('raw secret'));
+		await tick();
+		await tick();
+		expect(container.querySelector('[data-testid$="-pending"]')).toBeNull();
+		expect(text(container)).not.toContain('raw secret');
+		expect(text(container)).toContain('데이터를 불러오지 못했어요');
+		// 다른 카드는 그대로
+		expect(text(container)).toContain('아직 보유 종목이 없어요');
 	});
 });

@@ -1,0 +1,42 @@
+/**
+ * 서버 load가 기다리지 않고 내려준 값(SvelteKit 스트리밍 Promise)을 화면 상태로 바꾼다.
+ * - 도착 전 `value`는 undefined → 화면은 같은 자리를 잡는 스켈레톤을 보인다(SSR HTML도 스켈레톤).
+ * - reject되면 fallback 값으로 바꿔 그 카드만 조용한 오류 상태가 된다(처리 안 된 rejection 없음).
+ * - Promise가 아닌 값(테스트·이미 풀린 값)은 바로 쓴다.
+ * - 같은 화면에서 load가 다시 돌아 새 Promise가 오면 앞의 결과는 버린다(늦게 온 옛 값이 덮지 않음).
+ */
+function isThenable<T>(v: T | PromiseLike<T>): v is PromiseLike<T> {
+	return v != null && typeof (v as { then?: unknown }).then === 'function';
+}
+
+export class Streamed<T> {
+	#value = $state<T | undefined>(undefined);
+
+	constructor(source: () => T | PromiseLike<T>, fallback: () => T) {
+		$effect.pre(() => {
+			const src = source();
+			if (!isThenable(src)) {
+				this.#value = src;
+				return;
+			}
+			let live = true;
+			this.#value = undefined;
+			src.then(
+				(v) => {
+					if (live) this.#value = v;
+				},
+				() => {
+					if (live) this.#value = fallback();
+				}
+			);
+			return () => {
+				live = false;
+			};
+		});
+	}
+
+	/** 도착 전이면 undefined. */
+	get value(): T | undefined {
+		return this.#value;
+	}
+}
