@@ -2651,6 +2651,230 @@ console.log('\n[BE-12 issue_bot_client]');
 	);
 }
 
+console.log('\n[L-1 feed_id RPC / L-5 market:feed exclusivity]');
+{
+	const col = (
+		await db.query(
+			`select is_nullable, column_default
+         from information_schema.columns
+        where table_schema='public' and table_name='market_indicators' and column_name='feed_id'`
+		)
+	).rows[0];
+	eq('L-1 market_indicators.feed_id exists and is nullable', [col?.is_nullable, col?.column_default], [
+		'YES',
+		null
+	]);
+	eq(
+		'L-1 feed_id format check exists',
+		(
+			await db.query(
+				`select 1 from pg_constraint where conname='market_indicators_feed_id_format'`
+			)
+		).rows.length,
+		1
+	);
+	eq(
+		'L-5 market_feed_alone check exists',
+		(
+			await db.query(
+				`select 1 from pg_constraint where conname='bot_clients_market_feed_alone'`
+			)
+		).rows.length,
+		1
+	);
+	eq(
+		'L-5 one-active-feed unique index exists',
+		(
+			await db.query(
+				`select 1 from pg_indexes
+          where schemaname='public' and indexname='bot_clients_one_active_market_feed_idx'`
+			)
+		).rows.length,
+		1
+	);
+
+	const FEED_FN = 'public.apply_market_feed(text, jsonb, jsonb, jsonb, jsonb)';
+	eq(
+		'L-1 apply_market_feed: authenticated EXECUTE = false',
+		(await db.query(`select has_function_privilege('authenticated', '${FEED_FN}', 'EXECUTE') as ok`))
+			.rows[0].ok,
+		false
+	);
+	eq(
+		'L-1 apply_market_feed: anon EXECUTE = false',
+		(await db.query(`select has_function_privilege('anon', '${FEED_FN}', 'EXECUTE') as ok`)).rows[0]
+			.ok,
+		false
+	);
+	eq(
+		'L-1 apply_market_feed: service_role EXECUTE = true',
+		(await db.query(`select has_function_privilege('service_role', '${FEED_FN}', 'EXECUTE') as ok`))
+			.rows[0].ok,
+		true
+	);
+	eq(
+		'L-1 helper _mowa_apply_feed_price_update is not granted to service_role',
+		(
+			await db.query(
+				`select has_function_privilege('service_role', 'public._mowa_apply_feed_price_update(uuid, uuid, jsonb, text[])', 'EXECUTE') as ok`
+			)
+		).rows[0].ok,
+		false
+	);
+
+	await err(
+		'L-5 issue_bot_client rejects market:feed mixed with read',
+		() =>
+			user(
+				`select * from issue_bot_client(
+          'l5-mix','finance-manager','l5mixxxxx1','${'3'.repeat(64)}',
+          '{market:feed,read}'::text[], null, 10, null)`
+			),
+		/R-PERM-10|must be the only scope/
+	);
+	await err(
+		'L-5 issue_bot_client rejects market:feed on a non-FM profile',
+		() =>
+			user(
+				`select * from issue_bot_client(
+          'l5-ea','equity-analyst','l5eaeaeae1','${'4'.repeat(64)}',
+          '{market:feed}'::text[], null, 10, null)`
+			),
+		/R-PERM-10|finance-manager/
+	);
+	const feedIssued = await ok('L-5 issue_bot_client allows a lone market:feed key', () =>
+		user(
+			`select * from issue_bot_client(
+          'l5-feed','finance-manager','l5feedkey1','${'5'.repeat(64)}',
+          '{market:feed}'::text[], null, 10, null)`
+		)
+	);
+	const feedKey = feedIssued?.rows[0];
+	if (!feedKey) {
+		eq('L-5 issued scopes are exactly {market:feed}', null, ['market:feed']);
+	} else {
+	eq('L-5 issued scopes are exactly {market:feed}', feedKey.scopes, ['market:feed']);
+	await err(
+		'L-5 a second active market:feed key is refused',
+		() =>
+			user(
+				`select * from issue_bot_client(
+          'l5-feed-2','finance-manager','l5feedkey2','${'6'.repeat(64)}',
+          '{market:feed}'::text[], null, 10, null)`
+			),
+		/R-PERM-10|already exists/
+	);
+	const beforeScopes = (
+		await db.query(`select scopes from bot_clients where id='${feedKey.id}'`)
+	).rows[0].scopes;
+	await err(
+		'L-5 scopes UPDATE cannot broaden a market:feed key',
+		() =>
+			user(
+				`update bot_clients set scopes = '{market:feed,read}'::text[] where id='${feedKey.id}'`
+			),
+		/R-PERM-10|market_feed_alone|must be the only scope/
+	);
+	eq(
+		'L-5 broadened UPDATE left scopes unchanged',
+		(await db.query(`select scopes from bot_clients where id='${feedKey.id}'`)).rows[0].scopes,
+		beforeScopes
+	);
+	}
+
+	// L-1 RPC behaviour against a price row of inst (035420).
+	const priceRow = (
+		await db.query(
+			`insert into price_snapshots(owner_id, instrument_id, as_of, close, currency, source, extra)
+        values ('${U}', '${inst}', '2026-11-28', 150000, 'KRW', 'notion:daily-brief', '{}'::jsonb)
+        returning id, close, source, extra, foreign_net_buy, inst_net_buy`
+		)
+	).rows[0];
+	const expect = JSON.stringify({
+		close: 150000,
+		source: 'notion:daily-brief',
+		foreign_net_buy: null,
+		inst_net_buy: null,
+		extra: {}
+	});
+	const patch = JSON.stringify({
+		close: 151000,
+		source: 'fm:daily-feed',
+		extra: { feed_id: 'fm-20261130-1' }
+	});
+	const badExpect = JSON.stringify({
+		close: 1,
+		source: 'notion:daily-brief',
+		foreign_net_buy: null,
+		inst_net_buy: null,
+		extra: {}
+	});
+
+	await err(
+		'L-1 apply_market_feed without a bot identity is denied',
+		() => asBot(null)(`select apply_market_feed('fm-20261130-1')`),
+		/R-PERM-03|missing bot identity/
+	);
+	await err(
+		'L-1 authenticated cannot execute apply_market_feed',
+		() => user(`select apply_market_feed('fm-20261130-1')`),
+		/permission denied/
+	);
+
+	await err(
+		'L-1 CAS miss rolls back the earlier price update in the same call',
+		() =>
+			asBot(FM)(
+				`select apply_market_feed(
+          'fm-20261130-1',
+          '[{"id":${priceRow.id},"patch":${patch},"expect":${expect}}]'::jsonb,
+          '[]'::jsonb,
+          '[{"id":${priceRow.id},"patch":${patch},"expect":${badExpect}}]'::jsonb,
+          '[]'::jsonb)`
+			),
+		/R-FEED-34|MW034/
+	);
+	eq(
+		'L-1 after CAS miss the price row is unchanged',
+		(
+			await db.query(
+				`select close::float8 as close, source from price_snapshots where id=${priceRow.id}`
+			)
+		).rows[0],
+		{ close: 150000, source: 'notion:daily-brief' }
+	);
+
+	const appliedRes = await ok('L-1 apply_market_feed writes prices and indicators atomically', () =>
+		asBot(FM)(
+			`select apply_market_feed(
+          'fm-20261130-1',
+          '[{"id":${priceRow.id},"patch":${patch},"expect":${expect}}]'::jsonb,
+          '[]'::jsonb,
+          '[]'::jsonb,
+          '[{"key":"kospi","as_of":"2026-11-28","value":4915.68,"change_pct":1.2,"source":"fm:daily-feed"}]'::jsonb
+        ) as r`
+		)
+	);
+	const applied = appliedRes?.rows[0]?.r;
+	eq('L-1 RPC result counts', applied ? [applied.price_updated, applied.indicators] : null, [1, 1]);
+	eq(
+		'L-1 indicator row stores feed_id',
+		(
+			await db.query(
+				`select value::float8 as value, feed_id from market_indicators
+          where owner_id='${U}' and key='kospi' and as_of='2026-11-28'`
+			)
+		).rows[0],
+		{ value: 4915.68, feed_id: 'fm-20261130-1' }
+	);
+	eq(
+		'L-1 price close was updated',
+		(await db.query(`select close::float8 as close from price_snapshots where id=${priceRow.id}`))
+			.rows[0].close,
+		151000
+	);
+}
+
 console.log('\n[GATED drop]');
 if (process.env.MOWA_ALLOW_GATED_TEST === '1') {
 	const gatedSql = readFileSync(gatedPath, 'utf8');
