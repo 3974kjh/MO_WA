@@ -19,11 +19,12 @@ describe('FE-10 브리핑 목록 ?q=&tag=&month=', () => {
 		expect(parseBriefingQuery(sp('q=%20%20사이드카%20%20&tag=FOMC&month=2026-11'))).toEqual({
 			q: '사이드카',
 			tag: 'FOMC',
-			month: '2026-11'
+			month: '2026-11',
+			date: ''
 		});
 	});
 	it('없는 키·허용 밖 월은 빈 값', () => {
-		expect(parseBriefingQuery(sp(''))).toEqual({ q: '', tag: '', month: '' });
+		expect(parseBriefingQuery(sp(''))).toEqual({ q: '', tag: '', month: '', date: '' });
 		for (const m of ['2026-13', '2026-1', '11', '2026-11-01', 'x']) {
 			expect(parseBriefingQuery(sp(`month=${m}`)).month).toBe('');
 		}
@@ -41,8 +42,19 @@ describe('FE-10 브리핑 목록 ?q=&tag=&month=', () => {
 		expect(parseBriefingQuery(sp(s.slice(1)))).toEqual({
 			q: '코스피 & 환율',
 			tag: '52주 저가',
-			month: '2026-11'
+			month: '2026-11',
+			date: ''
 		});
+	});
+	it('date(하루)는 실제 달력 날짜만 남고 URL 끝(month 뒤)에 붙는다', () => {
+		expect(parseBriefingQuery(sp('date=2026-11-25')).date).toBe('2026-11-25');
+		for (const d of ['2026-02-30', '2026-11', '2026-11-5', '20261125', 'x', '2026-13-01']) {
+			expect(parseBriefingQuery(sp(`date=${d}`)).date, d).toBe('');
+		}
+		expect(briefingSearch({ q: 'a', date: '2026-11-25' }, { page: 2 })).toBe(
+			'?q=a&date=2026-11-25&page=2'
+		);
+		expect(briefingSearch({ date: '' })).toBe('');
 	});
 	it('page는 2 이상일 때만 남고 필터만 바꾸면 사라진다', () => {
 		expect(briefingSearch({ q: 'a' }, { page: 3 })).toBe('?q=a&page=3');

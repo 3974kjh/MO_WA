@@ -16,7 +16,7 @@ import {
 	type JournalQuery
 } from '$lib/routing/listQuery';
 
-export type BriefingListFilter = Pick<BriefingQuery, 'q' | 'tag' | 'month'>;
+export type BriefingListFilter = Pick<BriefingQuery, 'q' | 'tag' | 'month'> & { date?: string };
 export type JournalListFilter = Pick<JournalQuery, 'type' | 'ticker' | 'q'>;
 
 /** 검색어 → `"%term%"`(or() 값). 남는 글자가 없으면 null. */
@@ -92,6 +92,8 @@ export function applyBriefingFilter<Q extends FilterableQuery<Q>>(
 	if (tag) out = out.contains('tags', tag);
 	const range = f.month ? monthRange(f.month) : null;
 	if (range) out = out.gte('report_date', range.from).lt('report_date', range.to);
+	// 하루 필터: 파서(parseBriefingQuery)가 실제 달력 날짜만 남긴다. 한 번 더 모양만 확인하고 eq.
+	if (f.date && /^\d{4}-\d{2}-\d{2}$/.test(f.date)) out = out.eq('report_date', f.date);
 	return out;
 }
 

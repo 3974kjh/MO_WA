@@ -12,6 +12,7 @@
 	import MonthGroupList from '$lib/components/ui/MonthGroupList.svelte';
 	import Tag from '$lib/components/ui/Tag.svelte';
 	import SearchBox from '$lib/components/ui/SearchBox.svelte';
+	import DateFilter from '$lib/components/ui/DateFilter.svelte';
 	import { gotoListSearch } from '$lib/routing/listNav';
 	import { createSearchSync } from '$lib/routing/searchSync';
 	import {
@@ -76,7 +77,26 @@
 	let groups = $derived(groupByMonth(data.briefings.items));
 	let pageNo = $derived(data.briefings.page);
 	let totalPages = $derived(data.briefings.totalPages);
-	let filtered = $derived(Boolean(data.query.q || data.query.tag || data.query.month));
+	let filtered = $derived(
+		Boolean(data.query.q || data.query.tag || data.query.month || data.query.date)
+	);
+
+	// 날짜: 고른 값은 load를 기다리지 않고 바로 칸에 보인다(이동이 끝나면 URL 값을 따른다).
+	let pendingDate = $state<string | null>(null);
+	let shownDate = $derived(pendingDate ?? data.query.date);
+	function pickDate(v: string) {
+		pendingDate = v;
+		// 하루를 고르면 예전 주소의 month 조건은 함께 푼다(둘이 겹쳐 빈 목록이 되지 않게)
+		navigate({ date: v, month: '' });
+	}
+	$effect(() => {
+		void data.query.date;
+		pendingDate = null;
+	});
+	let countText = $derived.by(() => {
+		const d = data.query.date ? dateParts(data.query.date) : null;
+		return d ? `${d.month}월 ${d.day}일 · ${data.briefings.total}건` : `${data.briefings.total}건`;
+	});
 </script>
 
 <svelte:head><title>브리핑 · MO_WA</title></svelte:head>
@@ -93,15 +113,9 @@
 				oninput={(v) => navigate({ q: v }, true)}
 			/>
 		</div>
-		<label class="month">
-			<span class="sr-only">월</span>
-			<input
-				class="input"
-				type="month"
-				value={data.query.month}
-				onchange={(e) => navigate({ month: e.currentTarget.value })}
-			/>
-		</label>
+		<div class="date">
+			<DateFilter value={shownDate} onchange={pickDate} />
+		</div>
 	</div>
 	{#if tags.length}
 		<div class="chips" role="group" aria-label="태그 필터">
@@ -113,7 +127,7 @@
 			{/each}
 		</div>
 	{/if}
-	<p class="count" aria-live="polite">{data.briefings.total}건</p>
+	<p class="count" aria-live="polite" data-testid="briefing-count">{countText}</p>
 </div>
 
 {#if data.error}
@@ -128,7 +142,7 @@
 				<button
 					type="button"
 					class="btn preset-outlined-surface-500"
-					onclick={() => navigate({ q: '', tag: '', month: '' })}>필터 초기화</button
+					onclick={() => navigate({ q: '', tag: '', month: '', date: '' })}>필터 초기화</button
 				>
 			{/if}
 		{/snippet}
@@ -199,6 +213,20 @@
 	.grow {
 		flex: 1 1 220px;
 		min-width: 0;
+	}
+	.date {
+		flex: 0 0 auto;
+		min-width: 160px;
+		display: flex;
+	}
+	.date > :global(*) {
+		flex: 1;
+	}
+	/* 390 등 좁은 폭: 검색창 아래 줄 전체 폭(아이콘만 남기지 않음) */
+	@media (max-width: 639px) {
+		.date {
+			flex-basis: 100%;
+		}
 	}
 	.chips {
 		display: flex;

@@ -68,6 +68,14 @@ describe('applyBriefingFilter', () => {
 			['lt', 'report_date', '2027-01-01']
 		]);
 	});
+	it('date(하루) → report_date eq, 모양이 아니면 조건 없음', () => {
+		const q = recorder();
+		applyBriefingFilter(q, { q: '', tag: '', month: '', date: '2026-11-25' });
+		expect(q.calls).toEqual([['eq', 'report_date', '2026-11-25']]);
+		const bad = recorder();
+		applyBriefingFilter(bad, { q: '', tag: '', month: '', date: '2026-11-25,x' });
+		expect(bad.calls).toEqual([]);
+	});
 });
 
 describe('FE-10 Low-2 tag → 배열 리터럴', () => {

@@ -33,10 +33,19 @@ export const DETAIL_MODES = ['summary', 'detail'] as const;
 export type DetailMode = (typeof DETAIL_MODES)[number];
 export const DEFAULT_DETAIL_MODE: DetailMode = 'summary';
 
-export type BriefingQuery = { q: string; tag: string; month: string };
+/** date: 하루(YYYY-MM-DD, 화면의 날짜 필터). month는 예전 주소 호환으로만 남는다(화면 입력 없음). */
+export type BriefingQuery = { q: string; tag: string; month: string; date: string };
 export type JournalQuery = { type: JournalType | ''; ticker: string; view: JournalView; q: string };
 
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+const DAY_RE = /^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+/** 실제 있는 달력 날짜(YYYY-MM-DD)만 */
+function isDay(s: string): boolean {
+	const m = DAY_RE.exec(s);
+	if (!m) return false;
+	const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+	return d.getUTCDate() === Number(m[3]);
+}
 const TICKER_RE = /^[A-Za-z0-9][A-Za-z0-9.-]{0,19}$/;
 /**
  * 태그 허용 문자: 문자·숫자·공백·`.` `_` `-` (FE-10 Low-2).
@@ -71,12 +80,14 @@ function oneOf<T extends string>(list: readonly T[], v: string | null): T | null
 
 export function parseBriefingQuery(sp: URLSearchParams): BriefingQuery {
 	const month = sp.get('month') ?? '';
+	const date = sp.get('date') ?? '';
 	const tag = cleanText(sp.get('tag'), TAG_MAX);
 	return {
 		q: cleanText(sp.get('q')),
 		// 허용 밖 문자가 섞인 태그는 통째로 버린다(DB로 보내지 않는다).
 		tag: isValidTag(tag) ? tag : '',
-		month: MONTH_RE.test(month) ? month : ''
+		month: MONTH_RE.test(month) ? month : '',
+		date: isDay(date) ? date : ''
 	};
 }
 
@@ -140,7 +151,13 @@ export function briefingSearch(
 			Object.entries(query).filter((e): e is [string, string] => typeof e[1] === 'string')
 		)
 	);
-	return serialize([['q', n.q], ['tag', n.tag], ['month', n.month], pageEntry(opts.page)]);
+	return serialize([
+		['q', n.q],
+		['tag', n.tag],
+		['month', n.month],
+		['date', n.date],
+		pageEntry(opts.page)
+	]);
 }
 
 export function journalSearch(query: Partial<JournalQuery>, opts: { page?: number } = {}): string {
