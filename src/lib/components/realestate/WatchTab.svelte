@@ -106,11 +106,13 @@
 							<div class="acts above">
 								{#if isLocated(it)}
 									<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- 주소는 page의 href()가 resolve('/(app)/realestate')에 ?tab을 붙여 만든 것 -->
-									<a class="btn preset-tonal" href={mapHref(it.id)}>지도에서 위치 보기</a>
+									<a class="map btn preset-tonal-primary" href={mapHref(it.id)}
+										>지도에서 위치 보기</a
+									>
 								{/if}
 								{#if isAllowedMapLink(it.naverUrl)}
 									<a
-										class="ext btn"
+										class="ext btn text-muted hover:preset-tonal"
 										href={it.naverUrl}
 										target="_blank"
 										rel="noopener noreferrer external"
@@ -140,7 +142,7 @@
 		{#snippet footer()}
 			{#if isLocated(sheetItem!)}
 				<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- page의 href()가 만든 주소 -->
-				<a class="btn preset-tonal" href={mapHref(sheetItem!.id)}>지도에서 위치 보기</a>
+				<a class="btn preset-tonal-primary" href={mapHref(sheetItem!.id)}>지도에서 위치 보기</a>
 			{/if}
 			<button type="button" class="btn preset-outlined-surface-500" onclick={() => (sheetId = null)}
 				>닫기</button
@@ -338,7 +340,10 @@
 		margin: 0 0 8px;
 		background: var(--color-line);
 	}
+	/* 디자인 시스템 §7-0: [지도에서 위치 보기] = 보조 채움 preset-tonal-primary(accent-soft 면),
+	   [네이버 지도] = 텍스트(ghost) 버튼(배경 없음, muted, hover 톤). 둘 다 칸 전체 폭·44·가운데 */
 	.acts .btn {
+		box-sizing: border-box;
 		width: 100%;
 		min-width: 0;
 		min-height: 44px;
@@ -349,16 +354,16 @@
 		text-align: center;
 		line-height: 1.2;
 	}
+	/* Skeleton preset-tonal-primary 기본 면(primary-50)은 흰 카드에서 거의 안 보여 시안 .btn.tonal 값으로 맞춤 */
+	.acts .map {
+		background: var(--color-accent-soft);
+		color: var(--color-accent);
+	}
+	.acts .map:hover {
+		background: color-mix(in srgb, var(--color-accent-soft) 70%, var(--color-accent) 12%);
+	}
 	.acts .btn:only-of-type {
 		grid-column: 1 / -1;
-	}
-	.ext {
-		color: var(--color-accent);
-		font-weight: 600;
-		background: transparent;
-	}
-	.ext:hover {
-		background: var(--color-surface-2);
 	}
 	.why {
 		margin: 12px 0 0;

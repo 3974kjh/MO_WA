@@ -166,6 +166,15 @@ describe('관심 단지 카드 (사용자 제보 2026-11-29: 카드 안쪽 여�
 		expect(Math.round(a.width)).toBe(Math.round(b.width));
 		expect(a.height).toBeGreaterThanOrEqual(44);
 		expect(a.top).toBe(b.top);
+		// 두 버튼이 각 칸을 꽉 채운다: (행 폭 − gap 8) ÷ 2, 내용 가운데
+		const row = c.querySelector('.acts')!.getBoundingClientRect();
+		expect(Math.abs(a.width - (row.width - 8) / 2)).toBeLessThan(1);
+		expect(b.right).toBeCloseTo(row.right, 0);
+		for (const x of btns) expect(getComputedStyle(x).justifyContent).toBe('center');
+		// 지도 = 보조 채움(accent-soft 면, 회색 tonal 아님), 네이버 = 배경 없는 텍스트 버튼
+		expect(btns[0].classList.contains('preset-tonal-primary')).toBe(true);
+		expect(btns[0].classList.contains('preset-tonal')).toBe(false);
+		expect(getComputedStyle(btns[1]).backgroundColor).toBe('rgba(0, 0, 0, 0)');
 		// 태블릿 2열 실제 카드 폭(안쪽 278)처럼 좁아져도 두 버튼 폭이 같고 글자가 넘치지 않는다
 		c.style.width = '318px';
 		const [na, nb] = btns.map((x) => x.getBoundingClientRect());
