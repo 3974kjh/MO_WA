@@ -180,9 +180,17 @@ describe('카드 → 지도 도착(§25-B)', () => {
 		expect(rec.ready).toBe(false);
 		expect(rec.centers.some(atB)).toBe(false);
 		expect(onsel).not.toHaveBeenCalled();
-		await sleep(400);
+		// 지도는 청크·SDK를 받은 뒤 만들어지고 그때부터 350ms 뒤 첫 타일 — 전체 실행 부하에서도 고정 sleep에 기대지 않는다
+		await vi.waitFor(
+			() => {
+				flushSync();
+				expect(rec.ready).toBe(true);
+				expect(rec.centers.some(atB)).toBe(true);
+			},
+			{ timeout: 3000, interval: 25 }
+		);
+		await sleep(50);
 		flushSync();
-		expect(rec.ready).toBe(true);
 		const hits = rec.centers.filter(atB);
 		expect(hits).toHaveLength(1);
 		expect(rec.map!.zoom).toBe(16);
