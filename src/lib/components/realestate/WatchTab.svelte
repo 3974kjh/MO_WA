@@ -327,7 +327,8 @@
 		margin-top: auto;
 		padding-top: 16px;
 		display: grid;
-		grid-template-columns: 1fr 1fr;
+		/* 글자 길이와 무관하게 두 버튼 폭을 같게 */
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 		gap: 8px;
 	}
 	.acts::before {
@@ -339,9 +340,14 @@
 	}
 	.acts .btn {
 		width: 100%;
+		min-width: 0;
 		min-height: 44px;
+		padding-inline: 6px;
 		gap: 4px;
 		justify-content: center;
+		/* 아주 좁으면 넘치지 않고 두 줄로 */
+		text-align: center;
+		line-height: 1.2;
 	}
 	.acts .btn:only-of-type {
 		grid-column: 1 / -1;
