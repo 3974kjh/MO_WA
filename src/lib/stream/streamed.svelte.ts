@@ -4,6 +4,7 @@
  * - reject되면 fallback 값으로 바꿔 그 카드만 조용한 오류 상태가 된다(처리 안 된 rejection 없음).
  * - Promise가 아닌 값(테스트·이미 풀린 값)은 바로 쓴다.
  * - 같은 화면에서 load가 다시 돌아 새 Promise가 오면 앞의 결과는 버린다(늦게 온 옛 값이 덮지 않음).
+ * - retry(load): 그 값만 다시 읽는다(도착 전엔 다시 undefined → 스켈레톤). 앞선 요청 결과는 버린다.
  */
 function isThenable<T>(v: T | PromiseLike<T>): v is PromiseLike<T> {
 	return v != null && typeof (v as { then?: unknown }).then === 'function';
@@ -11,32 +12,50 @@ function isThenable<T>(v: T | PromiseLike<T>): v is PromiseLike<T> {
 
 export class Streamed<T> {
 	#value = $state<T | undefined>(undefined);
+	#gen = 0;
+	#fallback: () => T;
 
 	constructor(source: () => T | PromiseLike<T>, fallback: () => T) {
+		this.#fallback = fallback;
 		$effect.pre(() => {
 			const src = source();
-			if (!isThenable(src)) {
-				this.#value = src;
-				return;
-			}
-			let live = true;
-			this.#value = undefined;
-			src.then(
-				(v) => {
-					if (live) this.#value = v;
-				},
-				() => {
-					if (live) this.#value = fallback();
-				}
-			);
+			this.#follow(src);
 			return () => {
-				live = false;
+				this.#gen++;
 			};
 		});
+	}
+
+	#follow(src: T | PromiseLike<T>) {
+		const gen = ++this.#gen;
+		if (!isThenable(src)) {
+			this.#value = src;
+			return;
+		}
+		this.#value = undefined;
+		src.then(
+			(v) => {
+				if (gen === this.#gen) this.#value = v;
+			},
+			() => {
+				if (gen === this.#gen) this.#value = this.#fallback();
+			}
+		);
 	}
 
 	/** 도착 전이면 undefined. */
 	get value(): T | undefined {
 		return this.#value;
+	}
+
+	/** 이 값만 다시 읽는다. load가 reject해도 fallback으로 바꾼다(처리 안 된 rejection 없음). */
+	retry(load: () => PromiseLike<T>): void {
+		let p: PromiseLike<T>;
+		try {
+			p = load();
+		} catch {
+			p = Promise.reject(new Error('retry failed'));
+		}
+		this.#follow(p);
 	}
 }

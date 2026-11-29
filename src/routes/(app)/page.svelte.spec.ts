@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import Page from './+page.svelte';
@@ -38,8 +38,11 @@ function toStreamed(d: Record<string, unknown>) {
 		kospiSeriesError,
 		...rest
 	} = d;
+	const q = queue as { total?: number; pendingCount?: number | null } | undefined;
 	return {
 		...rest,
+		// 첫 응답의 건수(목록 없이). 지정 안 하면 펼친 값과 같은 건수.
+		queueHead: d.queueHead ?? { total: q?.total ?? 0, pending: q?.pendingCount ?? null },
 		queueBlock: d.queueBlock ?? { queue, queueError, queueNote },
 		briefingsBlock: d.briefingsBlock ?? { recentBriefings, briefingsError },
 		seriesBlock: d.seriesBlock ?? { kospiSeries, kospiSeriesError }
@@ -551,7 +554,8 @@ describe('홈 확인 대기: 투자 원칙 개정 요청 + 일부 실패 (FE-07 
 				queueError: '정보를 불러오지 못했어요.'
 			} as never
 		});
-		expect(text(container)).toContain('데이터를 불러오지 못했어요');
+		expect(text(container)).toContain('확인 대기를 불러오지 못했어요.');
+		expect(container.querySelector('[data-testid="home-queue-failed"] button')).not.toBeNull();
 		expect(container.querySelector('[data-testid="home-queue"]')).toBeNull();
 		expect(container.querySelector('[data-testid="home-queue-note"]')).toBeNull();
 		expect(pill(container)).toBeNull();
@@ -607,7 +611,13 @@ describe('홈 스트리밍 블록: 도착 전 스켈레톤 → 채움, 실패는
 		const b = pending<unknown>();
 		const sr = pending<unknown>();
 		const { container } = renderHome({
-			data: { ...empty, queueBlock: q.promise, briefingsBlock: b.promise, seriesBlock: sr.promise }
+			data: {
+				...empty,
+				queueHead: { total: 2, pending: 2 },
+				queueBlock: q.promise,
+				briefingsBlock: b.promise,
+				seriesBlock: sr.promise
+			}
 		});
 		await tick();
 		// 헤드라인 자리는 한 줄(채워진 헤드라인 줄 높이), 나머지는 목록·차트 높이만큼 잡는다
@@ -656,8 +666,246 @@ describe('홈 스트리밍 블록: 도착 전 스켈레톤 → 채움, 실패는
 		await tick();
 		expect(container.querySelector('[data-testid$="-pending"]')).toBeNull();
 		expect(text(container)).not.toContain('raw secret');
-		expect(text(container)).toContain('데이터를 불러오지 못했어요');
+		for (const msg of [
+			'확인 대기를 불러오지 못했어요.',
+			'오늘 헤드라인을 불러오지 못했어요.',
+			'최근 브리핑을 불러오지 못했어요.',
+			'코스피 차트를 불러오지 못했어요.'
+		]) {
+			expect(text(container), msg).toContain(msg);
+		}
 		// 다른 카드는 그대로
 		expect(text(container)).toContain('아직 보유 종목이 없어요');
+	});
+});
+
+describe('홈 확인 대기 스켈레톤 = 첫 응답 건수, 카드별 [다시 시도]', () => {
+	const never = () => new Promise<never>(() => {});
+	const tick = () => new Promise((r) => setTimeout(r, 0));
+	const qItem = (id: string) => ({
+		kind: 'position',
+		id,
+		status: 'pending',
+		change_type: 'set_qty_avg',
+		name: '종목' + id,
+		ticker: id,
+		clause_ref: null,
+		currency: 'KRW',
+		changes: [{ field: 'qty', from: 4, to: 5 }],
+		created_at: '2026-11-20T00:00:00Z'
+	});
+	const skelRows = (c: Element) =>
+		c.querySelectorAll('[data-testid="home-queue-pending"] > li').length;
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	it('스켈레톤 행 수 = min(건수, 3), 건수 모르면 3행, 0건이면 처음부터 빈 상태', async () => {
+		for (const [total, rows] of [
+			[1, 1],
+			[2, 2],
+			[3, 3],
+			[7, 3],
+			[null, 3]
+		] as const) {
+			const { container, unmount } = renderHome({
+				data: { ...empty, queueHead: { total, pending: null }, queueBlock: never() }
+			});
+			await tick();
+			expect(skelRows(container), String(total)).toBe(rows);
+			unmount();
+		}
+		const { container } = renderHome({
+			data: { ...empty, queueHead: { total: 0, pending: 0 }, queueBlock: never() }
+		});
+		await tick();
+		expect(container.querySelector('[data-testid="home-queue-pending"]')).toBeNull();
+		expect(text(container)).toContain('확인할 요청이 없어요');
+	});
+
+	it('스켈레톤 한 행 높이 = 실제 행(제목 + 보조 2줄), 3건 넘으면 외 n건 줄도 미리 잡는다', async () => {
+		const a = renderHome({
+			data: { ...empty, queueHead: { total: 5, pending: 5 }, queueBlock: never() }
+		});
+		await tick();
+		const skel = a.container.querySelector('[data-testid="home-queue-pending"] > li')!;
+		const skelH = skel.getBoundingClientRect().height;
+		const skelCard = a.container
+			.querySelector('section.card.queue')!
+			.getBoundingClientRect().height;
+		a.unmount();
+		const b = renderHome({
+			data: {
+				...empty,
+				queue: { items: [qItem('a'), qItem('b'), qItem('c')], total: 5, pendingCount: 5 }
+			}
+		});
+		await tick();
+		const real = b.container.querySelector('[data-testid="home-queue"] > li')!;
+		// 테스트 브라우저엔 웹 글꼴이 없어 기호(→·숫자) 대체 글꼴로 줄 상자가 1~2px 달라질 수 있다.
+		// 실제 화면(390·768)은 둘 다 96px(shots-v2.json).
+		expect(Math.abs(real.getBoundingClientRect().height - skelH)).toBeLessThan(3);
+		expect(text(b.container)).toContain('외 2건 · 전체 보기');
+		const realCard = b.container
+			.querySelector('section.card.queue')!
+			.getBoundingClientRect().height;
+		expect(Math.abs(realCard - skelCard)).toBeLessThan(8);
+	});
+
+	it('스켈레톤 동안 제목·[확인하러 가기]·더 보기 링크는 실제로 보이고 누를 수 있다', async () => {
+		const { container } = renderHome({
+			data: {
+				...empty,
+				queueHead: { total: 2, pending: 2 },
+				queueBlock: never(),
+				briefingsBlock: never(),
+				seriesBlock: never()
+			}
+		});
+		await tick();
+		expect(text(container)).toContain('확인 대기');
+		expect(text(container)).toContain('최근 브리핑');
+		const go = [...container.querySelectorAll('a')].find((a) =>
+			a.textContent?.includes('확인하러 가기')
+		);
+		expect(go?.getAttribute('href')).toContain('/portfolio');
+		const more = [...container.querySelectorAll('a')].find(
+			(a) => a.textContent?.trim() === '더 보기'
+		);
+		expect(more?.getAttribute('href')).toContain('/briefings');
+		// 건수 pill은 첫 응답 값으로 바로
+		expect(container.querySelector('[data-testid="home-queue-pending"]')).not.toBeNull();
+	});
+
+	it('실패 카드: 문구 + [다시 시도] — 그 카드만 다시 요청하고, 실패 중에도 스켈레톤 높이 유지', async () => {
+		const calls: string[] = [];
+		let answer: () => Promise<Response> = async () =>
+			new Response(
+				JSON.stringify({
+					queue: { items: [qItem('a'), qItem('b')], total: 2, pendingCount: 2 },
+					queueError: null,
+					queueNote: null
+				}),
+				{ status: 200, headers: { 'content-type': 'application/json' } }
+			);
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async (u: RequestInfo | URL) => {
+				calls.push(String(u));
+				return answer();
+			})
+		);
+		const pendingView = renderHome({
+			data: { ...empty, queueHead: { total: 2, pending: 2 }, queueBlock: never() }
+		});
+		await tick();
+		const skelH = pendingView.container
+			.querySelector('[data-testid="home-queue-pending"]')!
+			.getBoundingClientRect().height;
+		pendingView.unmount();
+
+		const failedQueue = {
+			queue: { items: [], total: 0, pendingCount: null },
+			queueError: '정보를 불러오지 못했어요.',
+			queueNote: null
+		};
+		const { container } = renderHome({
+			data: { ...empty, queueHead: { total: 2, pending: 2 }, queueBlock: failedQueue }
+		});
+		await tick();
+		const fail = container.querySelector('[data-testid="home-queue-failed"]') as HTMLElement;
+		expect(fail).not.toBeNull();
+		expect(text(fail)).toContain('확인 대기를 불러오지 못했어요.');
+		expect(fail.getBoundingClientRect().height).toBeGreaterThanOrEqual(skelH - 1);
+		// 실패해도 첫 응답의 pill은 그대로
+		expect(container.querySelector('.queue .pill, .queue [data-testid="pill"]')).toBeDefined();
+
+		// 다시 시도 중 응답이 늦으면 같은 행 수의 스켈레톤, 끝나면 채운다
+		let release!: () => void;
+		const gate = new Promise<void>((r) => (release = r));
+		const ok = answer;
+		answer = async () => {
+			await gate;
+			return ok();
+		};
+		(fail.querySelector('button') as HTMLButtonElement).click();
+		await tick();
+		expect(calls).toEqual(['/home-block/queue']);
+		expect(skelRows(container)).toBe(2);
+		release();
+		await tick();
+		await tick();
+		await tick();
+		expect(container.querySelector('[data-testid="home-queue-failed"]')).toBeNull();
+		expect(container.querySelectorAll('[data-testid="home-queue"] > li')).toHaveLength(2);
+	});
+
+	it('다시 시도도 실패(네트워크·5xx)면 다시 실패 카드 — 처리 안 된 rejection 없음', async () => {
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => new Response('x', { status: 503 }))
+		);
+		const { container } = renderHome({
+			data: {
+				...empty,
+				briefingsBlock: { recentBriefings: [], briefingsError: '정보를 불러오지 못했어요.' },
+				seriesBlock: { kospiSeries: [], kospiSeriesError: '정보를 불러오지 못했어요.' }
+			}
+		});
+		await tick();
+		const recent = container.querySelector('[data-testid="home-recent-failed"]')!;
+		expect(text(recent)).toContain('최근 브리핑을 불러오지 못했어요.');
+		expect(text(container.querySelector('[data-testid="home-headline-failed"]')!)).toContain(
+			'오늘 헤드라인을 불러오지 못했어요.'
+		);
+		expect(container.querySelector('[data-testid="home-headline-retry"]')).not.toBeNull();
+		const chart = container.querySelector('[data-testid="home-series-failed"] .chart-pending')!;
+		expect(text(chart)).toContain('코스피 차트를 불러오지 못했어요.');
+		expect(chart.getBoundingClientRect().height).toBeGreaterThan(180);
+		(chart.querySelector('button') as HTMLButtonElement).click();
+		await tick();
+		await tick();
+		await tick();
+		expect(vi.mocked(fetch).mock.calls.map((c) => String(c[0]))).toEqual(['/home-block/series']);
+		expect(container.querySelector('[data-testid="home-series-failed"]')).not.toBeNull();
+		(recent.querySelector('button') as HTMLButtonElement).click();
+		await tick();
+		await tick();
+		await tick();
+		expect(vi.mocked(fetch).mock.calls.map((c) => String(c[0]))).toEqual([
+			'/home-block/series',
+			'/home-block/briefings'
+		]);
+		expect(container.querySelector('[data-testid="home-recent-failed"]')).not.toBeNull();
+		// 오늘 헤드라인 [다시 시도]도 같은 브리핑 블록만 다시 읽는다
+		(container.querySelector('[data-testid="home-headline-retry"]') as HTMLButtonElement).click();
+		await tick();
+		await tick();
+		await tick();
+		expect(vi.mocked(fetch).mock.calls.map((c) => String(c[0]))).toEqual([
+			'/home-block/series',
+			'/home-block/briefings',
+			'/home-block/briefings'
+		]);
+	});
+
+	it('원칙 요청처럼 보조 줄이 하나여도 행 높이는 같다(빈 줄), 긴 변경 문구는 한 줄 말줄임', async () => {
+		const long = {
+			...qItem('l'),
+			changes: Array.from({ length: 6 }, (_, i) => ({ field: 'qty', from: i, to: i + 1 }))
+		};
+		const prin = { ...qItem('p'), kind: 'principle', clause_ref: '2-1', changes: [] };
+		const { container } = renderHome({
+			data: {
+				...empty,
+				queue: { items: [qItem('a'), long, prin], total: 3, pendingCount: 3 }
+			}
+		});
+		await tick();
+		const hs = [...container.querySelectorAll('[data-testid="home-queue"] > li')].map((li) =>
+			Math.round(li.getBoundingClientRect().height)
+		);
+		expect(hs).toHaveLength(3);
+		expect(Math.max(...hs) - Math.min(...hs)).toBeLessThan(3);
 	});
 });

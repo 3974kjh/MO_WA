@@ -17,7 +17,9 @@ import {
 	listAttentionNeeded,
 	listPositionCards,
 	loadDashboardValuation,
+	countHomeQueue,
 	countPendingProposals,
+	HOME_QUEUE_COUNT_ROWS,
 	listPrincipleHistory,
 	listPrincipleQueue,
 	listProposalHistory,
@@ -34,7 +36,9 @@ function stubClient(
 	rows: Record<string, unknown[]> = {},
 	failTables: string[] = [],
 	/** 이 테이블의 count=exact GET에 PostgREST처럼 416(PGRST103, 쪽 범위가 전체를 넘음)을 준다. */
-	rangeFail: string[] = []
+	rangeFail: string[] = [],
+	/** content-range의 전체 건수를 이 값으로(행 상한에 걸려 잘린 응답 흉내). */
+	totals: Record<string, number> = {}
 ) {
 	const requests: Req[] = [];
 	const fetchStub = async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -65,7 +69,7 @@ function stubClient(
 			status: 200,
 			headers: {
 				'content-type': 'application/json',
-				'content-range': `0-${Math.max(body.length - 1, 0)}/${body.length}`
+				'content-range': `0-${Math.max(body.length - 1, 0)}/${totals[table] ?? body.length}`
 			}
 		});
 	};
@@ -104,7 +108,8 @@ describe('FE-10 listBriefingsWithKospi: count·page 요청 모두 같은 owner·
 	});
 
 	it('쪽 범위가 전체를 넘으면(416) 같은 필터로 건수만 다시 세어 빈 쪽 + 실제 건수', async () => {
-		const { repo, requests } = stubClient({}, [], ['reports']);
+		// 건수 HEAD는 0이 아닌 실제 건수(37)를 준다 — 대체 경로가 그 값을 그대로 싣는지 본다.
+		const { repo, requests } = stubClient({}, [], ['reports'], { reports: 37 });
 		const { data, error } = await listBriefingsWithKospi(
 			repo,
 			{ page: 9, pageSize: 20, offset: 160, limit: 20 },
@@ -112,7 +117,7 @@ describe('FE-10 listBriefingsWithKospi: count·page 요청 모두 같은 owner·
 		);
 		expect(error).toBeNull();
 		expect(data.items).toEqual([]);
-		expect(data.total).toBe(0);
+		expect(data.total).toBe(37);
 		expect(requests.filter((r) => r.table === 'reports').map((r) => r.method)).toEqual([
 			'GET',
 			'HEAD'
@@ -203,13 +208,14 @@ describe('FE-10 listJournalPage: count·page 요청 모두 같은 owner·필터'
 	});
 
 	it('type·ticker·q가 목록 요청과 (416일 때) 건수 요청에 같은 모양으로 붙는다', async () => {
-		const { repo, requests } = stubClient({}, [], ['journal_entries']);
-		const { error } = await listJournalPage(
+		const { repo, requests } = stubClient({}, [], ['journal_entries'], { journal_entries: 42 });
+		const { data, error } = await listJournalPage(
 			repo,
 			{ page: 1, pageSize: 30, offset: 0, limit: 30 },
 			{ type: 'buy', ticker: 'NVDA', q: '추가' }
 		);
 		expect(error).toBeNull();
+		expect(data.total).toBe(42);
 		const journal = requests.filter((r) => r.table === 'journal_entries');
 		expect(journal.map((r) => r.method)).toEqual(['GET', 'HEAD']);
 		const [list, count] = journal;
@@ -404,7 +410,10 @@ describe('FE-07 변경 요청 보조 load', () => {
 	});
 
 	it('변경 요청·원칙 목록도 쪽 범위가 넘으면(416) 같은 필터로 건수만 다시 센다', async () => {
-		const { repo, requests } = stubClient({}, [], ['position_proposals', 'principle_proposals']);
+		const { repo, requests } = stubClient({}, [], ['position_proposals', 'principle_proposals'], {
+			position_proposals: 23,
+			principle_proposals: 11
+		});
 		const far = { page: 9, pageSize: 20, offset: 160, limit: 20 };
 		const [q, h, pq] = await Promise.all([
 			listQueueProposals(repo, far),
@@ -415,6 +424,10 @@ describe('FE-07 변경 요청 보조 load', () => {
 			expect(r.error).toBeNull();
 			expect(r.data.items).toEqual([]);
 		}
+		// 빈 쪽이어도 건수는 HEAD가 센 실제 값
+		expect(q.data.total).toBe(23);
+		expect(h.data.total).toBe(23);
+		expect(pq.data.total).toBe(11);
 		const heads = requests.filter((r) => r.method === 'HEAD');
 		expect(heads).toHaveLength(3);
 		for (const head of heads) {
@@ -576,6 +589,54 @@ describe('FE-07 Low-4 변경 요청 조회 select 컬럼 명시', () => {
 		]) {
 			expect(cols).not.toContain(c);
 		}
+	});
+});
+
+describe('홈 countHomeQueue: 첫 응답용 확인 대기 건수(합·pending)', () => {
+	const st = (...statuses: string[]) => statuses.map((status) => ({ status }));
+
+	it('표마다 status만 읽는 GET 1번(owner + pending·on_hold, 상한) — 합은 count, pending은 행에서', async () => {
+		const { repo, requests } = stubClient({
+			position_proposals: st('pending', 'on_hold', 'pending'),
+			principle_proposals: st('on_hold', 'pending')
+		});
+		const { data, error } = await countHomeQueue(repo);
+		expect(error).toBeNull();
+		expect(data).toEqual({ total: 5, pending: 3 });
+		expect(requests.map((r) => `${r.method} ${r.table}`).sort()).toEqual([
+			'GET position_proposals',
+			'GET principle_proposals'
+		]);
+		for (const r of requests) {
+			expectOwnerOnly(r.params);
+			expect(r.params.get('select')).toBe('status');
+			expect(r.params.get('status')).toBe('in.(pending,on_hold)');
+			expect(r.params.get('limit')).toBe(String(HOME_QUEUE_COUNT_ROWS));
+			expect(r.prefer).toContain('count=exact');
+		}
+	});
+
+	it('행이 상한에 걸려 잘렸으면 pending만 HEAD로 정확히 다시 센다', async () => {
+		const { repo, requests } = stubClient(
+			{ position_proposals: st('pending', 'on_hold'), principle_proposals: [] },
+			[],
+			[],
+			{ position_proposals: 500 }
+		);
+		const { data, error } = await countHomeQueue(repo);
+		expect(error).toBeNull();
+		expect(data?.total).toBe(500);
+		expect(requests.filter((r) => r.method === 'HEAD').map((r) => r.params.get('status'))).toEqual([
+			'eq.pending',
+			'eq.pending'
+		]);
+	});
+
+	it('한 표라도 못 읽으면 data null + error(원문은 호출 쪽이 로그에만)', async () => {
+		const { repo } = stubClient({ position_proposals: st('pending') }, ['principle_proposals']);
+		const { data, error } = await countHomeQueue(repo);
+		expect(data).toBeNull();
+		expect(error).not.toBeNull();
 	});
 });
 

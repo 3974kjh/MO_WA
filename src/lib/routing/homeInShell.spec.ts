@@ -40,7 +40,7 @@ const repoMock = vi.hoisted(() => ({
 			error: null
 		})
 	),
-	countPendingProposals: vi.fn(async () => ({ data: 0, error: null })),
+	countHomeQueue: vi.fn(async () => ({ data: { total: 0, pending: 0 }, error: null })),
 	listIndicatorSeries: vi.fn(
 		async (): Promise<{ data: unknown[]; error: unknown }> => ({
 			data: [],
@@ -110,10 +110,11 @@ describe('홈(`/`)은 (app) 셸 안 (#12 Low 1, 사용자 결정 21:27)', () => 
 		expect(src).not.toMatch(/<main[\s>]/);
 	});
 	it('FE-03: 확인 대기 카드는 BE-19 attention 창(listAttentionNeeded)을 쓰지 않는다', () => {
-		const src = read('src/routes/(app)/+page.server.ts');
+		// 확인 대기 로더는 홈 load와 카드 [다시 시도]가 같이 쓰는 homeBlocks로 옮겼다.
+		const src = read('src/routes/(app)/+page.server.ts') + read('src/lib/server/web/homeBlocks.ts');
 		expect(src).not.toContain('listAttentionNeeded');
 		expect(src).toContain('listQueueProposals');
-		expect(src).toContain('countPendingProposals');
+		expect(src).toContain('countHomeQueue');
 	});
 	it('FE-03: 모바일 DOM 순서는 확인 대기 → 오늘 요약', () => {
 		const src = read('src/routes/(app)/+page.svelte');
@@ -182,6 +183,7 @@ describe('홈(`/`)은 (app) 셸 안 (#12 Low 1, 사용자 결정 21:27)', () => 
 				ust10y: null
 			},
 			tickersError: null,
+			queueHead: { total: 0, pending: 0 },
 			queue: { items: [], total: 0, pendingCount: 0 },
 			queueError: null,
 			queueNote: null,
@@ -200,15 +202,15 @@ describe('홈(`/`)은 (app) 셸 안 (#12 Low 1, 사용자 결정 21:27)', () => 
 		});
 		expect(repoMock.listQueueProposals).toHaveBeenCalledWith(expect.anything(), {
 			page: 1,
-			pageSize: 5,
+			pageSize: 3,
 			offset: 0,
-			limit: 5
+			limit: 3
 		});
 		expect(repoMock.listPrincipleQueue).toHaveBeenCalledWith(expect.anything(), {
 			page: 1,
-			pageSize: 5,
+			pageSize: 3,
 			offset: 0,
-			limit: 5
+			limit: 3
 		});
 		expect(repoMock.listIndicatorSeries).toHaveBeenCalledWith(expect.anything(), 'kospi', 30);
 		expect(repoMock.getLatestIndicator.mock.calls.map((c) => c[1])).toEqual([
@@ -305,7 +307,7 @@ describe('홈(`/`)은 (app) 셸 안 (#12 Low 1, 사용자 결정 21:27)', () => 
 			},
 			error: null
 		});
-		repoMock.countPendingProposals.mockResolvedValueOnce({ data: 4, error: null });
+		repoMock.countHomeQueue.mockResolvedValueOnce({ data: { total: 4, pending: 4 }, error: null });
 		repoMock.listInstrumentLabels.mockResolvedValueOnce({
 			data: [{ id: 'ins2', name: '종목 둘', ticker: 'BBB' }],
 			error: null

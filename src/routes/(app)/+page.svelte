@@ -23,6 +23,7 @@
 	import Tag from '$lib/components/ui/Tag.svelte';
 	import LoadingShimmer from '$lib/components/ui/LoadingShimmer.svelte';
 	import ChartPending from '$lib/components/charts/ChartPending.svelte';
+	import BlockFail from '$lib/components/dashboard/BlockFail.svelte';
 	import { Streamed } from '$lib/stream/streamed.svelte';
 	import type { HomeBriefingsBlock, HomeQueueBlock, HomeSeriesBlock } from '$lib/dashboard/home';
 	import LazyChart from '$lib/components/charts/LazyChart.svelte';
@@ -37,6 +38,7 @@
 		CHANGE_FIELD_LABEL,
 		changeTypeLabel,
 		holdingSummary,
+		HOME_QUEUE_SHOWN,
 		HOME_TICKERS,
 		positionLabel,
 		principleLabel,
@@ -82,7 +84,26 @@
 		() => data.seriesBlock,
 		() => ({ kospiSeries: [], kospiSeriesError: LOAD_ERROR })
 	);
+	// 카드 하나만 다시 읽기([다시 시도]) — 홈 load 전체를 다시 돌리지 않는다.
+	type HomeBlockName = 'queue' | 'briefings' | 'series';
+	async function fetchBlock<T>(name: HomeBlockName): Promise<T> {
+		const res = await fetch(resolve(`/home-block/${name}`));
+		if (!res.ok) throw new Error(`home-block ${name} ${res.status}`);
+		return (await res.json()) as T;
+	}
+	const retryQueue = () => queueS.retry(() => fetchBlock<HomeQueueBlock>('queue'));
+	const retryBriefings = () => briefingsS.retry(() => fetchBlock<HomeBriefingsBlock>('briefings'));
+	const retrySeries = () => seriesS.retry(() => fetchBlock<HomeSeriesBlock>('series'));
+
 	let qb = $derived(queueS.value);
+	// 첫 응답의 건수로 스켈레톤 행 수를 정한다(채워질 항목 수와 같게). 건수를 못 읽었으면 3행.
+	let queueTotal = $derived(data.queueHead.total);
+	let queueRows = $derived(
+		queueTotal == null ? HOME_QUEUE_SHOWN : Math.min(queueTotal, HOME_QUEUE_SHOWN)
+	);
+	let pendingCount = $derived(
+		qb && !qb.queueError ? qb.queue.pendingCount : data.queueHead.pending
+	);
 	let bb = $derived(briefingsS.value);
 	let sb = $derived(seriesS.value);
 	let recentBriefings = $derived(bb?.recentBriefings ?? []);
@@ -168,19 +189,52 @@
 	>
 </div>
 
+{#snippet queueSkelRows(n: number)}
+	{#each Array.from({ length: n }, (_, i) => i) as i (i)}
+		<li aria-hidden="true">
+			<!-- 실제 행과 같은 요소·클래스에 투명한 한글 한 글자를 넣어 줄 높이(글꼴 줄 상자까지)를 그대로 맞춘다 -->
+			<div class="q-item q-skel">
+				<span class="grow">
+					<b class="sk-line" style:--w="45%">가</b>
+					<span class="mw-sub sk-line" style:--w="30%">가</span>
+					<span class="mw-sub sk-line" style:--w="70%">가</span>
+				</span>
+				<span class="sk-badge"></span>
+			</div>
+		</li>
+	{/each}
+{/snippet}
+
 <div class="dash" data-testid="home-dashboard">
 	<!-- 모바일 1순위: 확인 대기 (DOM 순서 먼저) -->
 	<Card class="c-4 queue" title="확인 대기">
 		{#snippet aside()}
-			{#if qb?.queue.pendingCount}<Pill count={qb.queue.pendingCount} />{/if}
+			{#if pendingCount}<Pill count={pendingCount} />{/if}
 		{/snippet}
 		<p class="hint">봇이 보낸 변경 요청은 <b>내가 반영해야</b> 보유 기록에 적용돼요.</p>
-		{#if !qb}
-			<div class="stream-slot q-slot" data-testid="home-queue-pending">
-				<LoadingShimmer lines={3} label="확인 대기 불러오는 중" />
-			</div>
+		{#if !qb && queueRows === 0}
+			<EmptyState icon="✓" title="확인할 요청이 없어요" />
+		{:else if !qb}
+			<ul
+				class="list"
+				role="status"
+				aria-label="확인 대기 불러오는 중"
+				data-testid="home-queue-pending"
+				data-rows={queueRows}
+			>
+				{@render queueSkelRows(queueRows)}
+			</ul>
+			{#if queueTotal != null && queueTotal > HOME_QUEUE_SHOWN}
+				<p class="more-note" aria-hidden="true">&nbsp;</p>
+			{/if}
 		{:else if qb.queueError}
-			<ErrorState desc="잠시 후 다시 시도해 주세요." />
+			<!-- 실패해도 같은 행 수의 스켈레톤 높이를 지킨다(보이지 않는 행 위에 안내를 겹친다) -->
+			<div class="q-fail" data-testid="home-queue-failed">
+				<ul class="list q-sizer" aria-hidden="true">
+					{@render queueSkelRows(Math.max(queueRows, 1))}
+				</ul>
+				<BlockFail message="확인 대기를 불러오지 못했어요." onretry={retryQueue} />
+			</div>
 		{:else if qb.queue.items.length === 0 && !qb.queueNote}
 			<EmptyState icon="✓" title="확인할 요청이 없어요" />
 		{:else}
@@ -199,6 +253,9 @@
 										<span class="mw-sub num"
 											>{q.changes.map((c) => changeText(c, q.currency)).join(' · ')}</span
 										>
+									{:else}
+										<!-- 행 높이를 스켈레톤(제목 + 보조 2줄)과 같게: 보조 줄이 하나뿐이면 빈 줄을 둔다 -->
+										<span class="mw-sub q-filler" aria-hidden="true">가</span>
 									{/if}
 								</span>
 								<StatusBadge status={q.status} />
@@ -208,7 +265,11 @@
 				</ul>
 			{/if}
 			{#if qb.queue.total > qb.queue.items.length}
-				<p class="more-note">외 {qb.queue.total - qb.queue.items.length}건</p>
+				<p class="more-note">
+					<a class="more-link" href="{resolve('/portfolio')}#queue"
+						>외 {qb.queue.total - qb.queue.items.length}건 · 전체 보기</a
+					>
+				</p>
 			{/if}
 		{/if}
 		<a class="btn-primary-m go btn preset-filled-brand" href="{resolve('/portfolio')}#queue"
@@ -223,7 +284,10 @@
 				<LoadingShimmer lines={1} label="오늘 요약 불러오는 중" />
 			</div>
 		{:else if bb.briefingsError}
-			<ErrorState desc="잠시 후 다시 시도해 주세요." />
+			<!-- 한 줄 자리에는 문구만, [다시 시도]는 아래 '브리핑 전체 읽기' 줄 자리에 둔다(높이 변화 최소) -->
+			<div class="stream-slot hl-slot" data-testid="home-headline-failed">
+				<p class="hl-fail" role="alert">오늘 헤드라인을 불러오지 못했어요.</p>
+			</div>
 		{:else if !lead || !leadHeadline}
 			<EmptyState title="아직 브리핑이 없어요" />
 		{:else}
@@ -253,7 +317,7 @@
 					{/each}
 				</div>
 			{/if}
-			{#if !bb}
+			{#if !bb || bb.briefingsError}
 				<div class="tags tags-slot" aria-hidden="true"></div>
 			{:else if lead?.tags.length}
 				<div class="tags">
@@ -261,7 +325,16 @@
 				</div>
 			{/if}
 		</details>
-		{#if !bb}
+		{#if bb?.briefingsError}
+			<div class="sum-link hl-retry">
+				<button
+					type="button"
+					class="retry-ghost btn text-muted hover:preset-tonal"
+					data-testid="home-headline-retry"
+					onclick={retryBriefings}>다시 시도</button
+				>
+			</div>
+		{:else if !bb}
 			<div class="sum-link" aria-hidden="true">&nbsp;</div>
 		{:else if lead}
 			<div class="sum-link">
@@ -348,7 +421,13 @@
 		{#if !sb}
 			<div data-testid="home-series-pending"><ChartPending height={260} /></div>
 		{:else if sb.kospiSeriesError}
-			<ErrorState desc="잠시 후 다시 시도해 주세요." />
+			<div data-testid="home-series-failed">
+				<ChartPending height={260} failed>
+					{#snippet fail()}
+						<BlockFail message="코스피 차트를 불러오지 못했어요." onretry={retrySeries} />
+					{/snippet}
+				</ChartPending>
+			</div>
 		{:else if series.length < 2}
 			<EmptyState icon="📈" title="추이를 그릴 기록이 아직 부족해요" />
 		{:else}
@@ -434,7 +513,9 @@
 				<LoadingShimmer lines={5} label="최근 브리핑 불러오는 중" />
 			</div>
 		{:else if bb.briefingsError}
-			<div class="pad"><ErrorState desc="잠시 후 다시 시도해 주세요." /></div>
+			<div class="pad stream-slot recent-slot" data-testid="home-recent-failed">
+				<BlockFail message="최근 브리핑을 불러오지 못했어요." onretry={retryBriefings} />
+			</div>
 		{:else if recentBriefings.length === 0}
 			<div class="pad"><EmptyState title="아직 브리핑이 없어요" /></div>
 		{:else}
@@ -752,8 +833,100 @@
 		flex-direction: column;
 		justify-content: center;
 	}
-	.q-slot {
-		min-height: 190px;
+	/* 확인 대기 스켈레톤 한 행 = 실제 행(제목 + 보조 2줄). 줄 높이는 같은 요소에 빈 글자로 맞추고 막대는 ::before */
+	.sk-line {
+		position: relative;
+		display: block;
+		color: transparent;
+		user-select: none;
+	}
+	.sk-line::before,
+	.sk-badge {
+		content: '';
+		border-radius: var(--radius-sm);
+		background: linear-gradient(
+			90deg,
+			var(--color-surface-2),
+			var(--color-surface-3),
+			var(--color-surface-2)
+		);
+		background-size: 200% 100%;
+		animation: sk 1.4s infinite linear;
+	}
+	.sk-line::before {
+		position: absolute;
+		left: 0;
+		top: 50%;
+		width: var(--w);
+		height: 12px;
+		transform: translateY(-50%);
+	}
+	b.sk-line::before {
+		height: 14px;
+	}
+	.sk-badge {
+		display: block;
+		width: 64px;
+		height: 22px;
+		flex: none;
+	}
+	@keyframes sk {
+		to {
+			background-position: -200% 0;
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.sk-line::before,
+		.sk-badge {
+			animation: none;
+		}
+	}
+	.q-skel:hover {
+		background: none;
+	}
+	/* 확인 대기 행은 늘 제목 + 보조 2줄(한 줄씩, 넘치면 말줄임) — 스켈레톤 행과 같은 높이 */
+	.q-item .grow > * {
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.q-filler {
+		color: transparent;
+		user-select: none;
+	}
+	.hl-fail {
+		margin: 0;
+		font-size: var(--text-base);
+		color: var(--color-text);
+	}
+	.hl-retry {
+		margin-top: 0;
+	}
+	.retry-ghost {
+		min-height: 40px;
+		min-width: 64px;
+	}
+	@media (max-width: 639px) {
+		.retry-ghost {
+			min-height: 44px;
+		}
+	}
+	/* 실패해도 스켈레톤과 같은 높이: 보이지 않는 스켈레톤 행과 안내를 한 칸에 겹친다 */
+	.q-fail {
+		display: grid;
+	}
+	.q-fail > :global(*) {
+		grid-area: 1 / 1;
+	}
+	.q-sizer {
+		visibility: hidden;
+	}
+	.more-link {
+		color: inherit;
+		text-decoration: none;
+	}
+	.more-link:hover {
+		text-decoration: underline;
 	}
 	.hl-slot {
 		min-height: 1.85rem;
@@ -763,6 +936,12 @@
 	}
 	.recent-slot {
 		min-height: 390px;
+	}
+	/* ≥1024 최근 브리핑은 좁은 칸(c-5)이라 줄이 더 감긴다(1280 실측) */
+	@media (min-width: 1024px) {
+		.recent-slot {
+			min-height: 438px;
+		}
 	}
 	@media (max-width: 639px) {
 		.hl-slot {

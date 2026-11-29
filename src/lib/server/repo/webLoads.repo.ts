@@ -236,6 +236,47 @@ export async function countPendingProposals(
 	return { data: (pos.count ?? 0) + (prin.count ?? 0), error: null };
 }
 
+/** 홈 확인 대기 건수 조회에서 표마다 읽는 status 행 상한(넘으면 pending만 HEAD로 다시 센다). */
+export const HOME_QUEUE_COUNT_ROWS = 200;
+
+/**
+ * 홈 첫 응답용 확인 대기 건수(목록 없이 건수만).
+ * - total: pending + on_hold 합(포지션 + 원칙) — 카드 항목 수·스켈레톤 행 수를 정한다.
+ * - pending: pending만(건수 pill, countPendingProposals와 같은 뜻).
+ * 표마다 status 열만 읽는 GET 1번: 합은 count 헤더, pending은 읽힌 행에서 센다(요청 수는
+ * countPendingProposals와 같다). 행이 상한에 걸려 잘렸으면 pending만 countPendingProposals로 다시 센다.
+ */
+export async function countHomeQueue(
+	repo: RepoClient
+): Promise<{ data: { total: number; pending: number } | null; error: Error | null }> {
+	const ownerId = requireOwnerId(repo);
+	const statusRows = (table: 'position_proposals' | 'principle_proposals') =>
+		withOwnerFilter(
+			fromRepo(repo, table)
+				.select('status', { count: 'exact' })
+				.in('status', ['pending', 'on_hold'])
+				.limit(HOME_QUEUE_COUNT_ROWS),
+			ownerId
+		);
+	const [pos, prin] = await Promise.all([
+		statusRows('position_proposals'),
+		statusRows('principle_proposals')
+	]);
+	if (pos.error) return { data: null, error: pos.error as Error };
+	if (prin.error) return { data: null, error: prin.error as Error };
+	const posRows = (pos.data ?? []) as Array<{ status: string }>;
+	const prinRows = (prin.data ?? []) as Array<{ status: string }>;
+	const posTotal = pos.count ?? posRows.length;
+	const prinTotal = prin.count ?? prinRows.length;
+	let pending = [...posRows, ...prinRows].filter((r) => r.status === 'pending').length;
+	if (posTotal > posRows.length || prinTotal > prinRows.length) {
+		const exact = await countPendingProposals(repo);
+		if (exact.error) return { data: null, error: exact.error };
+		pending = exact.data;
+	}
+	return { data: { total: posTotal + prinTotal, pending }, error: null };
+}
+
 /** pending + on_hold queue (portfolio #queue). Pending pill uses countPendingProposals. */
 export async function listQueueProposals(
 	repo: RepoClient,

@@ -16,7 +16,7 @@ const repo = vi.hoisted(() => ({
 	listBriefingsWithKospi: vi.fn<AnyLoader>(),
 	listQueueProposals: vi.fn<AnyLoader>(),
 	listPrincipleQueue: vi.fn<AnyLoader>(),
-	countPendingProposals: vi.fn<AnyLoader>(),
+	countHomeQueue: vi.fn<AnyLoader>(),
 	listIndicatorSeries: vi.fn<AnyLoader>(),
 	listInstrumentLabels: vi.fn<AnyLoader>(),
 	loadDashboardValuation: vi.fn<AnyLoader>()
@@ -102,18 +102,37 @@ beforeEach(() => {
 	});
 	repo.listQueueProposals.mockResolvedValue(page([]));
 	repo.listPrincipleQueue.mockResolvedValue(page([]));
-	repo.countPendingProposals.mockResolvedValue({ data: 0, error: null });
+	repo.countHomeQueue.mockResolvedValue({ data: { total: 0, pending: 0 }, error: null });
 });
 afterEach(() => {
 	log.mockRestore();
 	vi.clearAllMocks();
 });
 
+describe('홈 첫 응답의 확인 대기 건수(queueHead)', () => {
+	it('건수만 첫 응답에 싣고(목록은 스트리밍), 같은 조회 결과를 블록이 다시 쓴다(한 번만 센다)', async () => {
+		repo.countHomeQueue.mockResolvedValue({ data: { total: 4, pending: 3 }, error: null });
+		const out = await raw();
+		expect(out.queueHead).toEqual({ total: 4, pending: 3 });
+		expect(out.queueBlock).toBeInstanceOf(Promise);
+		expect((await out.queueBlock).queue.pendingCount).toBe(3);
+		expect(repo.countHomeQueue).toHaveBeenCalledTimes(1);
+	});
+
+	it('건수를 못 읽으면 queueHead는 null(스켈레톤 3행·pill 숨김), 원문 없음', async () => {
+		repo.countHomeQueue.mockResolvedValue({ data: null, error: RAW });
+		const out = await raw();
+		expect(out.queueHead).toEqual({ total: null, pending: null });
+		expect(JSON.stringify(out.queueHead)).not.toContain('permission');
+		expect((await out.queueBlock).queueNote).toBe(HOME_QUEUE_PARTIAL_NOTE.count);
+	});
+});
+
 describe('홈 확인 대기: 포지션 + 투자 원칙 개정 요청', () => {
 	it('원칙 요청(R-)도 같은 목록에 최신순으로 싣고 건수는 두 목록 합', async () => {
 		repo.listQueueProposals.mockResolvedValue(page([posCard({})], 3));
 		repo.listPrincipleQueue.mockResolvedValue(page([prinCard({})], 2));
-		repo.countPendingProposals.mockResolvedValue({ data: 4, error: null });
+		repo.countHomeQueue.mockResolvedValue({ data: { total: 5, pending: 4 }, error: null });
 		const out = await call();
 		expect(out.queue.items.map((i) => `${i.kind}:${i.id}`)).toEqual([
 			'principle:r1',
@@ -126,7 +145,7 @@ describe('홈 확인 대기: 포지션 + 투자 원칙 개정 요청', () => {
 		expect(out.queueNote).toBeNull();
 		expect(repo.listPrincipleQueue).toHaveBeenCalledWith(
 			expect.anything(),
-			expect.objectContaining({ offset: 0, limit: 5 })
+			expect.objectContaining({ offset: 0, limit: 3 })
 		);
 	});
 
@@ -149,7 +168,7 @@ describe('홈 확인 대기: 포지션 + 투자 원칙 개정 요청', () => {
 		]);
 	});
 
-	it('합친 목록은 5건까지만(나머지는 외 N건)', async () => {
+	it('합친 목록은 3건까지만(나머지는 외 N건)', async () => {
 		const ts = (d: number) => `2026-11-${String(d).padStart(2, '0')}T00:00:00Z`;
 		repo.listQueueProposals.mockResolvedValue(
 			page([1, 3, 5, 7, 9].map((d) => posCard({ id: `q${d}`, created_at: ts(d) })).reverse(), 6)
@@ -158,14 +177,14 @@ describe('홈 확인 대기: 포지션 + 투자 원칙 개정 요청', () => {
 			page([2, 4, 6, 8, 10].map((d) => prinCard({ id: `r${d}`, created_at: ts(d) })).reverse(), 5)
 		);
 		const out = await call();
-		expect(out.queue.items.map((i) => i.id)).toEqual(['r10', 'q9', 'r8', 'q7', 'r6']);
+		expect(out.queue.items.map((i) => i.id)).toEqual(['r10', 'q9', 'r8']);
 		expect(out.queue.total).toBe(11);
 	});
 
 	it('원칙만 못 읽으면 포지션 항목은 그대로 + 안내(카드 오류 아님), 원문은 싣지 않는다', async () => {
 		repo.listQueueProposals.mockResolvedValue(page([posCard({})], 1));
 		repo.listPrincipleQueue.mockResolvedValue(failed);
-		repo.countPendingProposals.mockResolvedValue({ data: 0, error: RAW });
+		repo.countHomeQueue.mockResolvedValue({ data: null, error: RAW });
 		const out = await call();
 		expect(out.queueError).toBeNull();
 		expect(out.queue.items.map((i) => i.id)).toEqual(['q1']);
@@ -190,7 +209,7 @@ describe('홈 확인 대기: 포지션 + 투자 원칙 개정 요청', () => {
 
 	it('건수만 못 읽으면 목록은 그대로, pill은 숨기고 짧은 안내', async () => {
 		repo.listQueueProposals.mockResolvedValue(page([posCard({})]));
-		repo.countPendingProposals.mockResolvedValue({ data: 0, error: RAW });
+		repo.countHomeQueue.mockResolvedValue({ data: null, error: RAW });
 		const out = await call();
 		expect(out.queueError).toBeNull();
 		expect(out.queue.items).toHaveLength(1);
@@ -201,7 +220,7 @@ describe('홈 확인 대기: 포지션 + 투자 원칙 개정 요청', () => {
 	it('둘 다 못 읽으면 카드 오류(일반 문구)만, 안내·항목 없음', async () => {
 		repo.listQueueProposals.mockResolvedValue(failed);
 		repo.listPrincipleQueue.mockResolvedValue(failed);
-		repo.countPendingProposals.mockResolvedValue({ data: 0, error: RAW });
+		repo.countHomeQueue.mockResolvedValue({ data: null, error: RAW });
 		const out = await call();
 		expect(out.queueError).toBe('정보를 불러오지 못했어요.');
 		expect(out.queueNote).toBeNull();

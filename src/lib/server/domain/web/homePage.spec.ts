@@ -24,8 +24,8 @@ describe('L-8 home briefings pagination', () => {
 });
 
 describe('FE-03 home queue / series', () => {
-	it('queue card is fixed page=1 size=5, series 30 records', () => {
-		expect(HOME_QUEUE_PAGE).toEqual({ page: 1, pageSize: 5, offset: 0, limit: 5 });
+	it('queue card is fixed page=1 size=3, series 30 records', () => {
+		expect(HOME_QUEUE_PAGE).toEqual({ page: 1, pageSize: 3, offset: 0, limit: 3 });
 		expect(HOME_SERIES_DAYS).toBe(30);
 	});
 });

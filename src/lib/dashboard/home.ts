@@ -89,6 +89,11 @@ export const HOME_QUEUE_PARTIAL_NOTE = {
 } as const;
 
 /** 홈 '확인 대기' 카드 블록(스트리밍 — 화면이 뜬 뒤 채운다). */
+/** 홈 첫 응답의 확인 대기 건수(목록 없이). null = 못 읽음(스켈레톤 3행, pill 숨김). */
+export type HomeQueueHead = { total: number | null; pending: number | null };
+/** 홈 확인 대기 카드 최대 항목 수(스켈레톤 행 수 상한과 같다). */
+export const HOME_QUEUE_SHOWN = 3;
+
 export type HomeQueueBlock = {
 	queue: { items: HomeQueueItem[]; total: number; pendingCount: number | null };
 	queueError: string | null;

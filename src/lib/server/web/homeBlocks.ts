@@ -1,0 +1,214 @@
+/**
+ * 홈 스트리밍 블록(확인 대기 · 최근 브리핑 · 코스피 추이) 로더.
+ * 홈 load(`(app)/+page.server.ts`)와 카드별 [다시 시도] GET(`(app)/home-block/[block]/+server.ts`)이 같이 쓴다.
+ * 오류 원문은 서버 로그에만 남기고 화면에는 일반 문구만 보낸다(publicListError).
+ */
+import {
+	HOME_BRIEFINGS_PAGE,
+	HOME_QUEUE_PAGE,
+	HOME_SERIES_DAYS
+} from '$lib/server/domain/web/homePage';
+import {
+	countHomeQueue,
+	forUser,
+	listBriefingsWithKospi,
+	listIndicatorSeries,
+	listInstrumentLabels,
+	listPositionCards,
+	listPrincipleQueue,
+	listQueueProposals,
+	type InstrumentLabel,
+	type PositionCard
+} from '$lib/server/repo';
+import { INFO_LOAD_ERROR, publicListError } from '$lib/server/web/listError';
+import {
+	HOME_QUEUE_PARTIAL_NOTE,
+	isHomeQueueStatus,
+	mergeHomeQueue,
+	queueChanges,
+	queueCurrency,
+	type HomeBriefingsBlock,
+	type HomeQueueBlock,
+	type HomeQueueItem,
+	type HomeSeriesBlock
+} from '$lib/dashboard/home';
+
+export type RepoClient = ReturnType<typeof forUser>;
+export type PositionsResult = { data: PositionCard[]; error: Error | null };
+export type QueueCountResult = Awaited<ReturnType<typeof countHomeQueue>>;
+
+/**
+ * 스트리밍 블록은 절대 reject하지 않는다(처리 안 된 rejection 없음). 예상 못 한 throw도 서버 로그에만
+ * 남기고(원문은 화면에 보내지 않음) 그 블록의 오류 상태로 바꾼다.
+ */
+export function settle<T>(work: Promise<T>, logKey: string, onError: () => T): Promise<T> {
+	return work.catch((err: unknown) => {
+		publicListError(logKey, err instanceof Error ? err : new Error(String(err)), INFO_LOAD_ERROR);
+		return onError();
+	});
+}
+
+/**
+ * 확인 대기 카드(포지션 P- + 원칙 R- 요청 pending·on_hold 최신순 3건 + pending 건수 pill).
+ * 건수(countP)는 홈 load가 첫 응답용으로 이미 시작한 조회를 같이 쓴다(다시 세지 않는다).
+ */
+export async function loadQueueBlock(
+	repo: RepoClient,
+	positionsP: Promise<PositionsResult>,
+	countP: Promise<QueueCountResult>
+): Promise<HomeQueueBlock> {
+	const [queue, principleQueue, pending, positionsRes] = await Promise.all([
+		listQueueProposals(repo, HOME_QUEUE_PAGE),
+		listPrincipleQueue(repo, HOME_QUEUE_PAGE),
+		countP,
+		positionsP
+	]);
+	const positionCards = positionsRes.error ? [] : (positionsRes.data ?? []);
+	const queueCards = queue.error ? [] : (queue.data?.items ?? []);
+	const positionInstrument = new Map(positionCards.map((p) => [p.id, p.instrument_id]));
+	const queueInstrument = (c: { instrument_id: string | null; position_id: string | null }) =>
+		c.instrument_id ?? (c.position_id ? (positionInstrument.get(c.position_id) ?? null) : null);
+
+	// 종목 이름: 포지션 조회에 붙어 온 이름을 먼저 쓰고, 포지션에 없는 종목만 따로 읽는다(대개 0건 → 요청 없음).
+	const labelById = new Map<string, InstrumentLabel>();
+	for (const p of positionCards) if (p.label) labelById.set(p.instrument_id, p.label);
+	const missing = queueCards
+		.map(queueInstrument)
+		.filter((id): id is string => id != null && !labelById.has(id));
+	if (missing.length) {
+		const labels = await listInstrumentLabels(repo, missing);
+		publicListError('home.instruments', labels.error, INFO_LOAD_ERROR);
+		for (const l of labels.data ?? []) labelById.set(l.id, l);
+	}
+
+	const positionCurrency = new Map(positionCards.map((p) => [p.id, p.currency]));
+	// 같은 종목의 포지션 통화(이미 읽은 값). 신규 매수 요청처럼 포지션 연결이 없을 때만 쓴다.
+	const instrumentCurrency = new Map(positionCards.map((p) => [p.instrument_id, p.currency]));
+
+	const positionQueueItems: HomeQueueItem[] = queueCards
+		.filter((c) => isHomeQueueStatus(c.status))
+		.map((c) => {
+			const instrumentId = queueInstrument(c);
+			const l = instrumentId ? labelById.get(instrumentId) : undefined;
+			// 통화를 모르면 KRW로 짐작하지 않는다(null → 화면에서 기호 없이 숫자만).
+			const fallback =
+				(c.position_id && positionCurrency.get(c.position_id)) ||
+				(instrumentId && instrumentCurrency.get(instrumentId)) ||
+				null;
+			return {
+				kind: 'position',
+				id: c.id,
+				status: c.status as HomeQueueItem['status'],
+				change_type: c.change_type,
+				name: l?.name ?? null,
+				ticker: l?.ticker ?? null,
+				clause_ref: null,
+				currency: queueCurrency(c.proposed_values, c.current_values, fallback),
+				changes: queueChanges(c.proposed_values, c.current_values),
+				created_at: c.created_at
+			};
+		});
+	const principleCards = principleQueue.error ? [] : (principleQueue.data?.items ?? []);
+	const principleQueueItems: HomeQueueItem[] = principleCards
+		.filter((c) => isHomeQueueStatus(c.status))
+		.map((c) => ({
+			kind: 'principle',
+			id: c.id,
+			status: c.status as HomeQueueItem['status'],
+			change_type: 'principle',
+			name: null,
+			ticker: null,
+			clause_ref: c.clause_ref?.trim() || null,
+			currency: 'KRW',
+			changes: [],
+			created_at: c.created_at
+		}));
+	const queueItems = mergeHomeQueue(positionQueueItems, principleQueueItems, HOME_QUEUE_PAGE.limit);
+	const queueTotal =
+		(queue.error ? 0 : (queue.data?.total ?? positionQueueItems.length)) +
+		(principleQueue.error ? 0 : (principleQueue.data?.total ?? principleQueueItems.length));
+	// 오류 원문은 서버 로그에만. 둘 다 실패면 카드 오류, 한쪽만이면 안내 한 줄(과소 표시임을 밝힌다).
+	const positionQueueError = publicListError('home.queue', queue.error, INFO_LOAD_ERROR);
+	const principleQueueError = publicListError(
+		'home.queue.principles',
+		principleQueue.error,
+		INFO_LOAD_ERROR
+	);
+	const pendingError = publicListError('home.queue.pending', pending.error, INFO_LOAD_ERROR);
+	const queueError = positionQueueError && principleQueueError ? INFO_LOAD_ERROR : null;
+	const queueNote = queueError
+		? null
+		: principleQueueError
+			? HOME_QUEUE_PARTIAL_NOTE.principle
+			: positionQueueError
+				? HOME_QUEUE_PARTIAL_NOTE.position
+				: pendingError
+					? HOME_QUEUE_PARTIAL_NOTE.count
+					: null;
+	return {
+		queue: {
+			items: queueItems,
+			total: queueTotal,
+			pendingCount: pending.error || !pending.data ? null : pending.data.pending
+		},
+		queueError,
+		queueNote
+	};
+}
+
+export async function loadBriefingsBlock(repo: RepoClient): Promise<HomeBriefingsBlock> {
+	const res = await listBriefingsWithKospi(repo, HOME_BRIEFINGS_PAGE);
+	// 화면 계약은 그대로, 오류는 서버 로그에만(원문은 클라이언트로 보내지 않는다).
+	const briefingsError = publicListError('home.briefings', res.error, INFO_LOAD_ERROR);
+	return {
+		recentBriefings: res.error ? [] : (res.data?.items ?? []).slice(0, 5),
+		briefingsError
+	};
+}
+
+export async function loadSeriesBlock(repo: RepoClient): Promise<HomeSeriesBlock> {
+	const res = await listIndicatorSeries(repo, 'kospi', HOME_SERIES_DAYS);
+	return {
+		kospiSeries: res.error ? [] : res.data,
+		kospiSeriesError: publicListError('home.kospiSeries', res.error, INFO_LOAD_ERROR)
+	};
+}
+
+/** 실패 대체값(그 카드만 오류 상태). */
+export const QUEUE_BLOCK_FAILED: HomeQueueBlock = {
+	queue: { items: [], total: 0, pendingCount: null },
+	queueError: INFO_LOAD_ERROR,
+	queueNote: null
+};
+export const BRIEFINGS_BLOCK_FAILED: HomeBriefingsBlock = {
+	recentBriefings: [],
+	briefingsError: INFO_LOAD_ERROR
+};
+export const SERIES_BLOCK_FAILED: HomeSeriesBlock = {
+	kospiSeries: [],
+	kospiSeriesError: INFO_LOAD_ERROR
+};
+
+export const HOME_BLOCKS = ['queue', 'briefings', 'series'] as const;
+export type HomeBlockName = (typeof HOME_BLOCKS)[number];
+export function isHomeBlockName(v: string): v is HomeBlockName {
+	return (HOME_BLOCKS as readonly string[]).includes(v);
+}
+
+/** 카드 하나만 다시 읽기([다시 시도]). reject하지 않는다. */
+export function loadHomeBlock(
+	repo: RepoClient,
+	name: HomeBlockName
+): Promise<HomeQueueBlock | HomeBriefingsBlock | HomeSeriesBlock> {
+	if (name === 'queue') {
+		return settle(
+			loadQueueBlock(repo, listPositionCards(repo), countHomeQueue(repo)),
+			'home.queue.block',
+			() => QUEUE_BLOCK_FAILED
+		);
+	}
+	if (name === 'briefings') {
+		return settle(loadBriefingsBlock(repo), 'home.briefings.block', () => BRIEFINGS_BLOCK_FAILED);
+	}
+	return settle(loadSeriesBlock(repo), 'home.kospiSeries.block', () => SERIES_BLOCK_FAILED);
+}
