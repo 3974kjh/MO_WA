@@ -26,7 +26,12 @@ const repoMock = vi.hoisted(() => ({
 		error: null
 	})),
 	getReportRenderColumns: vi.fn(),
-	getReportBodyForRerender: vi.fn(async () => ({ data: '## 요약\n\n새 본문', error: null }))
+	getReportBodyForRerender: vi.fn(
+		async (): Promise<{ data: string | null; error: null }> => ({
+			data: '## 요약\n\n새 본문',
+			error: null
+		})
+	)
 }));
 vi.mock('$lib/server/repo', () => repoMock);
 
