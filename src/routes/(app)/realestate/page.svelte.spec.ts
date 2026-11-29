@@ -579,15 +579,96 @@ describe('지도 → 관심 단지 카드 도착(v1.7.9 §25-A)', () => {
 		r.unmount();
 	});
 
-	it('선택된 카드를 다시 탭하면 선택을 풀고 점수 근거 시트를 연다', async () => {
+	it('선택된 카드를 다시 탭하면 점수 시트만 열고 선택은 유지 — 시트를 Esc로 닫아도 선택이 남는다(검수 ②)', async () => {
 		await page.viewport(768, 900);
 		at(`?tab=watch&sel=${ID2}`);
 		const r = render(Page, { data: data({ query: { tab: 'watch', c: null } }) });
 		flushSync();
 		(cardOf(ID2).querySelector('button.opener') as HTMLElement).click();
 		flushSync();
-		expect(cardOf(ID2).getAttribute('aria-current')).toBeNull();
 		expect(document.querySelector('[data-testid="score-sheet"]')).not.toBeNull();
+		expect(cardOf(ID2).getAttribute('aria-current')).toBe('true');
+		expect(nav.replaceState).not.toHaveBeenCalled();
+		// 시트의 Esc는 시트만 닫는다(선택 해제로 번지지 않음)
+		const dlg = document.querySelector('.sheet-root .sheet.open[role="dialog"]') as HTMLElement;
+		dlg.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+		flushSync();
+		await sleep(400);
+		flushSync();
+		expect(document.querySelector('.sheet-root .sheet.open')).toBeNull();
+		expect(cardOf(ID2).getAttribute('aria-current')).toBe('true');
+		expect(cardOf(ID2).querySelector('.picked')?.textContent).toBe('지도에서 선택');
+		// 시트가 닫힌 뒤의 Esc는 선택 해제
+		window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+		flushSync();
+		expect(cardOf(ID2).getAttribute('aria-current')).toBeNull();
+		r.unmount();
+	});
+
+	it('다른 카드를 누르면 이전 지속 선택은 풀린다', async () => {
+		await page.viewport(768, 900);
+		at(`?tab=watch&sel=${ID2}`);
+		const r = render(Page, { data: data({ query: { tab: 'watch', c: null } }) });
+		flushSync();
+		const other = document.querySelector(
+			'[data-testid="watch-card"]:not([aria-current]) button.opener'
+		) as HTMLElement;
+		other.click();
+		flushSync();
+		expect(cardOf(ID2).getAttribute('aria-current')).toBeNull();
+		expect(document.querySelectorAll('[data-testid="watch-card"][aria-current]')).toHaveLength(0);
+		r.unmount();
+	});
+
+	it('틴트 값: 라이트 지속 5%·도착 16%, 다크 6%·18% · 선택 카드 안 [지도에서 위치 보기]는 면 + 1px accent 테두리', async () => {
+		await page.viewport(768, 900);
+		at(`?tab=watch&sel=${ID2}`);
+		const tok = document.createElement('style');
+		tok.textContent =
+			':root{--color-accent:#0B6E67;--color-accent-soft:#DDF1EE;--color-surface:#FFFFFF}' +
+			":root[data-theme='dark']{--color-accent:#4FC4B8;--color-accent-soft:#12332F;--color-surface:#161B22}";
+		document.head.append(tok);
+		const r = render(Page, { data: data({ query: { tab: 'watch', c: null } }) });
+		flushSync();
+		const card = cardOf(ID2);
+		const list = card.closest('.re-cards') as HTMLElement;
+		// color-mix 결과를 같은 식의 기준 요소와 비교(브라우저의 색 표기와 무관)
+		const mix = (accent: string, pct: number, surface: string) => {
+			const ref = document.createElement('div');
+			ref.style.background = `color-mix(in srgb, ${accent} ${pct}%, ${surface})`;
+			document.body.append(ref);
+			const v = getComputedStyle(ref).backgroundColor;
+			ref.remove();
+			return v;
+		};
+		const root = document.documentElement;
+		root.dataset.theme = 'light';
+		const ls = getComputedStyle(list);
+		expect(ls.getPropertyValue('--sel-tint-pct').trim()).toBe('5%');
+		expect(ls.getPropertyValue('--sel-tint-arrive-pct').trim()).toBe('16%');
+		expect(getComputedStyle(card).backgroundColor).toBe(mix('#0B6E67', 5, '#FFFFFF'));
+		const btn = card.querySelector('a.map') as HTMLElement;
+		const bs = getComputedStyle(btn);
+		expect(bs.backgroundColor).toBe('rgb(255, 255, 255)');
+		expect([bs.borderTopStyle, bs.borderTopWidth, bs.borderTopColor]).toEqual([
+			'solid',
+			'1px',
+			'rgb(11, 110, 103)'
+		]);
+		expect(btn.getBoundingClientRect().height).toBe(44);
+		// 선택 안 된 카드의 버튼은 기존 tonal 면 그대로
+		const otherBtn = document.querySelector(
+			'[data-testid="watch-card"]:not([aria-current]) a.map'
+		) as HTMLElement;
+		expect(getComputedStyle(otherBtn).backgroundColor).toBe('rgb(221, 241, 238)');
+		expect(getComputedStyle(otherBtn).borderTopWidth).toBe('0px');
+		root.dataset.theme = 'dark';
+		const ds = getComputedStyle(list);
+		expect(ds.getPropertyValue('--sel-tint-pct').trim()).toBe('6%');
+		expect(ds.getPropertyValue('--sel-tint-arrive-pct').trim()).toBe('18%');
+		expect(getComputedStyle(card).backgroundColor).toBe(mix('#4FC4B8', 6, '#161B22'));
+		delete root.dataset.theme;
+		tok.remove();
 		r.unmount();
 	});
 

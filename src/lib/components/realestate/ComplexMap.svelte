@@ -208,11 +208,18 @@
 		sizeObs.observe(canvas);
 	}
 
+	/** 이미 떠 있는 지도에서 선택을 바꿀 때의 부드러운 팬 시간과 진행 중 표시(centerOn) */
+	const PAN_MS = 300;
+	let panning = false;
+	let panTimer: ReturnType<typeof setTimeout> | undefined;
+
 	function teardown() {
 		stopSizeWatch();
 		lastSizeW = 0;
 		lastSizeH = 0;
 		clearTimeout(tileTimer);
+		clearTimeout(panTimer);
+		panning = false;
 		clearMarkers();
 		if (ns && listeners.length) ns.Event.removeListener(listeners);
 		listeners = [];
@@ -314,7 +321,8 @@
 				}),
 				n.Event.addListener(map, 'idle', () => {
 					render();
-					placeCardSoon();
+					if (panning) endPan();
+					else placeCardSoon();
 				})
 			);
 			render();
@@ -592,6 +600,14 @@
 
 	const anchorGeom = () => (cardItem ? pinGeom(cardItem.id) : stackGeom());
 
+	let countEl = $state<HTMLElement | null>(null);
+	/** PC 카드 윗변 최소값: 왼쪽 위 '단지 n곳 표시 중' 카운터 아래(+8). 카운터가 없으면 8 */
+	function cardTop(b: DOMRect) {
+		if (!countEl?.isConnected) return 8;
+		const r = countEl.getBoundingClientRect();
+		return r.height ? Math.round(r.bottom - b.top + 8) : 8;
+	}
+
 	function placeCardNow() {
 		if (!map) return;
 		if (!hasCard || !iwEl) {
@@ -605,7 +621,7 @@
 			return;
 		}
 		cardPos = isPc.current
-			? placeCard(g, { h: iwEl.offsetHeight }, { w: b.width, h: b.height })
+			? placeCard(g, { h: iwEl.offsetHeight }, { w: b.width, h: b.height, top: cardTop(b) })
 			: { cls: 'down', left: 0, top: 0 };
 	}
 
@@ -619,7 +635,12 @@
 		const g = anchorGeom();
 		if (!g) return;
 		const b = box.getBoundingClientRect();
-		const dy = autoPanDy(g, { h: iwEl.offsetHeight }, { w: b.width, h: b.height }, isPc.current);
+		const dy = autoPanDy(
+			g,
+			{ h: iwEl.offsetHeight },
+			{ w: b.width, h: b.height, top: cardTop(b) },
+			isPc.current
+		);
 		// 핀을 dy만큼 내리려면 지도 중심을 반대로 민다
 		if (dy) map.panBy(new ns!.Point(0, -dy));
 	}
@@ -640,6 +661,7 @@
 		if (!it || !iwEl) return;
 		void tick().then(() =>
 			requestAnimationFrame(() => {
+				if (panning) return; // 팬이 끝난 뒤 endPan이 한 번에 한다
 				autoPan();
 				placeCardNow();
 			})
@@ -723,13 +745,41 @@
 		}
 	}
 
+	/** 팬이 끝나면(idle, 이동이 없어 idle이 안 오면 PAN_MS+200) 카드가 핀을 가리는지 보고 놓는다 */
+	function endPan() {
+		panning = false;
+		clearTimeout(panTimer);
+		void tick().then(() =>
+			requestAnimationFrame(() => {
+				autoPan();
+				placeCardNow();
+			})
+		);
+	}
+
+	/**
+	 * 선택 단지로 중심: 이미 떠 있는 지도는 300ms 부드러운 이동(§25 답 6) — 줌 13 미만이면 morph로 13까지 함께.
+	 * reduced-motion은 점프. (막 로드된 지도의 도착은 arrive()가 점프로 처리)
+	 */
 	export function centerOn(id: string) {
 		const it = items.find((i) => i.id === id);
 		if (!map || !it) return;
-		map.setCenter(latLng(it.lat, it.lng));
-		if (map.getZoom() < 13) map.setZoom(13);
+		const to = latLng(it.lat, it.lng);
+		const zoomUp = map.getZoom() < 13;
+		if (prefersReduced()) {
+			map.setCenter(to);
+			if (zoomUp) map.setZoom(13);
+			render();
+			placeCardSoon();
+			return;
+		}
+		panning = true;
+		clearTimeout(panTimer);
+		panTimer = setTimeout(() => panning && endPan(), PAN_MS + 200);
+		const opts = { duration: PAN_MS, easing: 'easeOutCubic' };
+		if (zoomUp) map.morph(to, 13, opts);
+		else map.panTo(to, opts);
 		render();
-		placeCardSoon();
 	}
 
 	/** 도착 이동의 최소 줌(handoff §25-B: max(현재, 16)) */
@@ -748,6 +798,8 @@
 	export function arrive(id: string, o: { insetBottom?: number; focusCard?: boolean } = {}) {
 		const it = items.find((i) => i.id === id);
 		if (!map || !ns || !it) return false;
+		panning = false; // 도착은 점프(막 로드된 지도)
+		clearTimeout(panTimer);
 		const z = Math.min(MAX_ZOOM, Math.max(map.getZoom(), ARRIVE_ZOOM));
 		if (z !== map.getZoom()) map.setZoom(z, false);
 		map.setCenter(latLng(it.lat, it.lng));
@@ -856,7 +908,7 @@
 	>
 		<div class="canvas" bind:this={canvas}></div>
 		{#if mapState === 'idle' || mapState === 'loading' || mapState === 'ready'}
-			<div class="count" data-testid="map-count">
+			<div class="count" data-testid="map-count" bind:this={countEl}>
 				<b>{countText}</b>{mapState === 'ready' ? (visible.length ? ' 표시 중' : '') : ' 준비 중'}
 				{#if sub && mapState === 'ready'}<small>{sub}</small>{/if}
 			</div>

@@ -68,6 +68,22 @@ describe('카드 자리·자동 이동(PC)', () => {
 		expect(moved.cls).toBe('up');
 		expect(moved.top + 375).toBeLessThanOrEqual(pin.y + dy - 16);
 	});
+	it('map.top(왼쪽 위 카운터 아래)만큼 카드 윗변을 비운다 — autoPan과 placeCard가 같은 기준', () => {
+		const dot = { tear: false, pinH: 0 };
+		const m = { w: 565, h: 640, top: 64 };
+		// 기본(8)이면 위에 들어가지만 카운터(64)를 비우면 모자라 민다
+		const pin = { x: 283, y: 430, ...dot };
+		expect(placeCard(pin, { h: 375 }, { w: 565, h: 640 }).cls).toBe('up');
+		const dy = autoPanDy(pin, { h: 375 }, m, true);
+		expect(dy).toBeGreaterThan(0);
+		const p = placeCard({ ...pin, y: pin.y + dy }, { h: 375 }, m);
+		expect(p.cls).toBe('up');
+		expect(p.top).toBeGreaterThanOrEqual(64);
+		// 옆에 붙는 카드도 카운터 아래로
+		const side = placeCard({ x: 100, y: 120, ...dot }, { h: 300 }, { w: 900, h: 400, top: 64 });
+		expect(side.cls).toBe('r');
+		expect(side.top).toBeGreaterThanOrEqual(64);
+	});
 	it('태블릿: 카드가 지도 아래를 덮으면 핀을 위로 올린다', () => {
 		const dy = autoPanDy({ x: 300, y: 560, ...tear }, { h: 200 }, map, false);
 		expect(dy).toBeLessThan(0);

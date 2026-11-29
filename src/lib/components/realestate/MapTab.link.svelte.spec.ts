@@ -42,12 +42,14 @@ interface Rec {
 	centers: Array<{ lat: number; lng: number; t: number }>;
 	zooms: number[];
 	panBy: Array<{ x: number; y: number }>;
+	/** 부드러운 이동(panTo/morph) 기록 */
+	moves: Array<{ fn: 'panTo' | 'morph'; lat: number; zoom?: number; duration?: number }>;
 	ready: boolean;
 	map: { zoom: number } | null;
 }
 /** tilesMs 뒤에 첫 타일(→ ready). 그 전의 setCenter는 '도착' 이전 호출로 기록된다 */
 function installFakeSdk(tilesMs = 10, startZoom = 11): Rec {
-	const rec: Rec = { centers: [], zooms: [], panBy: [], ready: false, map: null };
+	const rec: Rec = { centers: [], zooms: [], panBy: [], moves: [], ready: false, map: null };
 	const t0 = performance.now();
 	const ls: Ls[] = [];
 	const fire = (t: unknown, n: string) =>
@@ -103,7 +105,14 @@ function installFakeSdk(tilesMs = 10, startZoom = 11): Rec {
 		panBy(p: Point) {
 			rec.panBy.push({ x: p.x, y: p.y });
 		}
-		panTo() {}
+		panTo(c: LatLng, o?: { duration?: number }) {
+			rec.moves.push({ fn: 'panTo', lat: c.lat, duration: o?.duration });
+		}
+		morph(c: LatLng, z: number, o?: { duration?: number }) {
+			this.zoom = z;
+			rec.moves.push({ fn: 'morph', lat: c.lat, zoom: z, duration: o?.duration });
+			fire(this, 'zoom_changed');
+		}
 		destroy() {}
 	}
 	class FMarker {
@@ -304,6 +313,61 @@ describe('지도 쪽 선택 동기화·미리보기(§25-B·C)', () => {
 		expect(getComputedStyle(sh).transform).toMatch(/matrix\(1\.08/);
 		row.dispatchEvent(new PointerEvent('pointerleave', { pointerType: 'mouse' }));
 		expect(pin('b')!.classList.contains('pv')).toBe(false);
+		r.unmount();
+	});
+});
+
+describe('이미 떠 있는 지도에서 선택 바꾸기(§25 답 6)', () => {
+	const rowB = () => document.querySelector('.rm-listcol .rm-row[data-id="b"]') as HTMLElement;
+	it('PC 목록 행 → 300ms 부드러운 이동(줌 13 미만이면 morph로 13, 이상이면 panTo), 점프(setCenter) 없음', async () => {
+		await page.viewport(1280, 900);
+		const rec = installFakeSdk(10, 11);
+		const { r } = mount();
+		await sleep(300);
+		flushSync();
+		const before = rec.centers.length;
+		rowB().click();
+		flushSync();
+		expect(rec.moves.at(-1)).toEqual({ fn: 'morph', lat: 37.5, zoom: 13, duration: 300 });
+		const rowC = document.querySelector('.rm-listcol .rm-row[data-id="a"]') as HTMLElement;
+		rowC.click();
+		flushSync();
+		expect(rec.moves.at(-1)).toEqual({ fn: 'panTo', lat: 37.7, zoom: undefined, duration: 300 });
+		expect(rec.centers.length).toBe(before);
+		// 이동이 끝나면(idle 없으면 500ms 뒤) 카드가 놓인다
+		await sleep(600);
+		flushSync();
+		expect(document.querySelector('[data-testid="complex-card"]')).not.toBeNull();
+		r.unmount();
+	});
+
+	it('reduced-motion이면 목록 행 선택도 점프(setCenter), 부드러운 이동 없음', async () => {
+		await page.viewport(1280, 900);
+		const real = window.matchMedia.bind(window);
+		vi.spyOn(window, 'matchMedia').mockImplementation((q: string) =>
+			q.includes('prefers-reduced-motion')
+				? ({ ...real(q), matches: true, media: q } as MediaQueryList)
+				: real(q)
+		);
+		const rec = installFakeSdk(10, 14);
+		const { r } = mount();
+		await sleep(300);
+		flushSync();
+		rowB().click();
+		flushSync();
+		expect(rec.moves).toHaveLength(0);
+		expect(rec.centers.at(-1)).toMatchObject({ lat: 37.5, lng: 127.05 });
+		r.unmount();
+	});
+
+	it('막 로드된 지도의 도착(go)은 점프 — 부드러운 이동 없음', async () => {
+		await page.viewport(1280, 900);
+		const rec = installFakeSdk(10);
+		const { r } = mount({ arrive: true, initialId: 'b' });
+		await sleep(300);
+		flushSync();
+		expect(rec.moves).toHaveLength(0);
+		expect(rec.centers.filter((c) => c.lat === 37.5)).toHaveLength(1);
 		r.unmount();
 	});
 });

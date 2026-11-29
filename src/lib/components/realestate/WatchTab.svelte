@@ -92,8 +92,9 @@
 	}
 
 	function openCard(id: string) {
-		// 지속 선택된 카드를 다시 누르면 선택을 풀고(§25-A), 시트는 늘 연다(카드의 기본 동작)
-		if (sel === id) clearSel();
+		// 카드를 누르면 점수 시트만 연다. 지속 선택은 유지 — 시트를 닫아도 어느 카드였는지 남는다(디자이너 검수 ②).
+		// 해제는 Esc·다른 카드/핀 선택·필터 변경으로만.
+		if (sel && sel !== id) clearSel();
 		sheetId = id;
 	}
 
@@ -333,10 +334,34 @@
 	/* ── §25-A 지도에서 고른 카드: 선택 표현 값은 여기 한 곳(디자이너 명세 v1.7.9) ── */
 	.re-cards {
 		--sel-ring: var(--color-accent);
-		/* 지속 틴트 6% · 도착 시작 18% (accent를 카드 면에 섞음, 다크는 다크 토큰이 그대로 따라옴) */
-		--sel-tint: color-mix(in srgb, var(--color-accent) 6%, var(--color-surface));
-		--sel-tint-arrive: color-mix(in srgb, var(--color-accent) 18%, var(--color-surface));
+		/* accent를 카드 면에 섞음. 라이트: 도착 16% → 지속 5% · 다크: 18% → 6%(아래 다크 블록) */
+		--sel-tint-pct: 5%;
+		--sel-tint-arrive-pct: 16%;
+		--sel-tint: color-mix(in srgb, var(--color-accent) var(--sel-tint-pct), var(--color-surface));
+		--sel-tint-arrive: color-mix(
+			in srgb,
+			var(--color-accent) var(--sel-tint-arrive-pct),
+			var(--color-surface)
+		);
 		--sel-arrive-ms: 1.2s;
+	}
+	:global(:root[data-theme='dark']) .re-cards {
+		--sel-tint-pct: 6%;
+		--sel-tint-arrive-pct: 18%;
+	}
+	@media (prefers-color-scheme: dark) {
+		:global(:root:not([data-theme='light']):not([data-theme='dark'])) .re-cards {
+			--sel-tint-pct: 6%;
+			--sel-tint-arrive-pct: 18%;
+		}
+	}
+	/* 선택 카드 안의 tonal [지도에서 위치 보기]만: 틴트 위에서 묻히지 않게 면 + 1px accent 테두리 */
+	.wc.sel .map {
+		background: var(--color-surface);
+		border: 1px solid var(--sel-ring);
+	}
+	.wc.sel .map:hover {
+		background: var(--color-accent-soft);
 	}
 	/* 스크롤 도착 자리: 상단 바(+12) 아래, 모바일은 하단 탭바 위 */
 	.re-cards > li {

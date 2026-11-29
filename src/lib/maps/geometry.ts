@@ -76,19 +76,23 @@ export interface CardPlace {
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
-/** 데스크톱(≥1024) 카드 자리: 위 → 아래 → 오른쪽 → 왼쪽 순으로 들어가는 곳에 화살표와 함께 놓는다. */
+/**
+ * 데스크톱(≥1024) 카드 자리: 위 → 아래 → 오른쪽 → 왼쪽 순으로 들어가는 곳에 화살표와 함께 놓는다.
+ * map.top: 카드 윗변 최소값(기본 8). 지도 왼쪽 위 '단지 n곳 표시 중' 카운터를 가리지 않게 그 높이를 더해 넘긴다.
+ */
 export function placeCard(
 	pin: PinGeom,
 	card: { h: number },
-	map: { w: number; h: number }
+	map: { w: number; h: number; top?: number }
 ): CardPlace {
+	const top0 = map.top ?? 8;
 	const w = CARD_W;
 	const { x, y, tear, pinH } = pin;
 	const half = tear ? 20 : 16;
 	const tipTop = y - (tear ? pinH * 1.14 + 4 : 16);
 	const tipBot = y + (tear ? 2 : 14);
 	const h = card.h;
-	if (tipTop - 12 - h >= 8) {
+	if (tipTop - 12 - h >= top0) {
 		const left = clamp(x - w / 2, 12, Math.max(12, map.w - w - 12));
 		return { cls: 'up', left, top: tipTop - 12 - h, ax: clamp(x - left, 22, w - 22) };
 	}
@@ -97,7 +101,7 @@ export function placeCard(
 		return { cls: 'down', left, top: tipBot + 12, ax: clamp(x - left, 22, w - 22) };
 	}
 	const cy = y - (tear ? pinH / 2 : 0);
-	const top = clamp(cy - h / 2, 8, Math.max(8, map.h - h - 34));
+	const top = clamp(cy - h / 2, top0, Math.max(top0, map.h - h - 34));
 	const ay = clamp(cy - top, 22, h - 22);
 	if (x + half + 14 + w <= map.w - 8) return { cls: 'r', left: x + half + 14, top, ay };
 	return { cls: 'l', left: Math.max(8, x - half - 14 - w), top, ay };
@@ -110,20 +114,21 @@ export function placeCard(
 export function autoPanDy(
 	pin: PinGeom,
 	card: { h: number },
-	map: { w: number; h: number },
+	map: { w: number; h: number; top?: number },
 	pc: boolean
 ): number {
 	const { x, y, pinH, tear } = pin;
 	const h = card.h;
 	if (pc) {
+		const top0 = map.top ?? 8;
 		// 위쪽 판정은 placeCard와 같은 핀 끝(tipTop) 기준: 동그라미·마름모 핀은 중심 −16, 카드 간격 12
 		const offTop = tear ? pinH * 1.14 + 18 : 28;
-		const up = y - offTop - h >= 8;
+		const up = y - offTop - h >= top0;
 		const down = y + 14 + 12 + h <= map.h - 30;
 		const sideR = x + 34 + CARD_W <= map.w - 8;
 		const sideL = x - 34 - CARD_W >= 8;
 		if (up || down || sideR || sideL) return 0;
-		return Math.min(map.h - 40, offTop + h + 12) - y;
+		return Math.min(map.h - 40, top0 - 8 + offTop + h + 12) - y;
 	}
 	const lim = map.h - (h + 34) - 16 - 26;
 	let dy = 0;
