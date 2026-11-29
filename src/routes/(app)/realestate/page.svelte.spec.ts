@@ -121,6 +121,120 @@ describe('FE-12 /realestate 탭', () => {
 	});
 });
 
+describe('관심 단지 카드 (사용자 제보 2026-11-29: 카드 안쪽 여백 없음)', () => {
+	const cards = () => [...document.querySelectorAll('[data-testid="watch-card"]')] as HTMLElement[];
+
+	it('안쪽 여백 20(390은 16), 격자 간격 16, 1280 3열 · 768 2열 · 390 1열', async () => {
+		for (const [w, cols, pad] of [
+			[1280, 3, '20px'],
+			[768, 2, '20px'],
+			[390, 1, '16px']
+		] as const) {
+			await page.viewport(w, 900);
+			const r = render(Page, { data: data({ query: { tab: 'watch', c: null } }) });
+			const grid = document.querySelector('[data-testid="watch-cards"]') as HTMLElement;
+			const gs = getComputedStyle(grid);
+			expect(gs.gridTemplateColumns.split(' '), `${w}`).toHaveLength(cols);
+			expect(gs.rowGap).toBe('16px');
+			const cs = getComputedStyle(cards()[0]);
+			expect([cs.paddingTop, cs.paddingLeft], `${w}`).toEqual([pad, pad]);
+			expect(cs.borderLeftWidth).toBe(cs.borderRightWidth);
+			r.unmount();
+		}
+	});
+
+	it('위계: 이름(title 전체)·등급 배지 한 줄, 점수|중앙값 2열 라벨, 기준일, 구분선 아래 같은 폭 44 버튼 2개', async () => {
+		await page.viewport(768, 900);
+		const r = render(Page, { data: data({ query: { tab: 'watch', c: null } }) });
+		const c = cards()[0];
+		const name = c.querySelector('h3')!;
+		expect(name.getAttribute('title')).toBe('가단지');
+		expect(getComputedStyle(name).fontSize).toBe('17px');
+		expect(c.querySelector('.top .gb')).toBeTruthy();
+		expect([...c.querySelectorAll('.vals dt')].map((d) => d.textContent)).toEqual([
+			'점수',
+			'실거래 중앙값'
+		]);
+		expect(c.querySelector('.vals dd')?.textContent?.replace(/\s/g, '')).toBe('78.6/100');
+		expect(c.querySelector('.asof')?.textContent).toBe('2026-11-04 기준');
+		const btns = [...c.querySelectorAll('.acts a')] as HTMLElement[];
+		expect(btns.map((b) => b.textContent?.replace('(가단지, 새 창)', '').trim())).toEqual([
+			'지도에서 위치 보기',
+			'네이버 지도'
+		]);
+		const [a, b] = btns.map((x) => x.getBoundingClientRect());
+		expect(Math.round(a.width)).toBe(Math.round(b.width));
+		expect(a.height).toBeGreaterThanOrEqual(44);
+		expect(a.top).toBe(b.top);
+		expect(getComputedStyle(c.querySelector('.tip')!).textDecorationLine).toBe('none');
+		r.unmount();
+	});
+
+	it('같은 줄 카드는 높이가 같고 액션 줄은 카드 바닥에 붙는다', async () => {
+		await page.viewport(768, 900);
+		const two = buildComplexMapModel(
+			[
+				row({ id: '00000000-0000-4000-8000-000000000011', name: '가단지' }),
+				row({
+					id: '00000000-0000-4000-8000-000000000012',
+					name: '이름이 아주 긴 단지 이름이 아주 긴 단지 이름이 아주 긴 단지 이름이 아주 긴 단지',
+					address: null
+				})
+			],
+			[]
+		);
+		const r = render(Page, { data: data({ query: { tab: 'watch', c: null }, ...two }) });
+		const [c1, c2] = cards();
+		const [r1, r2] = [c1, c2].map((c) => c.getBoundingClientRect());
+		expect(r1.top).toBe(r2.top);
+		expect(r1.height).toBe(r2.height);
+		for (const c of [c1, c2]) {
+			const acts = c.querySelector('.acts')!.getBoundingClientRect();
+			const pb = parseFloat(getComputedStyle(c).paddingBottom);
+			expect(Math.round(c.getBoundingClientRect().bottom - acts.bottom - pb)).toBeLessThanOrEqual(
+				1
+			);
+		}
+		r.unmount();
+	});
+
+	it('카드 아무 곳이나 누르면 점수 근거 시트, 지도 버튼·금액은 시트를 열지 않는다(버튼 안에 컨트롤 중첩 없음)', async () => {
+		await page.viewport(768, 900);
+		const r = render(Page, { data: data({ query: { tab: 'watch', c: null } }) });
+		const c = cards()[0];
+		const opener = c.querySelector('button.opener') as HTMLButtonElement;
+		expect(opener.querySelector('a, button, [tabindex]')).toBeNull();
+		// 카드 빈 곳(메타 줄 위치)을 실제로 누른다 → 늘린 층이 받는다
+		const meta = c.querySelector('.meta')!.getBoundingClientRect();
+		const hit = document.elementFromPoint(meta.left + 4, meta.top + 4);
+		expect(hit).toBe(opener);
+		const link = c.querySelector('.acts a') as HTMLElement;
+		const lr = link.getBoundingClientRect();
+		expect(document.elementFromPoint(lr.left + lr.width / 2, lr.top + lr.height / 2)).toBe(link);
+		const money = c.querySelector('.tip') as HTMLElement;
+		const mr = money.getBoundingClientRect();
+		expect(document.elementFromPoint(mr.left + 2, mr.top + mr.height / 2)?.closest('.tip')).toBe(
+			money
+		);
+		opener.click();
+		flushSync();
+		const sheet = document.querySelector('[data-testid="score-sheet"]');
+		expect(sheet).toBeTruthy();
+		expect(sheet!.closest('[role="dialog"]')?.textContent).toContain('가단지');
+		r.unmount();
+	});
+
+	it('지도 핀의 점수 근거 보기(?c=)로 들어오면 그 단지 시트가 열려 있다', async () => {
+		const r = render(Page, {
+			data: data({ query: { tab: 'watch', c: '00000000-0000-4000-8000-000000000002' } })
+		});
+		flushSync();
+		const dlg = document.querySelector('[data-testid="score-sheet"]')!.closest('[role="dialog"]');
+		expect(dlg?.querySelector('h2')?.textContent).toBe('나단지');
+		r.unmount();
+	});
+});
+
 describe('FE-12 /realestate 지도 탭', () => {
 	it('키가 없으면 안내(nokey, 다시 시도 없음) + 목록 + 행마다 네이버 링크 · SDK 요청 없음 · 화면에 키 이름 없음', async () => {
 		await page.viewport(1280, 800);
