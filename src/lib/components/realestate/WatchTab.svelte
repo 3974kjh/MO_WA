@@ -330,6 +330,12 @@
 	.open .wc {
 		outline: 2px solid var(--color-accent);
 	}
+	/* 선택 카드의 키보드 포커스 링은 선택 윤곽 바깥(3px)에 --color-focus로 띄우고, 선택 윤곽은 안쪽 2px 테두리로 남긴다 */
+	.wc.sel:has(.opener:focus-visible) {
+		outline: 2px solid var(--color-focus);
+		outline-offset: 3px;
+		box-shadow: inset 0 0 0 2px var(--sel-ring);
+	}
 
 	/* ── §25-A 지도에서 고른 카드: 선택 표현 값은 여기 한 곳(디자이너 명세 v1.7.9) ── */
 	.re-cards {

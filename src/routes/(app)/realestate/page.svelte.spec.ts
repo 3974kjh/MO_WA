@@ -4,7 +4,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { flushSync } from 'svelte';
 import { buildComplexMapModel, type ComplexRow } from '$lib/maps/points';
 import Page from './+page.svelte';
@@ -602,6 +602,38 @@ describe('지도 → 관심 단지 카드 도착(v1.7.9 §25-A)', () => {
 		window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
 		flushSync();
 		expect(cardOf(ID2).getAttribute('aria-current')).toBeNull();
+		r.unmount();
+	});
+
+	it('선택 카드의 키보드 포커스 링은 선택 윤곽 바깥: offset 3px·--color-focus, 선택 윤곽은 안쪽 2px로 남음(재검수 Nit)', async () => {
+		await page.viewport(768, 900);
+		const tok = document.createElement('style');
+		tok.textContent =
+			':root{--color-accent:#0B6E67;--color-accent-soft:#DDF1EE;--color-surface:#FFFFFF;--color-focus:#123456}';
+		document.head.append(tok);
+		at(`?tab=watch&sel=${ID2}`);
+		const r = render(Page, { data: data({ query: { tab: 'watch', c: null } }) });
+		flushSync();
+		await userEvent.click(cardOf(ID2).querySelector('button.opener') as HTMLElement);
+		await sleep(300);
+		// 키보드 Esc로 시트를 닫으면 포커스가 카드 버튼으로 돌아온다(focus-visible)
+		await userEvent.keyboard('{Escape}');
+		await sleep(400);
+		flushSync();
+		const card = cardOf(ID2);
+		expect(document.activeElement).toBe(card.querySelector('button.opener'));
+		expect(card.querySelector('button.opener')!.matches(':focus-visible')).toBe(true);
+		expect(card.getAttribute('aria-current')).toBe('true');
+		const cs = getComputedStyle(card);
+		expect([cs.outlineStyle, cs.outlineWidth, cs.outlineOffset, cs.outlineColor]).toEqual([
+			'solid',
+			'2px',
+			'3px',
+			'rgb(18, 52, 86)'
+		]);
+		expect(cs.boxShadow).toContain('inset');
+		expect(cs.boxShadow).toContain('rgb(11, 110, 103)');
+		tok.remove();
 		r.unmount();
 	});
 
