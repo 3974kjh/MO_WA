@@ -30,3 +30,7 @@ vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 # Playwright
 test-results
+
+# render cache backfill snapshots/summaries (code review L-6)
+backfill-snapshots/
+backfill-*.json

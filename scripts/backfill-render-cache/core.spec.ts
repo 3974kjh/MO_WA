@@ -6,9 +6,11 @@ import {
 	buildWriteTimeCachedRender,
 	cachedRenderToDbColumns
 } from '$lib/server/mcp/tools/cached-render';
+import { parseArgs } from './run.mjs';
 import {
 	runBackfill,
 	runRollback,
+	storedKey,
 	type BackfillStore,
 	type ReportRow,
 	type SnapshotEntry
@@ -25,9 +27,11 @@ function staleCols(rid: string, version: number, md = MD) {
 		key: reportCacheKey({ id: rid, version }, {}, 'fe15-r4')
 	});
 }
+const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 function mem(rows: ReportRow[]) {
 	const t = new Map(rows.map((r) => [r.id, structuredClone(r)]));
 	const writes: string[] = [];
+	let failOn: string | null = null;
 	const store: BackfillStore = {
 		async listBatch(after, limit) {
 			return [...t.values()]
@@ -36,24 +40,19 @@ function mem(rows: ReportRow[]) {
 				.slice(0, limit)
 				.map((r) => structuredClone(r));
 		},
-		async getCache(rid) {
+		async writeCacheIf(rid, guard, bb, toc) {
 			const r = t.get(rid);
-			return r
-				? {
-						id: r.id,
-						owner_id: r.owner_id,
-						version: r.version,
-						body_blocks: structuredClone(r.body_blocks),
-						toc: structuredClone(r.toc)
-					}
-				: null;
-		},
-		async writeCache(rid, owner, bb, toc) {
-			const r = t.get(rid);
-			if (!r || r.owner_id !== owner) throw Object.assign(new Error('nf'), { code: 'P0002' });
+			if (!r) return 'missing';
+			if (rid === failOn) throw Object.assign(new Error('secret-ish text'), { code: 'P0001' });
+			const ok =
+				guard.kind === 'unchanged'
+					? r.version === guard.version && same(r.body_blocks, guard.bodyBlocks)
+					: r.version === guard.version && storedKey(r.body_blocks) === guard.key;
+			if (!ok) return 'changed';
 			writes.push(rid);
 			r.body_blocks = structuredClone(bb);
 			r.toc = structuredClone(toc ?? []);
+			return 'written';
 		}
 	};
 	const snap: SnapshotEntry[] = [];
@@ -62,6 +61,7 @@ function mem(rows: ReportRow[]) {
 		writes,
 		store,
 		snap,
+		failOn: (x: string | null) => (failOn = x),
 		sink: { append: async (e: SnapshotEntry[]) => void snap.push(...structuredClone(e)) }
 	};
 }
@@ -84,12 +84,12 @@ function fixture(): ReportRow[] {
 		body_md: 'a'.repeat(MAX_REPORT_BYTES + 1),
 		body_blocks: null,
 		toc: []
-	}); // 렌더 불가
+	}); // 200KB 초과
 	return rows;
 }
 
 describe('runBackfill / runRollback (모의 저장소)', () => {
-	it('dry-run: 쓰기 0·스냅샷 0, 대상·크기·24KB 초과·실패 집계', async () => {
+	it('dry-run: 쓰기 0·스냅샷 0, 대상·크기·24KB 초과 집계, 200KB 초과는 건너뜀(실패 아님, N-6)', async () => {
 		const m = mem(fixture());
 		const s = await runBackfill(m.store, null, { write: false, batchSize: 3 });
 		expect(m.writes).toEqual([]);
@@ -102,25 +102,23 @@ describe('runBackfill / runRollback (모의 저장소)', () => {
 			written: 0
 		});
 		expect(s.overRerenderLimit).toEqual({ count: 1, ids: [id(9)] });
-		expect(s.failures).toEqual([{ id: id(10), reason: 'render-fallback' }]);
+		expect(s.skippedTooLarge).toEqual({ count: 1, ids: [id(10)] });
+		expect(s.failures).toEqual([]);
 		expect(s.byPrevRenderer).toEqual({ 'fe15-r4': 8, none: 1 });
 		expect(s.bytes.maxBodyMd).toBe(MAX_REPORT_BYTES + 1);
-		expect(s.bytes.maxCache).toBeGreaterThan(0);
 	});
 	it('write → 재실행은 쓰기 0 → rollback이 직전 값을 그대로 복원', async () => {
 		const before = fixture();
 		const m = mem(before);
-		const w = await runBackfill(m.store, m.sink, { write: true, batchSize: 4 });
+		const w = await runBackfill(m.store, m.sink, { write: true, batchSize: 4, runId: 'r1' });
 		expect(w.written).toBe(9);
 		expect(m.snap).toHaveLength(9);
+		expect(m.snap.map((e) => e.seq)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
 		for (const r of m.t.values()) {
-			if (r.id === id(10)) continue; // 렌더 불가 행은 건드리지 않음
-			expect((r.body_blocks as { key: string }).key).toBe(
-				reportCacheKey({ id: r.id, version: r.version })
-			);
+			if (r.id === id(10)) continue;
+			expect(storedKey(r.body_blocks)).toBe(reportCacheKey({ id: r.id, version: r.version }));
 		}
 		expect(m.t.get(id(10))!.body_blocks).toBeNull();
-		// body_md·version은 그대로
 		for (const r of before)
 			expect([m.t.get(r.id)!.body_md, m.t.get(r.id)!.version]).toEqual([r.body_md, r.version]);
 
@@ -128,7 +126,6 @@ describe('runBackfill / runRollback (모의 저장소)', () => {
 		const again = await runBackfill(m.store, m.sink, { write: true, batchSize: 4 });
 		expect(again).toMatchObject({ targets: 0, written: 0, upToDate: 9 });
 		expect(m.writes).toEqual([]);
-		expect(m.snap).toHaveLength(9);
 
 		const rb = await runRollback(m.store, m.snap);
 		expect(rb).toMatchObject({ entries: 9, restored: 9, skippedChanged: 0, missing: 0 });
@@ -137,7 +134,31 @@ describe('runBackfill / runRollback (모의 저장소)', () => {
 			expect(m.t.get(r.id)!.toc).toEqual(r.toc);
 		}
 	});
-	it('같은 키라도 내용 해시가 다르면 다시 쓴다(렌더러 수정 후 버전 미변경 대비)', async () => {
+	it('M-3: 읽은 뒤 쓰기 전에 upsert(v2 + 새 캐시)가 끼어들면 덮지 않고 skippedChanged', async () => {
+		const m = mem(fixture().slice(0, 3));
+		const list = m.store.listBatch.bind(m.store);
+		let live: unknown;
+		m.store.listBatch = async (a, l) => {
+			const rows = await list(a, l);
+			// 읽기와 쓰기 사이: 리포트 2가 v3으로 upsert되고 그 버전 캐시가 쓰였다
+			const r = m.t.get(id(2))!;
+			r.version = 3;
+			r.body_md = MD + '\n추가';
+			Object.assign(
+				r,
+				cachedRenderToDbColumns(
+					buildWriteTimeCachedRender({ id: id(2), version: 3, body_md: r.body_md })!
+				)
+			);
+			live = structuredClone(r);
+			return rows;
+		};
+		const s = await runBackfill(m.store, m.sink, { write: true });
+		expect(s.written).toBe(2);
+		expect(s.skippedChanged).toEqual({ count: 1, ids: [id(2)] });
+		expect(m.t.get(id(2))).toEqual(live);
+	});
+	it('같은 키라도 내용 해시가 다르면 다시 쓴다', async () => {
 		const c = cachedRenderToDbColumns(
 			buildWriteTimeCachedRender({ id: id(1), version: 1, body_md: MD })!
 		);
@@ -156,34 +177,66 @@ describe('runBackfill / runRollback (모의 저장소)', () => {
 	it('rollback은 그 사이 바뀐 리포트(version·키)를 건너뛴다', async () => {
 		const m = mem(fixture().slice(0, 3));
 		await runBackfill(m.store, m.sink, { write: true });
-		m.t.get(id(1))!.version = 3; // 새 upsert
+		m.t.get(id(1))!.version = 3;
 		const r2 = m.t.get(id(2))!;
 		r2.body_blocks = { ...(r2.body_blocks as object), key: 'report:x:v2:fe17-r1:0' };
 		const rb = await runRollback(m.store, m.snap);
 		expect(rb).toMatchObject({ restored: 1, skippedChanged: 2 });
 	});
-	it('limit·쓰기 실패 집계, write에는 스냅샷이 필수', async () => {
+	it('N-5: 중간 실패 → 재개 → 같은 행을 다시 쓴 경우까지, 두 스냅샷을 어떤 순서로 넘겨도 최신부터 되돌려 원래 값', async () => {
+		const before = fixture().slice(0, 5);
+		const m = mem(before);
+		m.failOn(id(3));
+		const s1 = await runBackfill(m.store, m.sink, {
+			write: true,
+			batchSize: 2,
+			runId: '2026-11-30T01:00:00.000Z'
+		});
+		expect(s1.failures).toEqual([{ id: id(3), reason: 'write-failed:P0001' }]);
+		expect(JSON.stringify(s1)).not.toContain('secret-ish');
+		const snap1 = m.snap.splice(0);
+		// 재개 전: 리포트 1의 캐시 내용이 바뀌어(같은 키) 재개 실행이 다시 쓴다
+		const r1 = m.t.get(id(1))!;
+		r1.body_blocks = {
+			...(r1.body_blocks as object),
+			bodyBlocks: { a: '<p>x</p>', b: '', hasSplit: false }
+		};
+		m.failOn(null);
+		const s2 = await runBackfill(m.store, m.sink, {
+			write: true,
+			runId: '2026-11-30T02:00:00.000Z'
+		});
+		expect(s2.written).toBe(2); // 3(이전 실패)과 1(내용 바뀜)
+		const snap2 = m.snap.splice(0);
+		const rb = await runRollback(m.store, [...snap2, ...snap1].reverse());
+		expect(rb).toMatchObject({ entries: 7, restored: 6, skippedChanged: 1 }); // 1회차 3번 항목은 쓰지 못했던 것 → 키가 우리 것이 아님
+		for (const r of before) expect(m.t.get(r.id)!.body_blocks).toEqual(r.body_blocks);
+	});
+	it('limit·쓰기 실패 집계, write에는 스냅샷이 필수, 요약에 소유자 id 없음', async () => {
 		const m = mem(fixture());
 		expect(
 			(await runBackfill(m.store, null, { write: false, limit: 4, batchSize: 3 })).scanned
 		).toBe(4);
 		await expect(runBackfill(m.store, null, { write: true })).rejects.toThrow(/snapshot/);
-		m.t.get(id(1))!.owner_id = 'other';
-		const bad = {
-			...m.store,
-			writeCache: async (rid: string, o: string, b: unknown, t: unknown) =>
-				rid === id(1)
-					? Promise.reject(Object.assign(new Error('secret-ish text'), { code: 'P0002' }))
-					: m.store.writeCache(rid, o, b, t)
-		};
-		const s = await runBackfill(bad, m.sink, { write: true, limit: 2 });
-		expect(s.failures).toEqual([{ id: id(1), reason: 'write-failed:P0002' }]);
+		m.failOn(id(1));
+		const s = await runBackfill(m.store, m.sink, { write: true, limit: 2 });
+		expect(s.failures).toEqual([{ id: id(1), reason: 'write-failed:P0001' }]);
 		expect(s.written).toBe(1);
 		expect(m.snap.map((e) => e.id)).toEqual([id(1), id(2)]); // 스냅샷은 쓰기 전에
-	});
-	it('요약에는 소유자 id가 없다', async () => {
-		const m = mem(fixture());
-		const s = await runBackfill(m.store, null, { write: false });
 		expect(JSON.stringify(s)).not.toContain(OWNER);
+	});
+});
+
+describe('run.mjs 인자', () => {
+	it('N-7: 값 자리에 -- 플래그가 오면 거부, --rollback은 여러 번', () => {
+		expect(() => parseArgs(['--rollback', '--write'])).toThrow(/needs a value/);
+		expect(() => parseArgs(['--snapshot', '--x'])).toThrow(/needs a value/);
+		expect(() => parseArgs(['--rollback'])).toThrow(/needs a value/);
+		expect(() => parseArgs(['--write', '--rollback', 'a'])).toThrow(/exclusive/);
+		expect(parseArgs(['--rollback', 'a.jsonl', '--rollback', 'dir']).rollback).toEqual([
+			'a.jsonl',
+			'dir'
+		]);
+		expect(parseArgs([])).toMatchObject({ write: false, rollback: [] });
 	});
 });
