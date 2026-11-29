@@ -848,7 +848,8 @@ export type BriefingSource = { label: string; publisher: string; accessed_at: st
 
 /**
  * FE-04 상세 메타(daily_brief, slug `daily`, 날짜 하나). **본문(body_md)·렌더 결과(body_blocks·toc)는 받지 않는다.**
- * 운영 상세는 본문을 렌더하지 않는다(무료 Workers CPU 한도). 상세 본문은 getReportRenderColumns()로 저장된 캐시만 읽는다.
+ * 운영 상세는 본문을 렌더하지 않는다(무료 Workers CPU 한도). 상세 본문은 getReportRenderColumns()로 저장된 캐시를 읽고,
+ * 렌더러 버전만 다를 때(Q-6)만 getReportBodyForRerender()로 그 리포트 하나의 body_md를 읽어 다시 렌더한다.
  */
 export type BriefingDetailMeta = {
 	id: string;
@@ -912,6 +913,30 @@ export async function getReportRenderColumns(
 	const { data, error } = await q.maybeSingle();
 	if (error) return { data: null, error: error as Error };
 	return { data: (data as ReportRenderColumns | null) ?? null, error: null };
+}
+
+/**
+ * Q-6 재렌더 전용(DESIGN §3-10): 렌더러 버전만 다른 캐시를 만났을 때 **그 리포트 하나**의 body_md만 읽는다.
+ * 소유자 필터·보관 제외는 getReportRenderColumns와 같다. version이 호출부 값과 다르면 null(그새 바뀐 리포트).
+ */
+export async function getReportBodyForRerender(
+	repo: RepoClient,
+	reportId: string,
+	version: number
+): Promise<{ data: string | null; error: Error | null }> {
+	const ownerId = requireOwnerId(repo);
+	let q = fromRepo(repo, 'reports')
+		.select('version, body_md')
+		.eq('id', reportId)
+		.is('archived_at', null);
+	q = withOwnerFilter(q, ownerId);
+	const { data, error } = await q.maybeSingle();
+	if (error) return { data: null, error: error as Error };
+	const row = data as { version: number; body_md: unknown } | null;
+	if (!row || row.version !== version || typeof row.body_md !== 'string') {
+		return { data: null, error: null };
+	}
+	return { data: row.body_md, error: null };
 }
 
 export async function listJournalPage(

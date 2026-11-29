@@ -8,16 +8,17 @@ const root = new URL('../../../../', import.meta.url).pathname;
 
 /**
  * L-4: RENDERER_VERSION ↔ 렌더러·sanitize 스키마 묶음 스냅샷.
- * render.ts·schema.ts가 바뀌면 이 지문이 달라진다. 그때는 cacheRead.ts의 RENDERER_VERSION을 올리고
+ * render.ts·schema.ts·rich.ts·richClasses.ts가 바뀌면 이 지문이 달라진다. 그때는 cacheRead.ts의 RENDERER_VERSION을 올리고
  * 아래 표에 `새 버전: 새 지문`을 추가한다(이전 캐시 값이 새 렌더러 결과로 쓰이지 않게).
  */
 const SNAPSHOT: Record<string, string> = {
-	'fe15-r4': '9dffc60b63362e60'
+	'fe15-r4': '9dffc60b63362e60',
+	'fe16-r1': '21ec24dee890b23c'
 };
 
 function rendererFingerprint(): string {
 	const h = createHash('sha256');
-	for (const f of ['render.ts', 'schema.ts', 'renderFields.ts']) {
+	for (const f of ['render.ts', 'schema.ts', 'renderFields.ts', 'rich.ts', 'richClasses.ts']) {
 		h.update(f + '\0' + readFileSync(join(root, 'src/lib/server/markdown', f), 'utf8') + '\0');
 	}
 	return h.digest('hex').slice(0, 16);
@@ -43,13 +44,15 @@ describe('렌더러 버전·운영 경로 가드', () => {
 			.map((p) => relative(root, p));
 		expect(hits).toEqual(['src/lib/server/markdown/cache.ts']);
 	});
-	it('본문 렌더(renderReport·renderReportCached)는 쓰기 시점 캐시·/dev/report만', () => {
-		// FE-04: 읽기 경로에서 렌더 금지. BE-07: upsert_report 쓰기 시점만 cached-render에서 호출.
+	it('본문 렌더(renderReport·renderReportCached)는 쓰기 시점 캐시·/dev/report·Q-6 재렌더(briefingBody)만', () => {
+		// BE-07: upsert_report 쓰기 시점만 cached-render에서 호출. FE-04 읽기 경로는 Q-6(DESIGN §3-10)
+		// 렌더러 버전 불일치 때만 briefingBody가 그 리포트 하나를 다시 렌더한다. 다른 필드(메모·일지 등)는 렌더러를 쓰지 않는다.
 		const allowed = new Set([
 			'src/lib/server/markdown/render.ts',
 			'src/lib/server/markdown/cache.ts',
 			'src/lib/server/mcp/tools/cached-render.ts',
-			'src/routes/dev/report/+page.server.ts'
+			'src/routes/dev/report/+page.server.ts',
+			'src/lib/server/web/briefingBody.ts'
 		]);
 		const hits = sourceFiles(join(root, 'src'))
 			.filter((p) =>

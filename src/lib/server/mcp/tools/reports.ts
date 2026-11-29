@@ -565,6 +565,13 @@ const sourceShape = z.object({
 	is_primary: z.boolean().optional()
 });
 
+/**
+ * body_md 작성 규약(R-FMT-14, DESIGN §3-8). 설명 문자열만이며 스키마·검증·권한은 그대로다.
+ * 배지는 작성자가 `[[단어]]`로 쓴 곳에만 붙는다(자동 배지 없음).
+ */
+export const BODY_MD_DESCRIPTION =
+	'Markdown body (GFM). R-FMT-14 리치 블록을 쓸 수 있다: `:::flow 제목`(단계 `- 제목 | 설명`, 강조 `- ! …` 1개, 갈림길 `- ? 질문` + 하위 `- 예 → 제목 | 설명`, 노드 40·갈래 4까지), `:::kpi`(`- 라벨: 값 · 보조`, 최대 8, 등락은 부호 `+1.39%`/`−5.21%`), `:::tranche 제목`(`- 1회차 | 10% | 조건`, 최대 10), `> [!NOTE|TIP|IMPORTANT|WARNING|CAUTION]`, 배지 `[[매수|매도|익절|손절|룰상 금지|완료|관망|보유|관찰 후보|대기|추정]]`(쓴 곳에만 붙고 자동 배지 없음), 체크리스트 `- [ ]`/`- [x]`. 모르는 블록과 Mermaid는 글자로만 보인다. summary·headline은 평문이다(R-FMT-02/09).';
+
 function registerUpsertReport(reg: ToolRegistrationContext): void {
 	registerAuditedTool(reg, {
 		name: 'upsert_report',
@@ -579,7 +586,7 @@ function registerUpsertReport(reg: ToolRegistrationContext): void {
 			slug: z.string().describe('소문자·숫자·하이픈 1–80자'),
 			title: z.string(),
 			summary: z.string().describe('1–3줄'),
-			body_md: z.string(),
+			body_md: z.string().describe(BODY_MD_DESCRIPTION),
 			sources: z.array(sourceShape).describe('근거 출처 1건 이상 (upsert 시 전체 교체)'),
 			subtype: z.string().nullable().optional().describe("equity_analysis의 'buy_plan' (draft만)"),
 			domain: z.string().optional().describe('macro | stock | realestate (kind별 기본값 있음)'),

@@ -86,7 +86,22 @@ export const reportSchema: Schema = {
 		td: [['align', 'left', 'center', 'right']],
 		ol: ['start'],
 		code: [['className', /^language-[a-z0-9-]+$/]],
-		div: [['className', 'callout', 'warn', 'err', 'info', 'callout-body', 'h1-marker']],
+		div: [
+			[
+				'className',
+				'callout',
+				'warn',
+				'err',
+				'info',
+				'callout-body',
+				'h1-marker',
+				// R-FMT-14 블록 표식(markdown-it-container). 실제 모양은 sanitize 뒤 rich.ts가 만든다
+				'flow',
+				'kpi',
+				'tranche',
+				'flow-title'
+			]
+		],
 		b: [['className', 'ic']],
 		details: [['className', 'details']],
 		'*': []

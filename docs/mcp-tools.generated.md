@@ -358,7 +358,7 @@ Registered tools: **32** (must match `ALL_MCP_TOOL_NAMES`).
 
 #### Notable rule IDs (from description + implementing module)
 
-`R-PERM-16`, `R-SYS-01`
+`R-FMT-02`, `R-FMT-14`, `R-PERM-16`, `R-SYS-01`
 
 ### `cancel_principle_proposal`
 
@@ -2090,7 +2090,8 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
       "description": "1–3줄"
     },
     "body_md": {
-      "type": "string"
+      "type": "string",
+      "description": "Markdown body (GFM). R-FMT-14 리치 블록을 쓸 수 있다: `:::flow 제목`(단계 `- 제목 | 설명`, 강조 `- ! …` 1개, 갈림길 `- ? 질문` + 하위 `- 예 → 제목 | 설명`, 노드 40·갈래 4까지), `:::kpi`(`- 라벨: 값 · 보조`, 최대 8, 등락은 부호 `+1.39%`/`−5.21%`), `:::tranche 제목`(`- 1회차 | 10% | 조건`, 최대 10), `> [!NOTE|TIP|IMPORTANT|WARNING|CAUTION]`, 배지 `[[매수|매도|익절|손절|룰상 금지|완료|관망|보유|관찰 후보|대기|추정]]`(쓴 곳에만 붙고 자동 배지 없음), 체크리스트 `- [ ]`/`- [x]`. 모르는 블록과 Mermaid는 글자로만 보인다. summary·headline은 평문이다(R-FMT-02/09)."
     },
     "sources": {
       "type": "array",
@@ -2216,7 +2217,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
 
 #### Notable rule IDs (from description + implementing module)
 
-`R-PERM-16`, `R-SYS-01`
+`R-FMT-02`, `R-FMT-14`, `R-PERM-16`, `R-SYS-01`
 
 ### `whoami`
 

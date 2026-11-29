@@ -1,5 +1,5 @@
 /**
- * BE-07 write-time render cache — aligns with FE-04 / FE-15 (`fe15-r4`).
+ * BE-07 write-time render cache — aligns with FE-04 / FE-15 (`fe16-r1`, R-FMT-14).
  *
  * Uses the shared FE module (`$lib/server/markdown/cache.ts` + `renderFields.ts`):
  * - RENDERER_VERSION / stripRenderFields / CachedRender / reportCacheKey

@@ -238,6 +238,423 @@
 		color: var(--color-subtle);
 		margin-top: 6px;
 	}
+	/* ── R-FMT-14 리치 블록 (DESIGN §3-2, handoff §26). 토큰만 쓴다. 이 컴포넌트를 쓰는 리포트 경로에서만 실린다 ── */
+	.report-body {
+		container: rb / inline-size;
+	}
+	.part :global(.flow),
+	.part :global(.tranche-fig) {
+		margin: 16px 0;
+		padding: 14px;
+		border-radius: var(--radius-lg);
+		background: var(--color-surface-2);
+		overflow-x: auto;
+	}
+	.part :global(.flow-cap) {
+		font-size: var(--text-sm);
+		font-weight: 600;
+		color: var(--color-muted);
+		margin: 0 0 10px;
+	}
+	.part :global(.flow-steps),
+	.part :global(.fbs),
+	.part :global(.tranche) {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+	}
+	.part :global(.flow-steps) {
+		display: grid;
+		gap: 20px;
+	}
+	.part :global(.fs) {
+		position: relative;
+		margin: 0;
+	}
+	.part :global(.fs + .fs::before) {
+		content: '';
+		position: absolute;
+		left: 23px;
+		top: -19px;
+		height: 14px;
+		border-left: 1.5px solid var(--color-line-strong);
+	}
+	.part :global(.fs + .fs::after) {
+		content: '';
+		position: absolute;
+		left: 19px;
+		top: -6px;
+		border: 5px solid transparent;
+		border-top-color: var(--color-line-strong);
+	}
+	.part :global(.fs-box) {
+		display: flex;
+		gap: 10px;
+		align-items: flex-start;
+		background: var(--color-surface);
+		border: 1px solid var(--color-line);
+		border-radius: var(--radius-lg);
+		padding: 10px 12px;
+		box-shadow: var(--shadow-card);
+	}
+	.part :global(.fs-n),
+	.part :global(.fs-qm) {
+		flex: none;
+		display: grid;
+		place-items: center;
+		width: 24px;
+		height: 24px;
+		border-radius: var(--radius-full);
+		border: 1px solid var(--color-line);
+		font-size: var(--text-sm);
+		font-weight: 600;
+		line-height: 1;
+	}
+	.part :global(.fs.em .fs-box) {
+		background: var(--color-accent-soft);
+	}
+	.part :global(.fs.em .fs-n) {
+		background: var(--color-accent);
+		border-color: var(--color-accent);
+		color: var(--color-on-accent);
+	}
+	.part :global(.fs-b) {
+		display: grid;
+		gap: 2px;
+		min-width: 0;
+	}
+	.part :global(.fs-t) {
+		font-weight: 600;
+		font-size: var(--text-base);
+		line-height: 1.5;
+	}
+	.part :global(.fs-d) {
+		font-size: var(--text-sm);
+		line-height: 1.45;
+		color: var(--color-muted);
+		overflow-wrap: anywhere;
+	}
+	.part :global(.fs-q) {
+		display: flex;
+		gap: 8px;
+		align-items: center;
+		padding: 8px 12px;
+		border: 1.5px dashed var(--color-line-strong);
+		border-radius: var(--radius-lg);
+		background: var(--color-surface);
+	}
+	.part :global(.fbs) {
+		margin-top: 10px;
+		display: grid;
+		gap: 10px;
+	}
+	.part :global(.fb) {
+		display: grid;
+		gap: 6px;
+		align-content: start;
+		margin: 0;
+	}
+	.part :global(.fb-l) {
+		justify-self: start;
+		font-size: var(--text-sm);
+		font-weight: 600;
+		padding: 2px 8px;
+		border-radius: var(--radius-sm);
+		background: var(--color-surface-2);
+		border: 1px solid var(--color-line);
+	}
+	.part :global(.kpi) {
+		display: grid;
+		gap: 8px;
+		margin: 12px 0 16px;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+	.part :global(.kpi.n1) {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.part :global(.kpi.n3) {
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+	}
+	.part :global(.k) {
+		background: var(--color-surface-2);
+		border-radius: var(--radius-md);
+		padding: 12px 14px;
+		display: grid;
+		gap: 2px;
+		align-content: start;
+	}
+	.part :global(.k dt),
+	.part :global(.k dd) {
+		margin: 0;
+	}
+	.part :global(.k-l),
+	.part :global(.k-s) {
+		font-size: var(--text-sm);
+		line-height: 1.4;
+		color: var(--color-muted);
+	}
+	.part :global(.k-v) {
+		font-size: var(--text-xl);
+		font-weight: 700;
+		line-height: 1.3;
+		font-family: var(--font-num);
+		font-variant-numeric: tabular-nums;
+	}
+	.part :global(.up) {
+		color: var(--color-up);
+	}
+	.part :global(.down) {
+		color: var(--color-down);
+	}
+	.part :global(.tranche) {
+		display: grid;
+		grid-auto-flow: column;
+		grid-auto-columns: minmax(48px, 1fr);
+		gap: 8px;
+		align-items: end;
+	}
+	.part :global(.tr) {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: flex-end;
+		gap: 4px;
+		margin: 0;
+		font-variant-numeric: tabular-nums;
+	}
+	.part :global(.tr-bar) {
+		width: 100%;
+		max-width: 48px;
+		border-radius: var(--radius-xs) var(--radius-xs) 0 0;
+		background: var(--color-accent);
+	}
+	.part :global(.tr-p) {
+		font-size: var(--text-base);
+		font-weight: 700;
+	}
+	.part :global(.tr-n) {
+		font-size: var(--text-sm);
+		font-weight: 600;
+	}
+	.part :global(.tr-c) {
+		min-height: 2.8em;
+		line-height: 1.4;
+		font-size: var(--text-sm);
+		color: var(--color-muted);
+		text-align: center;
+	}
+	.part :global(.h5) {
+		height: 4px;
+	}
+	.part :global(.h10) {
+		height: 8px;
+	}
+	.part :global(.h15) {
+		height: 12px;
+	}
+	.part :global(.h20) {
+		height: 16px;
+	}
+	.part :global(.h25) {
+		height: 20px;
+	}
+	.part :global(.h30) {
+		height: 24px;
+	}
+	.part :global(.h35) {
+		height: 28px;
+	}
+	.part :global(.h40) {
+		height: 32px;
+	}
+	.part :global(.h45) {
+		height: 36px;
+	}
+	.part :global(.h50) {
+		height: 40px;
+	}
+	.part :global(.h55) {
+		height: 44px;
+	}
+	.part :global(.h60) {
+		height: 48px;
+	}
+	.part :global(.h65) {
+		height: 52px;
+	}
+	.part :global(.h70) {
+		height: 56px;
+	}
+	.part :global(.h75) {
+		height: 60px;
+	}
+	.part :global(.h80) {
+		height: 64px;
+	}
+	.part :global(.h85) {
+		height: 68px;
+	}
+	.part :global(.h90) {
+		height: 72px;
+	}
+	.part :global(.h95) {
+		height: 76px;
+	}
+	.part :global(.h100) {
+		height: 80px;
+	}
+	.part :global(.bd) {
+		display: inline-grid;
+		place-items: center;
+		padding: 0 8px;
+		height: 24px;
+		border-radius: var(--radius-sm);
+		font-size: var(--text-sm);
+		font-weight: 600;
+		line-height: 1;
+		vertical-align: 1px;
+		background: var(--color-surface-2);
+		color: var(--color-text);
+	}
+	.part :global(.bd.buy) {
+		background: var(--color-up-soft);
+		color: var(--color-up);
+	}
+	.part :global(.bd.sell) {
+		background: var(--color-down-soft);
+		color: var(--color-down);
+	}
+	/* R-4: 연한 배경 위 글자는 --color-warn·--color-ok. --color-warn-fill은 글자에 쓰지 않는다 */
+	.part :global(.bd.stop),
+	.part :global(.bd.warn) {
+		background: var(--color-warn-soft);
+		color: var(--color-warn);
+	}
+	.part :global(.bd.done) {
+		background: var(--color-ok-soft);
+		color: var(--color-ok);
+	}
+	.part :global(.bd.est) {
+		background: transparent;
+		border: 1px dashed var(--color-line-strong);
+		color: var(--color-muted);
+	}
+	.part :global(li.task) {
+		list-style: none;
+		margin: 0 0 8px -22px;
+		display: flex;
+		gap: 8px;
+		align-items: baseline;
+	}
+	.part :global(.ck) {
+		flex: none;
+		position: relative;
+		width: 18px;
+		height: 18px;
+		border: 1.5px solid var(--color-line-strong);
+		border-radius: var(--radius-xs);
+		transform: translateY(3px);
+	}
+	.part :global(li.task.done .ck) {
+		background: var(--color-accent);
+		border-color: var(--color-accent);
+	}
+	/* R-2: 18px 칸 안 흰 체크(5×10px, 선 2px, 45° 회전, 시각 중앙) */
+	.part :global(li.task.done .ck::after) {
+		content: '';
+		position: absolute;
+		left: 50%;
+		top: 45%;
+		width: 5px;
+		height: 10px;
+		border: solid var(--color-on-accent);
+		border-width: 0 2px 2px 0;
+		transform: translate(-50%, -50%) rotate(45deg);
+	}
+	.part :global(.sr) {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip: rect(0 0 0 0);
+		white-space: nowrap;
+	}
+	.part :global(.tbl th.num),
+	.part :global(.tbl td.num) {
+		text-align: right;
+		font-variant-numeric: tabular-nums;
+	}
+	@container rb (min-width: 560px) {
+		.part :global(.kpi.n4),
+		.part :global(.kpi.n5) {
+			grid-template-columns: repeat(4, minmax(0, 1fr));
+		}
+	}
+	@container rb (min-width: 640px) {
+		.part :global(.fbs) {
+			grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+		}
+		.part :global(.h5) {
+			height: 5px;
+		}
+		.part :global(.h10) {
+			height: 10px;
+		}
+		.part :global(.h15) {
+			height: 14px;
+		}
+		.part :global(.h20) {
+			height: 19px;
+		}
+		.part :global(.h25) {
+			height: 24px;
+		}
+		.part :global(.h30) {
+			height: 29px;
+		}
+		.part :global(.h35) {
+			height: 34px;
+		}
+		.part :global(.h40) {
+			height: 38px;
+		}
+		.part :global(.h45) {
+			height: 43px;
+		}
+		.part :global(.h50) {
+			height: 48px;
+		}
+		.part :global(.h55) {
+			height: 53px;
+		}
+		.part :global(.h60) {
+			height: 58px;
+		}
+		.part :global(.h65) {
+			height: 62px;
+		}
+		.part :global(.h70) {
+			height: 67px;
+		}
+		.part :global(.h75) {
+			height: 72px;
+		}
+		.part :global(.h80) {
+			height: 77px;
+		}
+		.part :global(.h85) {
+			height: 82px;
+		}
+		.part :global(.h90) {
+			height: 86px;
+		}
+		.part :global(.h95) {
+			height: 91px;
+		}
+		.part :global(.h100) {
+			height: 96px;
+		}
+	}
 	.gloss-text {
 		font-size: var(--text-md);
 		line-height: 1.6rem;

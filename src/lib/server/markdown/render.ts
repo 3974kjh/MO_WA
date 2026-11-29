@@ -3,9 +3,9 @@
  *
  * 파이프라인 (서버 전용 — 브라우저 번들에 파서가 들어가지 않고, 결과 HTML만 내려간다)
  *   1) markdown-it `html:false` — 본문 속 raw HTML은 태그가 아니라 글자로 이스케이프된다.
- *      `:::callout warn|err|info` / `:::details 제목` 지시문만 블록으로 인식한다(plan §5-2).
+ *      `:::callout warn|err|info` / `:::details 제목` / R-FMT-14 `:::flow|kpi|tranche 제목` 지시문만 블록으로 인식한다.
  *   2) hast-util-from-html(parse5, 표준 HTML 파서) → hast-util-sanitize(허용 목록, ./schema.ts)
- *   3) sanitize 뒤 후처리(고정 값만 추가): H1으로 A/B 구분, 헤딩 id(`h-` 한글 slug)·목차(H2/H3),
+ *   3) sanitize 뒤 후처리(고정 값만 추가): R-FMT-14 리치 블록(./rich.ts — 흐름도·KPI·회차·경고·체크·숫자 칸·[[배지]]), H1으로 A/B 구분, 헤딩 id(`h-` 한글 slug)·목차(H2/H3),
  *      표 `<div class="tbl-wrap">`, 외부 링크 target/rel, 이미지 출처 정책, 용어 풀이 `<span class="gloss">`
  *   4) hast-util-to-html 직렬화(속성·텍스트 이스케이프)
  *
@@ -23,6 +23,8 @@ import { SKIP, visit } from 'unist-util-visit';
 import type { Element, ElementContent, Root, RootContent, Text } from 'hast';
 import { reportSchema } from './schema';
 import { asSanitized } from './brand';
+import { applyRich } from './rich';
+import { RICH_CONTAINERS } from './richClasses';
 
 import type { RenderedReport, ReportPart, SanitizedHtml, TocItem } from '$lib/markdown/types';
 
@@ -81,6 +83,22 @@ function createMd(): MarkdownIt {
 			return '</div></div>\n';
 		}
 	});
+	// R-FMT-14 리치 블록: 표식 div만 만들고(제목은 이스케이프), 실제 모양은 sanitize 뒤 rich.ts가 고정 값으로 만든다
+	for (const name of RICH_CONTAINERS) {
+		md.use(container, name, {
+			validate: (params: string) => new RegExp(`^${name}(\\s|$)`).test(params.trim()),
+			render(tokens: Token[], idx: number) {
+				const t = tokens[idx];
+				if (t.nesting !== 1) return '</div>\n';
+				const title = t.info.trim().slice(name.length).trim();
+				return (
+					`<div class="${name}">` +
+					(title ? `<div class="flow-title">${md.utils.escapeHtml(title)}</div>` : '') +
+					'\n'
+				);
+			}
+		});
+	}
 	md.use(container, 'details', {
 		validate: (params: string) => /^details(\s|$)/.test(params.trim()),
 		render(tokens: Token[], idx: number) {
@@ -409,6 +427,7 @@ function renderUnchecked(source: string, opts: RenderOptions): RenderedReport {
 	const parsed = fromHtml(html, { fragment: true });
 	const tree = sanitize(parsed, reportSchema) as Root;
 
+	applyRich(tree);
 	applyPolicies(tree, opts);
 	wrapTables(tree);
 	if (opts.glossary) applyGlossary(tree, opts.glossary);

@@ -53,7 +53,7 @@ describe('readCachedRender: 목차 앵커 id 속성 검사', () => {
 		readCachedRender({ key, bodyBlocks: { a, b, hasSplit }, toc }, key);
 
 	it('실제 id 속성은 히트: 태그 첫 속성·다른 속성 뒤·줄바꿈 뒤, A·B 영역 각각', () => {
-		const a = '<h2 id="h-one">1</h2><h3 class="x" id="h-two">2</h3><h2\n id="h-three">3</h2>';
+		const a = '<h2 id="h-one">1</h2><h3 class="tbl" id="h-two">2</h3><h2\n id="h-three">3</h2>';
 		const b = '<h2 id="h-bee">B</h2>';
 		const toc = [item('h-one'), item('h-two'), item('h-three'), item('h-bee', 'B')];
 		const out = read(a, toc, b);
@@ -83,7 +83,7 @@ describe('readCachedRender: 목차 앵커 id 속성 검사', () => {
 		expect(read('<h2 id="h-fo">x</h2>', [item('h-foo')])).toBeNull();
 	});
 
-	it('RENDERER_VERSION은 바뀌지 않았다(히트 규칙은 강화만)', () => {
-		expect(RENDERER_VERSION).toBe('fe15-r4');
+	it('RENDERER_VERSION은 fe16-r1(R-FMT-14 리치 블록으로 렌더 결과가 바뀜)', () => {
+		expect(RENDERER_VERSION).toBe('fe16-r1');
 	});
 });

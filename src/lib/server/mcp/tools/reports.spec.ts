@@ -459,8 +459,8 @@ describe('upsert_report — validation', () => {
 	});
 });
 
-describe('upsert_report — render cache (fe15-r4 + column RPC)', () => {
-	it('ignores client body_blocks/toc/bodyBlocks; create/update omit them; RPC writes fe15-r4', async () => {
+describe('upsert_report — render cache (fe16-r1 + column RPC)', () => {
+	it('ignores client body_blocks/toc/bodyBlocks; create/update omit them; RPC writes fe16-r1', async () => {
 		const h = await harness();
 		dataOf(
 			await h.call(
@@ -482,7 +482,7 @@ describe('upsert_report — render cache (fe15-r4 + column RPC)', () => {
 			key: string;
 			bodyBlocks: { a: string; hasSplit: boolean };
 		};
-		expect(blocks.key).toContain('fe15-r4');
+		expect(blocks.key).toContain('fe16-r1');
 		expect(blocks.bodyBlocks.a).not.toContain('evil');
 		expect(blocks.bodyBlocks.a).toContain('본문입니다');
 		expect((cache.toc as Array<{ text: string }>).map((t) => t.text)).toEqual(['시장']);
@@ -498,7 +498,7 @@ describe('upsert_report — render cache (fe15-r4 + column RPC)', () => {
 		expect(db.updated[0].patch.body_blocks).toBeUndefined();
 		const cache = db.renderCaches[1];
 		expect((cache.toc as Array<{ text: string }>).map((t) => t.text)).toEqual(['새 제목']);
-		expect((cache.body_blocks as { key: string }).key).toContain('fe15-r4');
+		expect((cache.body_blocks as { key: string }).key).toContain('fe16-r1');
 	});
 
 	it('render failure still saves body_md but clears the cache via RPC', async () => {

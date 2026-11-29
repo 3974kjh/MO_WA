@@ -1,13 +1,21 @@
 /**
- * FE-04 브리핑 상세 본문 연결(운영 load 전용). **렌더하지 않는다**(render.ts·cache.ts를 import하지 않음).
+ * FE-04 브리핑·분석 상세 본문 연결(운영 load 전용).
  *
- * `reports.body_blocks`·`toc`에 저장된 렌더 캐시를 읽어, 키(id + reports.version + RENDERER_VERSION + 옵션 지문)와
- * 형태·목차 검사를 모두 통과할 때만 돌려준다. 그 밖(행 없음·DB 오류·버전 불일치·형태 오류)은 null이고,
- * 화면은 준비 중 문구를 보인다. 결과를 어디에도 저장하지 않는다(메모리 캐시 없음, 쓰기는 service_role RPC만).
+ * 기본은 `reports.body_blocks`·`toc`에 저장된 렌더 캐시를 읽는다. 키(id + reports.version + RENDERER_VERSION + 옵션 지문)와
+ * 형태·목차·class 검사를 모두 통과할 때만 돌려준다.
+ * Q-6(DESIGN §3-10): 저장 키가 **렌더러 버전만** 다르면 그 리포트 하나의 body_md를 읽어 요청 안에서 한 번 다시 렌더한다
+ * (staleRender.ts 규칙: 24KB 초과면 직전 캐시, 실패면 직전 캐시). 웹 경로는 캐시를 다시 쓰지 못한다(service_role RPC만) —
+ * 다음 upsert_report가 새 캐시를 쓴다. 그 밖(행 없음·DB 오류·리포트 version 불일치·형태 오류)은 null(준비 중 문구).
  */
 import type { RenderedReport } from '$lib/markdown/types';
 import { readStoredRender } from '$lib/server/markdown/cacheRead';
-import { getReportRenderColumns, type RepoClient } from '$lib/server/repo';
+import { renderReport } from '$lib/server/markdown/render';
+import { resolveReportRender } from '$lib/server/markdown/staleRender';
+import {
+	getReportBodyForRerender,
+	getReportRenderColumns,
+	type RepoClient
+} from '$lib/server/repo';
 
 /**
  * 쓰기 시점 렌더(cached-render.ts buildWriteTimeCachedRender)가 기본 옵션으로 키를 만들므로
@@ -27,7 +35,19 @@ export async function readBriefingBody(
 		}
 		// 메타를 읽은 뒤 리포트가 바뀌었으면(version 다름) 쓰지 않는다
 		if (!data || data.version !== meta.version) return null;
-		return readStoredRender(data, meta, STORED_RENDER_OPTIONS);
+		const hit = readStoredRender(data, meta, STORED_RENDER_OPTIONS);
+		if (hit) return hit;
+		return await resolveReportRender(data, meta, STORED_RENDER_OPTIONS, {
+			loadBody: async () => {
+				const r = await getReportBodyForRerender(repo, meta.id, meta.version);
+				if (r.error) {
+					logReadFailure(r.error);
+					return null;
+				}
+				return r.data;
+			},
+			render: (src) => renderReport(src, STORED_RENDER_OPTIONS)
+		});
 	} catch (e) {
 		logReadFailure(e);
 		return null;

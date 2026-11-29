@@ -25,22 +25,26 @@ const repoMock = vi.hoisted(() => ({
 				: null,
 		error: null
 	})),
-	getReportRenderColumns: vi.fn()
+	getReportRenderColumns: vi.fn(),
+	getReportBodyForRerender: vi.fn(async () => ({ data: '## 요약\n\n새 본문', error: null }))
 }));
 vi.mock('$lib/server/repo', () => repoMock);
 
-// 운영 load는 렌더러를 부르면 안 된다. 불리면 테스트가 실패하도록 감싼다.
+// 운영 load는 렌더러 버전만 다른 캐시(Q-6)일 때만 renderReport를 한 번 부른다. 그 밖에는 불리면 안 된다.
 const renderSpy = vi.hoisted(() => ({
-	renderReport: vi.fn(() => {
-		throw new Error('renderReport must not be called from the briefing load');
-	}),
+	renderReport: vi.fn<(src: string) => unknown>(() => ({
+		a: '<h2 id="h-요약">요약</h2><p>새 본문</p>',
+		b: '',
+		hasSplit: false,
+		toc: [{ id: 'h-요약', text: '요약', level: 2, part: 'A' }]
+	})),
 	renderReportCached: vi.fn(() => {
 		throw new Error('renderReportCached must not be called from the briefing load');
 	})
 }));
 vi.mock('$lib/server/markdown/render', async (orig) => ({
 	...(await orig<object>()),
-	renderReport: renderSpy.renderReport
+	renderReport: (src: string) => renderSpy.renderReport(src)
 }));
 vi.mock('$lib/server/markdown/cache', async (orig) => ({
 	...(await orig<object>()),
@@ -138,11 +142,14 @@ describe('FE-04 상세 본문: 저장된 렌더 캐시만 읽기', () => {
 		rowOk(stored({ key: reportCacheKey({ id: 'r2', version: 3 }) }));
 		expect((await detail()).body).toBeNull();
 	});
-	it('RENDERER_VERSION 불일치 → 준비 중', async () => {
+	it('RENDERER_VERSION 불일치(목록 밖 옛 버전) → 재렌더 결과, 옛 캐시는 대체 표시로도 쓰지 않음', async () => {
 		const key = reportCacheKey({ id: 'r1', version: 3 }).replace(RENDERER_VERSION, 'fe15-r3');
 		expect(key).not.toBe(reportCacheKey({ id: 'r1', version: 3 }));
 		rowOk(stored({ key }));
-		expect((await detail()).body).toBeNull();
+		const body = (await detail()).body as { a: string };
+		expect(body.a).toContain('새 본문');
+		expect(body.a).not.toContain('<p>A</p>');
+		expect(renderSpy.renderReport).toHaveBeenCalledOnce();
 	});
 	it('옵션 지문 불일치(용어 사전으로 만든 키) → 준비 중', async () => {
 		rowOk(stored({ key: reportCacheKey({ id: 'r1', version: 3 }, { glossary: { PER: 'x' } }) }));
@@ -208,15 +215,27 @@ describe('FE-04 상세 본문: 저장된 렌더 캐시만 읽기', () => {
 		expect((await detail()).body).toBeNull();
 		expect(log).toHaveBeenCalledOnce();
 	});
-	it('어떤 경우에도 renderReport·renderReportCached를 부르지 않는다', async () => {
+	it('캐시 적중·키 깨짐·행 없음·리포트 version 불일치에서는 렌더하지 않는다', async () => {
 		rowOk(stored());
 		await detail();
 		rowOk(stored({ key: 'x' }));
 		await detail();
 		rowOk(null);
 		await detail();
+		rowOk(stored({ key: reportCacheKey({ id: 'r1', version: 2 }) }));
+		await detail();
 		expect(renderSpy.renderReport).not.toHaveBeenCalled();
 		expect(renderSpy.renderReportCached).not.toHaveBeenCalled();
+		expect(repoMock.getReportBodyForRerender).not.toHaveBeenCalled();
+	});
+	it('Q-6: 렌더러 버전만 다르면 그 리포트 본문을 한 번 읽어 한 번 렌더한다', async () => {
+		rowOk(stored({ key: reportCacheKey({ id: 'r1', version: 3 }, {}, 'fe15-r4') }));
+		const out = await detail();
+		expect(repoMock.getReportBodyForRerender).toHaveBeenCalledOnce();
+		expect(repoMock.getReportBodyForRerender).toHaveBeenCalledWith(expect.anything(), 'r1', 3);
+		expect(renderSpy.renderReport).toHaveBeenCalledOnce();
+		expect(renderSpy.renderReportCached).not.toHaveBeenCalled();
+		expect((out.body as { a: string }).a).toContain('새 본문');
 	});
 });
 
@@ -262,22 +281,27 @@ describe('FE-04 상세 load import 그래프', () => {
 		return seen;
 	}
 
-	it('render.ts·cache.ts에 닿지 않고, cacheRead.ts·briefingBody.ts는 지난다', () => {
+	it('cache.ts·cached-render.ts에 닿지 않고, cacheRead.ts·briefingBody.ts·staleRender.ts는 지난다', () => {
 		const files = [...graph(join(root, 'src/routes/(app)/briefings/[date]/+page.server.ts'))].map(
 			(f) => f.slice(root.length)
 		);
 		expect(files).toContain('src/lib/server/web/briefingBody.ts');
 		expect(files).toContain('src/lib/server/markdown/cacheRead.ts');
 		expect(files).toContain('src/lib/server/repo/webLoads.repo.ts');
-		expect(files).not.toContain('src/lib/server/markdown/render.ts');
+		// Q-6(DESIGN §3-10): 렌더러 버전 불일치 시 요청 단위 재렌더 때문에 render.ts는 그래프에 들어온다
+		expect(files).toContain('src/lib/server/markdown/staleRender.ts');
 		expect(files).not.toContain('src/lib/server/markdown/cache.ts');
 		expect(files).not.toContain('src/lib/server/mcp/tools/cached-render.ts');
 	});
-	it('load·본문 모듈 소스에 renderReport 문자열이 없다', () => {
+	it('renderReport는 briefingBody.ts 한 곳에서만(load·cacheRead·staleRender 소스에는 없다)', () => {
+		expect(readFileSync(join(root, 'src/lib/server/web/briefingBody.ts'), 'utf8')).toMatch(
+			/renderReport\(/
+		);
 		for (const f of [
 			'src/routes/(app)/briefings/[date]/+page.server.ts',
-			'src/lib/server/web/briefingBody.ts',
-			'src/lib/server/markdown/cacheRead.ts'
+			'src/routes/(app)/analyses/[slug]/+page.server.ts',
+			'src/lib/server/markdown/cacheRead.ts',
+			'src/lib/server/markdown/staleRender.ts'
 		]) {
 			expect(readFileSync(join(root, f), 'utf8'), f).not.toMatch(/renderReport/);
 		}

@@ -8,10 +8,22 @@
  * 여기서는 아무것도 쓰지 않고, 메모리 저장도 하지 않는다.
  */
 import { asSanitized } from './brand';
+import { htmlClassesAllowed } from './richClasses';
 import type { RenderedReport, TocItem } from '$lib/markdown/types';
 
 /** 렌더러·sanitize 스키마·후처리가 바뀌면 반드시 올린다. 히트 규칙이 느슨해지면 올림(강화만 할 때는 올리지 않아도 된다). 캐시 키에 들어감 */
-export const RENDERER_VERSION = 'fe15-r4';
+export const RENDERER_VERSION = 'fe16-r1';
+
+/**
+ * Q-6 렌더러 버전 불일치 재렌더 설정(DESIGN §3-10). 조정은 이 세 값만 바꾼다.
+ * - PREVIOUS_RENDERER_VERSIONS: 재렌더 실패 시 대신 보여 줄 수 있는 직전 렌더러 버전(목록 밖 버전의 캐시는 쓰지 않음)
+ * - RERENDER_MAX_BYTES: 본문이 이보다 크고 직전 캐시가 있으면 렌더하지 않고 직전 캐시를 보인다(Workers CPU 실제 방어선)
+ * - RERENDER_BUDGET_MS: 성공한 재렌더가 이보다 오래 걸리면 새 결과를 보이고 로그만 남긴다
+ *   (Workers는 동기 CPU 중 시계가 거의 멈춰 이 값은 운영에서 드물게만 걸린다. 실제 가드는 바이트 사전 검사)
+ */
+export const PREVIOUS_RENDERER_VERSIONS: readonly string[] = ['fe15-r4'];
+export const RERENDER_MAX_BYTES = 24 * 1024;
+export const RERENDER_BUDGET_MS = 30;
 
 /** 옵션 지문에 들어가는 렌더 옵션(render.ts RenderOptions와 같은 모양. 렌더러를 import하지 않으려고 따로 둔다) */
 export interface CacheKeyOptions {
@@ -46,13 +58,14 @@ function optionsFingerprint(opts: CacheKeyOptions): string {
  */
 export function reportCacheKey(
 	report: { id: string; version: number | string },
-	opts: CacheKeyOptions = {}
+	opts: CacheKeyOptions = {},
+	rendererVersion: string = RENDERER_VERSION
 ): string {
 	const id = String(report.id);
 	if (id.length === 0) throw new Error('reportCacheKey: empty id');
 	const version = String(report.version);
 	if (!/^(0|[1-9]\d{0,9})$/.test(version)) throw new Error('reportCacheKey: invalid version');
-	return `report:${encodeURIComponent(id)}:v${version}:${RENDERER_VERSION}:${optionsFingerprint(opts)}`;
+	return `report:${encodeURIComponent(id)}:v${version}:${rendererVersion}:${optionsFingerprint(opts)}`;
 }
 
 const TOC_ID = /^h-[\p{L}\p{N}-]{1,120}$/u;
@@ -81,6 +94,7 @@ function isTocItem(t: unknown): t is TocItem {
 /**
  * 저장소 값 검사: 키 일치 + 형태 + 목차 형식(항목 하나라도 틀리면 전체 미스).
  * - A/B 구분이 없으면(hasSplit=false) B는 빈 문자열이고 목차는 모두 A여야 한다(렌더러 출력 규칙).
+ * - 모든 class 값은 R-FMT-14 허용 목록 안이어야 한다(§3-11).
  * - 목차 id는 서로 달라야 하고, 해당 영역 HTML에 공백 뒤 `id="…"` 속성으로 있어야 한다(앵커 없는 목차 거부).
  * 통과한 값만 SanitizedHtml이 된다(렌더 파이프라인이 기록한 값이라는 쓰기 경로 계약에 기댄다).
  */
@@ -100,6 +114,8 @@ export function readCachedRender(v: unknown, key: string): RenderedReport | null
 	const idsA = toc.some((t) => t.part === 'A') ? scanIds(a) : EMPTY_IDS;
 	const idsB = toc.some((t) => t.part === 'B') ? scanIds(b) : EMPTY_IDS;
 	if (!toc.every((t) => (t.part === 'A' ? idsA : idsB).has(t.id))) return null;
+	// §3-11: class는 허용 목록(richClasses.ts)만. 목록 밖 class가 하나라도 있으면 전체 미스
+	if (!htmlClassesAllowed(a) || !htmlClassesAllowed(b)) return null;
 	return {
 		a: asSanitized(a),
 		b: asSanitized(b),
@@ -130,4 +146,61 @@ export function readStoredRender(
 		{ key: stored.key, bodyBlocks: stored.bodyBlocks, toc: columns.toc },
 		key
 	);
+}
+
+/** 저장 컬럼에서 key·bodyBlocks를 꺼낸다(형태가 틀리면 null) */
+function storedEntry(columns: { body_blocks: unknown }): Record<string, unknown> | null {
+	const bb = columns.body_blocks;
+	if (typeof bb !== 'object' || bb === null || Array.isArray(bb)) return null;
+	return bb as Record<string, unknown>;
+}
+
+/**
+ * 저장 캐시가 "렌더러 버전만 다른" 상태인지(Q-6 재렌더 조건). 리포트 id·version·옵션 지문은 같고
+ * 렌더러 버전 자리만 현재 값과 다를 때 true. 캐시 없음·리포트 version 불일치·옵션 지문 불일치는 false.
+ */
+export function isRendererVersionMismatch(
+	columns: { body_blocks: unknown },
+	report: { id: string; version: number | string },
+	opts: CacheKeyOptions = {}
+): boolean {
+	const stored = storedEntry(columns);
+	if (!stored || typeof stored.key !== 'string') return false;
+	let current: string;
+	try {
+		current = reportCacheKey(report, opts);
+	} catch {
+		return false;
+	}
+	if (stored.key === current) return false;
+	const head = current.slice(0, current.lastIndexOf(`:${RENDERER_VERSION}:`) + 1);
+	const tail = current.slice(head.length + RENDERER_VERSION.length);
+	const k = stored.key;
+	if (!k.startsWith(head) || !k.endsWith(tail)) return false;
+	const rv = k.slice(head.length, k.length - tail.length);
+	return /^[a-z0-9-]{1,32}$/.test(rv) && rv !== RENDERER_VERSION;
+}
+
+/**
+ * 직전 렌더러 버전(PREVIOUS_RENDERER_VERSIONS)으로 만든 저장 캐시를 대체 표시용으로 읽는다(Q-6).
+ * 목록 밖 버전·형태 오류·허용 밖 class는 null. 검사는 현재 캐시와 똑같다(readCachedRender).
+ */
+export function readStaleStoredRender(
+	columns: { body_blocks: unknown; toc: unknown },
+	report: { id: string; version: number | string },
+	opts: CacheKeyOptions = {}
+): RenderedReport | null {
+	const stored = storedEntry(columns);
+	if (!stored) return null;
+	for (const rv of PREVIOUS_RENDERER_VERSIONS) {
+		let key: string;
+		try {
+			key = reportCacheKey(report, opts, rv);
+		} catch {
+			return null;
+		}
+		if (stored.key !== key) continue;
+		return readCachedRender({ key, bodyBlocks: stored.bodyBlocks, toc: columns.toc }, key);
+	}
+	return null;
 }

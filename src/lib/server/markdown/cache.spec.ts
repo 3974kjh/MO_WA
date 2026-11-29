@@ -36,8 +36,8 @@ const report = { id: 'r-1', version: 3, body: sampleBriefing };
 const opts = { glossary: GLOSSARY };
 
 describe('리포트 렌더 캐시', () => {
-	it('키에 id·version·RENDERER_VERSION(fe15-r4)이 들어간다', () => {
-		expect(RENDERER_VERSION).toBe('fe15-r4');
+	it('키에 id·version·RENDERER_VERSION(fe16-r1)이 들어간다', () => {
+		expect(RENDERER_VERSION).toBe('fe16-r1');
 		const key = reportCacheKey(report, opts);
 		expect(key).toContain('r-1');
 		expect(key).toContain(':v3:');
