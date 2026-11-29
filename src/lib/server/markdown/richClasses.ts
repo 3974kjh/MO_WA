@@ -121,6 +121,7 @@ export function isAllowedRichClass(c: string): boolean {
  * - 속성 이름은 대소문자를 가리지 않는다(`CLASS=`도 class).
  * - class 값은 큰따옴표 형식만 받는다. 작은따옴표·따옴표 없는 class, 값 없는 class, 같은 태그의 class 두 번은 실패.
  * - 태그가 닫히지 않거나 형식이 어긋나면 실패.
+ * - 주석·`<!`·`<?`·CDATA와 script·style·textarea·title·xmp 등 raw text 요소가 보이면 실패(정화된 출력에 없음, L-5).
  * 본문 글자의 `<`는 `&lt;`로 직렬화되므로 글자로 쓴 `class="…"`는 태그로 읽히지 않는다.
  */
 export function htmlClassesAllowed(html: string): boolean {
@@ -132,8 +133,13 @@ export function htmlClassesAllowed(html: string): boolean {
 		i = lt + 1;
 		const c0 = html.charCodeAt(i);
 		const isAlpha = (c: number) => (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
-		if (!isAlpha(c0)) continue; // `</x>`·`<!--` 등은 속성이 없다
+		// 주석·`<!x`·CDATA(`<!`)와 처리 명령(`<?`)은 정화된 출력에 없다. 브라우저는 안쪽을 다르게 읽으므로 보이면 바로 실패(코드 리뷰 L-5)
+		if (c0 === 33 || c0 === 63) return false;
+		if (!isAlpha(c0)) continue; // `</x>` 닫는 태그는 속성을 보지 않는다
+		const tagStart = i;
 		while (i < n && !isSpace(html.charCodeAt(i)) && html[i] !== '>' && html[i] !== '/') i++;
+		// 내용을 태그로 읽지 않는 요소(raw text·RCDATA)도 정화된 출력에 없다 → 실패
+		if (RAW_TEXT_TAGS.has(html.slice(tagStart, i).toLowerCase())) return false;
 		let seenClass = false;
 		for (;;) {
 			while (i < n && (isSpace(html.charCodeAt(i)) || html[i] === '/')) i++;
@@ -174,6 +180,19 @@ export function htmlClassesAllowed(html: string): boolean {
 	}
 	return true;
 }
+
+const RAW_TEXT_TAGS: ReadonlySet<string> = new Set([
+	'script',
+	'style',
+	'textarea',
+	'title',
+	'xmp',
+	'iframe',
+	'noembed',
+	'noframes',
+	'noscript',
+	'plaintext'
+]);
 
 function isSpace(c: number): boolean {
 	return c === 32 || c === 9 || c === 10 || c === 12 || c === 13;

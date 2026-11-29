@@ -150,6 +150,20 @@ describe('Q-6 렌더러 버전 불일치: 요청 단위 재렌더 (DESIGN §3-10
 		expect(Object.keys(data).sort()).toEqual(['bytes', 'id', 'ms']);
 		expect(JSON.stringify(d.log.mock.calls)).not.toContain('비밀 본문');
 	});
+	it('9b. 로그 기준은 60ms(PM 승인 2026-11-29): 45ms 성공은 로그 없음, 61ms는 로그, 둘 다 같은 새 결과', async () => {
+		expect(RERENDER_BUDGET_MS).toBe(60);
+		for (const [ms, logged] of [
+			[45, false],
+			[60, false],
+			[61, true]
+		] as const) {
+			let t = 0;
+			const d = deps({ now: vi.fn(() => (t += ms)) });
+			const out = await resolveReportRender(cols('r1', 3, PREV), R, {}, d);
+			expect(out?.a).toBe('<p>새 결과</p>');
+			expect(d.log.mock.calls.length > 0).toBe(logged);
+		}
+	});
 	it('10. 다른 리포트 캐시는 바뀌지 않는다(저장은 그 리포트 결과 하나만)', async () => {
 		const other = cols('r2', 1, PREV);
 		const before = JSON.stringify(other);

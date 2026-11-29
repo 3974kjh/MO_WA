@@ -4,7 +4,6 @@
  */
 import { describe, expect, it } from 'vitest';
 import { buildWriteTimeCachedRender } from '$lib/server/mcp/tools/cached-render';
-import { RERENDER_BUDGET_MS } from './cacheRead';
 import { MAX_REPORT_BYTES, renderReport } from './render';
 import { splitArrow, splitLabel } from './rich';
 import { RICH_LIMITS, htmlClassesAllowed } from './richClasses';
@@ -65,6 +64,15 @@ describe('M-1 리치 블록이 소비하지 않은 내용은 남는다', () => {
 		);
 		expect(r.html).toContain('<li>2회차 | 잔여 | 조건 충족 시</li>');
 		expect(r.html).toContain('<li>3회차 | 150% | 오타</li>');
+	});
+	it('N-9 회차 % 형식: 정수 세 자리·소수 한 자리까지만, 소수 둘째 자리·네 자리 %는 범위 밖으로 남는다', () => {
+		const r = all(
+			':::tranche\n- a | 12.5% | 됨\n- b | 12.55% | 둘째 자리\n- c | 1000% | 네 자리\n- d | 0100% | 네 자리\n- e | 100.0% | 됨\n:::'
+		);
+		expect((r.html.match(/class="tr"/g) ?? []).length).toBe(2);
+		expect(r.html).toContain('<li>b | 12.55% | 둘째 자리</li>');
+		expect(r.html).toContain('<li>c | 1000% | 네 자리</li>');
+		expect(r.html).toContain('<li>d | 0100% | 네 자리</li>');
 	});
 	it(`R5 흐름도 ${RICH_LIMITS.flowNodes + 1}번째 노드부터, 갈래 ${RICH_LIMITS.branches + 1}번째부터, KPI ${RICH_LIMITS.kpi + 1}번째부터 평문으로 남는다`, () => {
 		const flow = all(
@@ -157,6 +165,8 @@ describe('M-2 선형 시간 분리', () => {
 	});
 });
 
+/** 리치 문법 최악 입력의 읽기 경로 목표. RERENDER_BUDGET_MS(로그 기준, 60)와 별개로 원래 30ms를 지킨다 */
+const READ_PATH_TARGET_MS = 30;
 /** 리치 문법을 노린 최악 입력. 24KB(읽기 경로 상한)와 200KB(쓰기 경로 상한) */
 const WORST: Record<string, (bytes: number) => string> = {
 	'공백 kpi': (n) => `:::kpi\n- a${' '.repeat(n - 20)}b\n:::`,
@@ -169,11 +179,11 @@ const WORST: Record<string, (bytes: number) => string> = {
 };
 
 describe('최악 입력 시간 예산(PM: 200KB 상한까지 선형)', () => {
-	it.each(Object.keys(WORST))('%s: 24KB < RERENDER_BUDGET_MS, 200KB < 200ms', (k) => {
+	it.each(Object.keys(WORST))('%s: 24KB < 30ms(로그 기준 60ms보다 엄격), 200KB < 200ms', (k) => {
 		const small = minMs(WORST[k](24 * 1024));
 		const big = minMs(WORST[k](MAX_REPORT_BYTES - 64), 2);
 		console.log(`[R-FMT-14 worst] ${k}: 24KB ${small.toFixed(1)}ms · 200KB ${big.toFixed(1)}ms`);
-		expect(small).toBeLessThan(RERENDER_BUDGET_MS);
+		expect(small).toBeLessThan(READ_PATH_TARGET_MS);
 		expect(big).toBeLessThan(200);
 	});
 	it('요소가 많은 입력(흐름 노드·KPI 행·체크리스트·표·[[)은 크기에 비례(200KB/50KB < 10배, 이차면 16배)', () => {
@@ -198,6 +208,23 @@ describe('최악 입력 시간 예산(PM: 200KB 상한까지 선형)', () => {
 });
 
 describe('L-2 캐시 class 검사 토크나이저', () => {
+	// 코드 리뷰 L-5(a2cfe105): 브라우저는 안쪽을 태그로 읽지 않는데 예전 토크나이저는 읽던 9건
+	it.each([
+		['주석(작은따옴표)', `<!--<a title='--><p class="evil">x</p>'>`],
+		['가짜 주석 <!x', `<!x <a title='><p class="evil">x</p>'>`],
+		['처리 명령 <?x', `<?x <a title='?><p class="evil">x</p>'>`],
+		['CDATA', `<![CDATA[<a title=']]><p class="evil">x</p>'>`],
+		['textarea', `<textarea><a title='</textarea><p class="evil">x</p>'>`],
+		['title', `<title><a title='</title><p class="evil">x</p>'>`],
+		['style', `<style><a title='</style><p class="evil">x</p>'>`],
+		['script', `<script><a title='</script><p class="evil">x</p>'>`],
+		['xmp', `<xmp><a title='</xmp><p class="evil">x</p>'>`],
+		['주석만', '<p class="tbl">a</p><!-- x -->'],
+		['대문자 SCRIPT', '<SCRIPT>x</SCRIPT>'],
+		['noscript', '<noscript></noscript>']
+	])('L-5 %s → 바로 실패', (_n, html) => {
+		expect(htmlClassesAllowed(html)).toBe(false);
+	});
 	it.each([
 		['작은따옴표', "<p class='evil'>x</p>"],
 		['따옴표 없음', '<p class=evil>x</p>'],
@@ -218,7 +245,7 @@ describe('L-2 캐시 class 검사 토크나이저', () => {
 		['글자로 쓴 class=', '<p>a class="evil" b &lt;p class="evil"&gt;</p>'],
 		['속성 값 안 class=', '<a href="/x" title="class=&#x22;evil&#x22;">x</a>'],
 		['language-*', '<pre><code class="language-ts">x</code></pre>'],
-		['닫는 태그·주석', '</p><!-- x --><br/>'],
+		['닫는 태그', '</p><br/>'],
 		['class 없음', '<h2 id="h-a">a</h2>']
 	])('%s → 통과', (_n, html) => {
 		expect(htmlClassesAllowed(html)).toBe(true);

@@ -17,13 +17,14 @@ export const RENDERER_VERSION = 'fe16-r1';
 /**
  * Q-6 렌더러 버전 불일치 재렌더 설정(DESIGN §3-10). 조정은 이 세 값만 바꾼다.
  * - PREVIOUS_RENDERER_VERSIONS: 재렌더 실패 시 대신 보여 줄 수 있는 직전 렌더러 버전(목록 밖 버전의 캐시는 쓰지 않음)
- * - RERENDER_MAX_BYTES: 본문이 이보다 크고 직전 캐시가 있으면 렌더하지 않고 직전 캐시를 보인다(Workers CPU 실제 방어선)
- * - RERENDER_BUDGET_MS: 성공한 재렌더가 이보다 오래 걸리면 새 결과를 보이고 로그만 남긴다
+ * - RERENDER_MAX_BYTES: 본문(UTF-8 바이트)이 이보다 크면 렌더하지 않는다. 직전 캐시가 있으면 그것, 없으면 null(준비 중). Workers CPU 실제 방어선
+ * - RERENDER_BUDGET_MS: 성공한 재렌더가 이보다 오래 걸리면 새 결과를 보이고 로그만 남긴다(로그 기준일 뿐 표시는 같다)
  *   (Workers는 동기 CPU 중 시계가 거의 멈춰 이 값은 운영에서 드물게만 걸린다. 실제 가드는 바이트 사전 검사)
  */
 export const PREVIOUS_RENDERER_VERSIONS: readonly string[] = ['fe15-r4'];
 export const RERENDER_MAX_BYTES = 24 * 1024;
-export const RERENDER_BUDGET_MS = 30;
+/** 2026-11-29 PM 승인: 30 → 60. 느린 재렌더 로그 기준만 바뀌고 표시 동작은 그대로(코드 리뷰 델타 1 권고) */
+export const RERENDER_BUDGET_MS = 60;
 
 /** 옵션 지문에 들어가는 렌더 옵션(render.ts RenderOptions와 같은 모양. 렌더러를 import하지 않으려고 따로 둔다) */
 export interface CacheKeyOptions {
