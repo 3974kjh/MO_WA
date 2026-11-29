@@ -76,7 +76,7 @@ describe('중복 값 렌더 (값-키 each)', () => {
 			reports: [],
 			today: '2026-11-28',
 			onsaved: () => {},
-			oncancel: () => {}
+			formId: 'f'
 		});
 		const chips = [...container.querySelectorAll('ul.chips .mw-chip')].map((c) => c.textContent);
 		expect(chips).toEqual(['005930', '035420']);

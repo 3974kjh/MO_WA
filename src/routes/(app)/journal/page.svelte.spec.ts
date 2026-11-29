@@ -8,7 +8,7 @@ import { flushSync } from 'svelte';
 const nav = vi.hoisted(() => ({
 	pushState: vi.fn(),
 	replaceState: vi.fn(),
-	goto: vi.fn(async () => {}),
+	goto: vi.fn<(url: string, opts?: unknown) => Promise<void>>(async () => {}),
 	invalidateAll: vi.fn(async () => {}),
 	beforeNavigate: () => {}
 }));
@@ -477,5 +477,153 @@ describe('FE-06 작성 폼', () => {
 		expect(full()).toBeTruthy();
 		expect(back).toHaveBeenCalledTimes(1);
 		back.mockRestore();
+	});
+});
+
+describe('매매일지 필터·보기 즉시 반응 (사용자 제보 2026-11-29: 칩·표 전환이 안 되거나 늦음)', () => {
+	/** 서버 load가 끝나지 않은 goto(느린 네트워크) */
+	function holdGoto() {
+		const calls: { url: string; resolve: () => void; reject: (e: unknown) => void }[] = [];
+		nav.goto.mockImplementation(
+			(url: string) =>
+				new Promise<void>((resolve, reject) => {
+					calls.push({ url, resolve, reject });
+				})
+		);
+		return calls;
+	}
+	const viewBtn = (c: Element, label: string) =>
+		[...c.querySelectorAll('[aria-label="보기 방식"] button')].find(
+			(b) => text(b) === label
+		) as HTMLButtonElement;
+
+	it('칩을 누르면 load를 기다리지 않고 바로 선택 상태가 바뀌고, 주소는 ?type=', () => {
+		const calls = holdGoto();
+		const { container } = render(Page, { data: makeData() });
+		chip(container, '매수').click();
+		flushSync();
+		expect(chip(container, '매수').getAttribute('aria-pressed')).toBe('true');
+		expect(chip(container, '전체').getAttribute('aria-pressed')).toBe('false');
+		expect(calls.map((c) => c.url)).toEqual(['/journal?type=buy']);
+	});
+
+	it('[타임라인|표]를 누르면 같은 목록이 바로 표로 바뀌고, 주소는 ?view=tb', () => {
+		const calls = holdGoto();
+		const { container } = render(Page, { data: makeData() });
+		viewBtn(container, '표').click();
+		flushSync();
+		expect(viewBtn(container, '표').getAttribute('aria-pressed')).toBe('true');
+		expect(container.querySelector('[data-testid="journal-table"]')).toBeTruthy();
+		expect(container.querySelector('[data-testid="journal-timeline"]')).toBeNull();
+		expect(calls.map((c) => c.url)).toEqual(['/journal?view=tb']);
+	});
+
+	it('앞 이동이 끝나기 전에 또 눌러도 앞 선택이 사라지지 않는다(칩 → 표)', () => {
+		const calls = holdGoto();
+		const { container } = render(Page, { data: makeData() });
+		chip(container, '매도').click();
+		flushSync();
+		viewBtn(container, '표').click();
+		flushSync();
+		expect(calls.map((c) => c.url)).toEqual(['/journal?type=sell', '/journal?type=sell&view=tb']);
+		expect(chip(container, '매도').getAttribute('aria-pressed')).toBe('true');
+	});
+
+	it('종목 셀렉트도 바로 바뀐 값을 보이고 ?ticker=로 간다', () => {
+		const calls = holdGoto();
+		const { container } = render(Page, { data: makeData() });
+		const sel = container.querySelector('select[name="ticker"]') as HTMLSelectElement;
+		sel.value = 'QQQX';
+		sel.dispatchEvent(new Event('change', { bubbles: true }));
+		flushSync();
+		expect(sel.value).toBe('QQQX');
+		expect(calls.map((c) => c.url)).toEqual(['/journal?ticker=QQQX']);
+	});
+
+	it('300ms가 넘으면 결과 건수 줄에 진행 표시(자리는 미리 잡혀 있음), 끝나면 사라진다', async () => {
+		const calls = holdGoto();
+		const { container } = render(Page, { data: makeData() });
+		const count = container.querySelector('[data-testid="journal-count"]')!;
+		const spin = count.querySelector('.spin')!;
+		expect(spin).toBeTruthy();
+		expect(count.getAttribute('aria-busy')).toBeNull();
+		chip(container, '점검').click();
+		flushSync();
+		expect(count.getAttribute('aria-busy')).toBeNull();
+		await vi.waitFor(() => expect(count.getAttribute('aria-busy')).toBe('true'), { timeout: 1000 });
+		expect(spin.classList.contains('on')).toBe(true);
+		calls[0].resolve();
+		await vi.waitFor(() => expect(count.getAttribute('aria-busy')).toBeNull());
+		expect(spin.classList.contains('on')).toBe(false);
+	});
+
+	it('이동이 실패하면 선택 표시는 서버 값으로 돌아간다', async () => {
+		const calls = holdGoto();
+		const { container } = render(Page, { data: makeData() });
+		chip(container, '계획').click();
+		flushSync();
+		expect(chip(container, '계획').getAttribute('aria-pressed')).toBe('true');
+		calls[0].reject(new Error('offline'));
+		await vi.waitFor(() =>
+			expect(chip(container, '전체').getAttribute('aria-pressed')).toBe('true')
+		);
+	});
+
+	it('하이드레이션 전에도 동작: 칩·토글은 GET 폼(/journal)의 submit 버튼이고, 나머지 조건은 hidden으로 싣는다', () => {
+		const { container } = render(Page, {
+			data: makeData({ query: { type: '', ticker: 'QQQX', view: 'tb', q: '라마' } })
+		});
+		const chipForm = container.querySelector(
+			'form[data-testid="journal-chips"]'
+		) as HTMLFormElement;
+		expect(chipForm.method).toBe('get');
+		expect(new URL(chipForm.action).pathname).toBe('/journal');
+		const b = chip(container, '매수');
+		expect(b.type).toBe('submit');
+		expect([b.name, b.value]).toEqual(['type', 'buy']);
+		const fd = new FormData(chipForm, b);
+		expect([...fd.entries()]).toEqual([
+			['type', 'buy'],
+			['ticker', 'QQQX'],
+			['view', 'tb'],
+			['q', '라마']
+		]);
+		const tb = viewBtn(container, '타임라인');
+		expect([tb.type, tb.name, tb.value]).toEqual(['submit', 'view', 'tl']);
+		// 하이드레이션 뒤에는 폼 전송 대신 클라이언트 이동(새로고침 없음)
+		const submitted = vi.fn((e: Event) => e.preventDefault());
+		chipForm.addEventListener('submit', submitted);
+		b.click();
+		expect(submitted).not.toHaveBeenCalled();
+	});
+});
+
+describe('일지 쓰기 모달: 공통 셸 꼬리 (사용자 제보 2026-11-29: 본문이 버튼 아래로 비침)', () => {
+	it('취소·저장은 본문 폼 안이 아니라 .sheet-foot에 있고, 저장은 form 속성으로 본문 폼을 보낸다', async () => {
+		const fetchSpy = vi
+			.spyOn(globalThis, 'fetch')
+			.mockResolvedValue(
+				new Response(JSON.stringify({ type: 'success', status: 200, data: { ok: true, id: I2 } }))
+			);
+		render(Page, { data: makeData() });
+		[...document.querySelectorAll('button')].find((b) => text(b) === '일지 쓰기')!.click();
+		flushSync();
+		const form = document.querySelector('[data-testid="journal-form"]') as HTMLFormElement;
+		const sheet = form.closest('.sheet')!;
+		expect(form.closest('.sheet-body')).toBeTruthy();
+		expect(form.querySelectorAll('button[type="submit"]').length).toBe(0);
+		expect(text(form)).not.toContain('취소');
+		const foot = sheet.querySelector('.sheet-foot')!;
+		expect([...foot.querySelectorAll('button')].map((b) => text(b))).toEqual(['취소', '저장']);
+		const save = foot.querySelector('button[type="submit"]') as HTMLButtonElement;
+		expect(save.getAttribute('form')).toBe(form.id);
+		const title = form.querySelector('input[name="title"]') as HTMLInputElement;
+		title.value = '꼬리에서 저장';
+		title.dispatchEvent(new Event('input', { bubbles: true }));
+		flushSync();
+		save.click();
+		await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalled());
+		expect(fetchSpy.mock.calls[0][0]).toBe('/journal?/create');
+		fetchSpy.mockRestore();
 	});
 });

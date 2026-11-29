@@ -5,18 +5,28 @@
 		pressed = false,
 		onclick,
 		count,
+		name,
+		value,
 		children
 	}: {
 		pressed?: boolean;
 		onclick?: (e: MouseEvent) => void;
 		/** 칩 옆 건수(선택) */
 		count?: number;
+		/**
+		 * 선택: GET 폼 안에서 submit 버튼으로 둔다(하이드레이션 전에 눌러도 `?name=value`로 이동 — 점진적 향상).
+		 * 하이드레이션 뒤에는 onclick이 preventDefault로 폼 전송을 막고 클라이언트 이동을 한다.
+		 */
+		name?: string;
+		value?: string;
 		children: Snippet;
 	} = $props();
 </script>
 
 <button
-	type="button"
+	type={name ? 'submit' : 'button'}
+	{name}
+	{value}
 	class="chip {pressed ? 'preset-filled-brand' : 'preset-outlined-surface-500'}"
 	aria-pressed={pressed}
 	{onclick}

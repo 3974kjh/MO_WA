@@ -867,15 +867,16 @@ export async function listJournalPage(
 	});
 	countQ = withOwnerFilter(countQ, ownerId).is('archived_at', null);
 	countQ = applyJournalFilter(countQ, filter);
-	const { count, error: countErr } = await countQ;
-	if (countErr) return { data: toPageResult([], 0, params), error: countErr as Error };
 
 	let q = fromRepo(repo, 'journal_entries').select(JOURNAL_WEB_COLUMNS).is('archived_at', null);
 	q = applyJournalFilter(q, filter);
 	q = withOwnerFilter(q, ownerId);
-	const { data, error } = await q
+	const pageQ = q
 		.order('entry_date', { ascending: false })
 		.range(params.offset, params.offset + params.limit - 1);
+	// 건수와 쪽 목록은 서로 기다릴 이유가 없다(브리핑 목록과 같이 동시에 보낸다 — 필터 탭 지연 한 왕복 줄임).
+	const [{ count, error: countErr }, { data, error }] = await Promise.all([countQ, pageQ]);
+	if (countErr) return { data: toPageResult([], 0, params), error: countErr as Error };
 	if (error) return { data: toPageResult([], 0, params), error: error as Error };
 	return {
 		data: toPageResult((data ?? []) as Record<string, unknown>[], count ?? 0, params),

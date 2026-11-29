@@ -67,6 +67,9 @@
 
 	let { data }: { data: Data } = $props();
 
+	/** 목록 다시 그리기가 이보다 길면 결과 건수 줄에 진행 표시(디자인 기준 300ms) */
+	const BUSY_AFTER_MS = 300;
+
 	const VIEW_OPTIONS: { value: JournalView; label: string }[] = [
 		{ value: 'tl', label: '타임라인' },
 		{ value: 'tb', label: '표' }
@@ -92,25 +95,61 @@
 		if (nav.type === 'goto') return;
 		box?.cancel();
 		sync.reset();
+		// 뒤로·앞으로·링크: 기다리던 선택을 버리고 URL(load 결과)을 따른다.
+		clearPending();
 	});
+
+	// ——— 필터·보기 즉시 반응 ———
+	// 칩·토글·종목의 선택 표시는 서버 load를 기다리지 않는다. 누른 값(pending)을 먼저 보이고,
+	// 다음 누름도 서버가 확정한 data.query가 아니라 지금 보이는 값(shown) 위에 쌓는다(연속 탭에서 앞 선택이 사라지지 않게).
+	// 이동이 끝나면(성공·실패·대체) pending을 비워 data.query를 따른다.
+	let pending = $state<Partial<JournalQuery> | null>(null);
+	let shown = $derived<JournalQuery>({ ...data.query, ...pending });
+	/** 목록을 다시 받는 중이고 BUSY_AFTER_MS를 넘겼다(결과 건수 줄에 진행 표시) */
+	let slow = $state(false);
+	let seq = 0;
+	let slowTimer: ReturnType<typeof setTimeout> | undefined;
+	function clearPending() {
+		seq += 1;
+		pending = null;
+		slow = false;
+		clearTimeout(slowTimer);
+	}
+	$effect(() => () => clearTimeout(slowTimer));
 
 	function navigate(next: Partial<JournalQuery>, replace = false) {
 		box?.cancel();
 		if (next.q !== undefined) qInput = next.q;
 		const q = next.q ?? qInput;
-		const search = journalSearch({ ...data.query, ...next, q });
+		const merged = { ...shown, ...next, q };
+		const search = journalSearch(merged);
 		const done = () => sync.settled(q);
 		sync.sent(q);
 		const nav = gotoListSearch(base, search, replace);
-		if (nav) nav.then(done, done);
-		else done();
+		if (!nav) {
+			done();
+			clearPending();
+			return;
+		}
+		const my = ++seq;
+		pending = { type: merged.type, ticker: merged.ticker, view: merged.view };
+		clearTimeout(slowTimer);
+		slowTimer = setTimeout(() => {
+			if (my === seq) slow = true;
+		}, BUSY_AFTER_MS);
+		const settle = () => {
+			done();
+			if (my === seq) clearPending();
+		};
+		nav.then(settle, settle);
 	}
 
 	let tickerOptions = $derived(
 		[
 			...data.instruments.filter((i) => !i.archived).map((i) => i.ticker),
 			...items.flatMap((r) => r.tickers),
-			data.query.ticker
+			data.query.ticker,
+			shown.ticker
 		].filter((t, i, all) => t !== '' && all.indexOf(t) === i)
 	);
 	let filtered = $derived(Boolean(data.query.q || data.query.type || data.query.ticker));
@@ -173,6 +212,8 @@
 	let formOpen = $state(false);
 	let formItem = $state<JournalItem | null>(null);
 	let formKey = $state(0);
+	let formBusy = $state(false);
+	const FORM_ID = 'journal-edit-form';
 	function openForm(item: JournalItem | null) {
 		formItem = item;
 		formKey += 1;
@@ -229,7 +270,20 @@
 		`${data.journal.total}건` +
 			(data.journal.totalPages > 1 ? ` · ${data.journal.page}/${data.journal.totalPages}쪽` : '')
 	);
+
+	function pickType(e: MouseEvent, t: JournalQuery['type']) {
+		e.preventDefault();
+		navigate({ type: t });
+	}
 </script>
+
+{#snippet keep(names: ('type' | 'ticker' | 'view' | 'q')[])}
+	<!-- 하이드레이션 전 폼 전송용: 지금 값이 있는 나머지 조건만 싣는다(빈 값은 disabled라 주소에 안 붙음) -->
+	{#each names as n (n)}
+		{@const v = n === 'q' ? data.query.q : shown[n]}
+		<input type="hidden" name={n} value={v} disabled={!v || (n === 'view' && v === 'tl')} />
+	{/each}
+{/snippet}
 
 <svelte:head><title>매매일지 · MO_WA</title></svelte:head>
 
@@ -245,44 +299,74 @@
 				oninput={(v) => navigate({ q: v }, true)}
 			/>
 		</div>
-		<label>
-			<span class="sr-only">종목</span>
-			<select
-				class="select"
-				value={data.query.ticker}
-				onchange={(e) => navigate({ ticker: e.currentTarget.value })}
-			>
-				<option value="">모든 종목</option>
-				{#each tickerOptions as t (t)}<option value={t}>{t}</option>{/each}
-			</select>
-		</label>
-		<SegmentedControl
-			ariaLabel="보기 방식"
-			options={VIEW_OPTIONS}
-			value={data.query.view}
-			onchange={(v) => navigate({ view: v })}
-		/>
+		<!-- 칩·토글은 하이드레이션 전에도 동작하도록 GET 폼(같은 주소 ?…)의 submit이다. 붙은 뒤에는 클라이언트 이동만 한다.
+		     종목 셀렉트는 전송 버튼이 없어 붙기 전 바꾼 값은 하이드레이션 때 실제 조건으로 되돌아간다(목록과 어긋나지 않음). -->
+		<form class="ctl" method="GET" action={base} onsubmit={(e) => e.preventDefault()}>
+			<label>
+				<span class="sr-only">종목</span>
+				<select
+					class="select"
+					name="ticker"
+					value={shown.ticker}
+					onchange={(e) => navigate({ ticker: e.currentTarget.value })}
+				>
+					<option value="">모든 종목</option>
+					{#each tickerOptions as t (t)}<option value={t}>{t}</option>{/each}
+				</select>
+			</label>
+			{@render keep(['type', 'view', 'q'])}
+		</form>
+		<form class="ctl" method="GET" action={base}>
+			<SegmentedControl
+				ariaLabel="보기 방식"
+				name="view"
+				options={VIEW_OPTIONS}
+				value={shown.view}
+				onchange={(v) => navigate({ view: v })}
+			/>
+			{@render keep(['type', 'ticker', 'q'])}
+		</form>
 		<button
 			type="button"
 			class="btn-primary-m btn preset-filled-brand"
 			onclick={() => openForm(null)}>일지 쓰기</button
 		>
 	</div>
-	<div class="chips" role="group" aria-label="구분 필터" data-testid="journal-chips">
+	<form
+		class="chips"
+		role="group"
+		aria-label="구분 필터"
+		data-testid="journal-chips"
+		method="GET"
+		action={base}
+	>
 		<FilterChip
-			pressed={!data.query.type}
+			name="type"
+			value=""
+			pressed={!shown.type}
 			count={data.kindCountsOk ? data.kindCounts.all : undefined}
-			onclick={() => navigate({ type: '' })}>전체</FilterChip
+			onclick={(e) => pickType(e, '')}>전체</FilterChip
 		>
 		{#each JOURNAL_TYPES as t (t)}
 			<FilterChip
-				pressed={data.query.type === t}
+				name="type"
+				value={t}
+				pressed={shown.type === t}
 				count={data.kindCountsOk ? data.kindCounts[t] : undefined}
-				onclick={() => navigate({ type: t })}>{JOURNAL_TYPE_LABEL[t]}</FilterChip
+				onclick={(e) => pickType(e, t)}>{JOURNAL_TYPE_LABEL[t]}</FilterChip
 			>
 		{/each}
-	</div>
-	<p class="count" aria-live="polite" data-testid="journal-count">{countText}</p>
+		{@render keep(['ticker', 'view', 'q'])}
+	</form>
+	<p
+		class="count"
+		aria-live="polite"
+		data-testid="journal-count"
+		aria-busy={slow ? 'true' : undefined}
+	>
+		<span>{countText}</span><span class="spin" class:on={slow} aria-hidden="true"
+		></span>{#if slow}<span class="sr-only">목록을 불러오는 중</span>{/if}
+	</p>
 </div>
 
 {#if data.auxError}
@@ -310,7 +394,7 @@
 					{/if}
 				{/snippet}
 			</EmptyState>
-		{:else if data.query.view === 'tb'}
+		{:else if shown.view === 'tb'}
 			<JournalTable {items} onopen={open} />
 		{:else}
 			<JournalTimeline {items} {selectedId} onopen={open} />
@@ -413,10 +497,23 @@
 				reports={data.reports}
 				today={kstToday()}
 				{onsaved}
-				oncancel={() => (formOpen = false)}
+				formId={FORM_ID}
+				bind:busy={formBusy}
 			/>
 		{/key}
 	{/if}
+	{#snippet footer()}
+		<!-- 취소·저장은 공통 셸 꼬리(본문만 스크롤, 꼬리 고정). 저장은 form 속성으로 본문의 폼을 보낸다. -->
+		<button type="button" class="btn preset-outlined-surface-500" onclick={() => (formOpen = false)}
+			>취소</button
+		>
+		<button
+			type="submit"
+			form={FORM_ID}
+			class="btn-primary-m btn preset-filled-brand"
+			aria-disabled={formBusy ? 'true' : undefined}>{formItem ? '수정 저장' : '저장'}</button
+		>
+	{/snippet}
 </Sheet>
 
 <Sheet
@@ -468,8 +565,35 @@
 		overflow-x: auto;
 	}
 	.count {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		margin: 0;
+		min-height: 1.25rem;
 		font-size: var(--text-sm);
 		color: var(--color-muted);
+	}
+	.ctl {
+		display: contents;
+	}
+	/* 진행 표시: 자리는 늘 잡아 두고(visibility) 켜질 때만 돈다 → 줄 높이·폭이 밀리지 않는다 */
+	.spin {
+		flex: none;
+		width: 14px;
+		height: 14px;
+		border: 2px solid var(--color-line-strong);
+		border-top-color: var(--color-accent);
+		border-radius: 50%;
+		visibility: hidden;
+	}
+	.spin.on {
+		visibility: visible;
+		animation: mw-spin 0.8s linear infinite;
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.spin.on {
+			animation-duration: 2.4s;
+		}
 	}
 	.aux {
 		margin-bottom: 12px;

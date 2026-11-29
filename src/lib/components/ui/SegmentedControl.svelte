@@ -3,19 +3,31 @@
 		options,
 		value,
 		onchange,
-		ariaLabel
+		ariaLabel,
+		name
 	}: {
 		options: { value: V; label: string }[];
 		value: V;
 		onchange: (v: V) => void;
 		ariaLabel: string;
+		/** 선택: GET 폼 안의 submit 버튼으로(하이드레이션 전 탭도 `?name=value`로 이동). 뒤에는 클라이언트 이동만. */
+		name?: string;
 	} = $props();
+
+	function pick(e: MouseEvent, v: V) {
+		if (name) e.preventDefault();
+		onchange(v);
+	}
 </script>
 
 <div class="seg" role="group" aria-label={ariaLabel}>
 	{#each options as o (o.value)}
-		<button type="button" aria-pressed={o.value === value} onclick={() => onchange(o.value)}
-			>{o.label}</button
+		<button
+			type={name ? 'submit' : 'button'}
+			{name}
+			value={name ? o.value : undefined}
+			aria-pressed={o.value === value}
+			onclick={(e) => pick(e, o.value)}>{o.label}</button
 		>
 	{/each}
 </div>

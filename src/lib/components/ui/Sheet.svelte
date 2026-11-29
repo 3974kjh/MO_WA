@@ -525,7 +525,8 @@
 		left: 50%;
 		right: auto;
 		width: min(520px, calc(100vw - 32px));
-		max-height: var(--sheet-max-h);
+		/* DS 모달 규칙: 중앙 모달은 위아래 16px씩 남기고 화면 안에(머리·꼬리 고정, 본문만 스크롤) */
+		max-height: calc(100dvh - 32px);
 		border-radius: var(--radius-lg);
 		transform: translate(-50%, -46%);
 		opacity: 0;
@@ -547,7 +548,7 @@
 			left: 50%;
 			right: auto;
 			width: 520px;
-			max-height: var(--sheet-max-h);
+			max-height: calc(100dvh - 32px);
 			border-radius: var(--radius-lg);
 			transform: translate(-50%, -46%);
 			opacity: 0;

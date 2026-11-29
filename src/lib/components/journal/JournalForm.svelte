@@ -41,7 +41,8 @@
 		reports,
 		today,
 		onsaved,
-		oncancel
+		formId,
+		busy = $bindable(false)
 	}: {
 		/** 수정할 행. 없으면 새로 쓰기 */
 		item?: JournalItem | null;
@@ -49,7 +50,13 @@
 		reports: ReportOption[];
 		today: string;
 		onsaved: (r: { id: string; trade: boolean; created: boolean }) => void;
-		oncancel: () => void;
+		/**
+		 * 폼 id. 취소·저장 버튼은 이 폼 안이 아니라 모달 공통 셸의 꼬리(Sheet footer)에 두고 `form={formId}`로 잇는다
+		 * (DS 모달 규칙: 본문만 스크롤, 꼬리는 고정 — 본문 안 sticky 꼬리는 본문 아래 여백으로 내용이 비쳐 보였다).
+		 */
+		formId: string;
+		/** 보내는 중(꼬리의 저장 버튼 aria-disabled용) */
+		busy?: boolean;
 	} = $props();
 
 	const uid = $props.id();
@@ -59,7 +66,6 @@
 		item ? '' : typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : ''
 	);
 	let tried = $state(false);
-	let busy = $state(false);
 	let serverIssues = $state<FormIssue[]>([]);
 	let serverMessage = $state('');
 	let addTicker = $state('');
@@ -167,6 +173,7 @@
 
 <form
 	bind:this={formEl}
+	id={formId}
 	class="jform"
 	data-testid="journal-form"
 	novalidate
@@ -358,14 +365,6 @@
 		</p>
 	{/if}
 	<p class="summary" id="{uid}-summary" role="status" aria-live="polite">{summary}</p>
-	<div class="foot">
-		<button type="button" class="btn preset-outlined-surface-500" onclick={oncancel}>취소</button>
-		<button
-			type="submit"
-			class="btn-primary-m btn preset-filled-brand"
-			aria-disabled={busy ? 'true' : undefined}>{item ? '수정 저장' : '저장'}</button
-		>
-	</div>
 </form>
 
 <style>
@@ -461,14 +460,5 @@
 	}
 	.summary:empty {
 		display: none;
-	}
-	.foot {
-		display: flex;
-		justify-content: flex-end;
-		gap: 8px;
-		position: sticky;
-		bottom: 0;
-		background: var(--color-surface);
-		padding-top: 8px;
 	}
 </style>
