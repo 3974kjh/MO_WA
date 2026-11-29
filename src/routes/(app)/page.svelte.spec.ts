@@ -889,6 +889,60 @@ describe('홈 확인 대기 스켈레톤 = 첫 응답 건수, 카드별 [다시 
 		]);
 	});
 
+	it('pill·하단 탭은 pending만(보류 제외) — 목록에 보류가 섞이면 외 n건에 (보류 포함), 링크는 → 아이콘', async () => {
+		const held = { ...qItem('h'), status: 'on_hold' };
+		const view = renderHome({
+			data: {
+				...empty,
+				queue: { items: [qItem('a'), held, qItem('b')], total: 5, pendingCount: 3 }
+			}
+		});
+		await tick();
+		const more = view.container.querySelector('[data-testid="home-queue-more"]')!;
+		expect(text(more).replace(/\s+/g, ' ').trim()).toBe('외 2건(보류 포함) · 전체 보기');
+		expect(more.getAttribute('href')).toContain('/portfolio');
+		expect(more.querySelector('svg')).not.toBeNull();
+		expect(text(view.container.querySelector('section.card.queue')!)).toContain('3');
+		view.unmount();
+		// 전부 pending이면 괄호 없이
+		const all = renderHome({
+			data: {
+				...empty,
+				queue: { items: [qItem('a'), qItem('b'), qItem('c')], total: 5, pendingCount: 5 }
+			}
+		});
+		await tick();
+		expect(
+			text(all.container.querySelector('[data-testid="home-queue-more"]')!)
+				.replace(/\s+/g, ' ')
+				.trim()
+		).toBe('외 2건 · 전체 보기');
+	});
+
+	it('오늘 요약 실패: 문구 → [다시 시도](보조 버튼·아이콘) → 지표·키워드 보기 순서', async () => {
+		const { container } = renderHome({
+			data: {
+				...empty,
+				briefingsBlock: { recentBriefings: [], briefingsError: '정보를 불러오지 못했어요.' }
+			}
+		});
+		await tick();
+		const summary = [...container.querySelectorAll('section.card')].find((c) =>
+			c.textContent?.includes('오늘 요약')
+		)!;
+		const msg = summary.querySelector('.hl-fail')!;
+		const retry = summary.querySelector('[data-testid="home-headline-retry"]')!;
+		const details = summary.querySelector('details.more')!;
+		const follows = (a: Node, b: Node) =>
+			Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+		expect(follows(msg, retry)).toBe(true);
+		expect(follows(retry, details)).toBe(true);
+		expect(retry.querySelector('svg')).not.toBeNull();
+		expect(text(retry)).toContain('다시 시도');
+		// 아래 '브리핑 전체 읽기' 줄에는 버튼이 없다
+		expect(summary.querySelectorAll('button').length).toBe(1);
+	});
+
 	it('원칙 요청처럼 보조 줄이 하나여도 행 높이는 같다(빈 줄), 긴 변경 문구는 한 줄 말줄임', async () => {
 		const long = {
 			...qItem('l'),

@@ -24,6 +24,9 @@
 	import LoadingShimmer from '$lib/components/ui/LoadingShimmer.svelte';
 	import ChartPending from '$lib/components/charts/ChartPending.svelte';
 	import BlockFail from '$lib/components/dashboard/BlockFail.svelte';
+	import RetryButton from '$lib/components/dashboard/RetryButton.svelte';
+	import ArrowRight from '@lucide/svelte/icons/arrow-right';
+	import Icon from '$lib/components/ui/Icon.svelte';
 	import { Streamed } from '$lib/stream/streamed.svelte';
 	import type { HomeBriefingsBlock, HomeQueueBlock, HomeSeriesBlock } from '$lib/dashboard/home';
 	import LazyChart from '$lib/components/charts/LazyChart.svelte';
@@ -103,6 +106,15 @@
 	);
 	let pendingCount = $derived(
 		qb && !qb.queueError ? qb.queue.pendingCount : data.queueHead.pending
+	);
+	// 카드 pill·하단 탭 배지는 pending만(보류 제외, G-1). 목록·'외 n건'은 pending + 보류라 둘이 다르면 밝힌다.
+	let queueIncludesHold = $derived(
+		qb != null && pendingCount != null && qb.queue.total > pendingCount
+	);
+	let moreLabel = $derived(
+		qb
+			? `외 ${qb.queue.total - qb.queue.items.length}건${queueIncludesHold ? '(보류 포함)' : ''} · 전체 보기`
+			: ''
 	);
 	let bb = $derived(briefingsS.value);
 	let sb = $derived(seriesS.value);
@@ -225,7 +237,7 @@
 				{@render queueSkelRows(queueRows)}
 			</ul>
 			{#if queueTotal != null && queueTotal > HOME_QUEUE_SHOWN}
-				<p class="more-note" aria-hidden="true">&nbsp;</p>
+				<p class="more-note" aria-hidden="true"><span class="more-link">&nbsp;</span></p>
 			{/if}
 		{:else if qb.queueError}
 			<!-- 실패해도 같은 행 수의 스켈레톤 높이를 지킨다(보이지 않는 행 위에 안내를 겹친다) -->
@@ -266,8 +278,8 @@
 			{/if}
 			{#if qb.queue.total > qb.queue.items.length}
 				<p class="more-note">
-					<a class="more-link" href="{resolve('/portfolio')}#queue"
-						>외 {qb.queue.total - qb.queue.items.length}건 · 전체 보기</a
+					<a class="more-link" href="{resolve('/portfolio')}#queue" data-testid="home-queue-more"
+						>{moreLabel}<Icon icon={ArrowRight} size={16} /></a
 					>
 				</p>
 			{/if}
@@ -284,9 +296,10 @@
 				<LoadingShimmer lines={1} label="오늘 요약 불러오는 중" />
 			</div>
 		{:else if bb.briefingsError}
-			<!-- 한 줄 자리에는 문구만, [다시 시도]는 아래 '브리핑 전체 읽기' 줄 자리에 둔다(높이 변화 최소) -->
-			<div class="stream-slot hl-slot" data-testid="home-headline-failed">
+			<!-- 문구 → [다시 시도] → 지표·키워드 보기. 아래 '브리핑 전체 읽기' 줄 자리는 비워 카드 높이를 맞춘다 -->
+			<div class="stream-slot hl-slot hl-fail-slot" data-testid="home-headline-failed">
 				<p class="hl-fail" role="alert">오늘 헤드라인을 불러오지 못했어요.</p>
+				<RetryButton onretry={retryBriefings} testid="home-headline-retry" />
 			</div>
 		{:else if !lead || !leadHeadline}
 			<EmptyState title="아직 브리핑이 없어요" />
@@ -326,14 +339,7 @@
 			{/if}
 		</details>
 		{#if bb?.briefingsError}
-			<div class="sum-link hl-retry">
-				<button
-					type="button"
-					class="retry-ghost btn text-muted hover:preset-tonal"
-					data-testid="home-headline-retry"
-					onclick={retryBriefings}>다시 시도</button
-				>
-			</div>
+			<!-- 실패: [다시 시도]가 위(문구 바로 아래)로 올라가 이 줄은 비운다 -->
 		{:else if !bb}
 			<div class="sum-link" aria-hidden="true">&nbsp;</div>
 		{:else if lead}
@@ -897,36 +903,51 @@
 	.hl-fail {
 		margin: 0;
 		font-size: var(--text-base);
+		line-height: var(--text-sm--line-height);
 		color: var(--color-text);
 	}
-	.hl-retry {
+	/* 실패: 문구 → [다시 시도] → 지표·키워드 보기. 카드 높이 유지 —
+	   이 칸 = 헤드라인 자리 + 아래 '지표' 위 여백(10) + 비운 '브리핑 전체 읽기' 줄(실측 36) */
+	.hl-fail-slot {
+		height: calc(1.85rem + 46px);
+		justify-content: flex-start;
+		align-items: flex-start;
+		gap: 4px;
+	}
+	.hl-fail-slot + .more {
 		margin-top: 0;
-	}
-	.retry-ghost {
-		min-height: 40px;
-		min-width: 64px;
-	}
-	@media (max-width: 639px) {
-		.retry-ghost {
-			min-height: 44px;
-		}
 	}
 	/* 실패해도 스켈레톤과 같은 높이: 보이지 않는 스켈레톤 행과 안내를 한 칸에 겹친다 */
 	.q-fail {
 		display: grid;
+		margin-top: 8px;
 	}
 	.q-fail > :global(*) {
 		grid-area: 1 / 1;
 	}
+	/* 위 여백은 .q-fail이 진다(격자 안 여백은 접히지 않아 <640에서 8px 커졌다) */
 	.q-sizer {
 		visibility: hidden;
+		margin-top: 0;
 	}
+	/* '외 n건 · 전체 보기 →': 15px accent, 누르는 높이 40(<640 44). 스켈레톤 자리도 같은 클래스로 같은 높이 */
 	.more-link {
-		color: inherit;
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		min-height: 40px;
+		font-size: var(--text-base);
+		font-weight: 600;
+		color: var(--color-accent);
 		text-decoration: none;
 	}
 	.more-link:hover {
-		text-decoration: underline;
+		color: var(--color-accent-hover);
+	}
+	@media (max-width: 639px) {
+		.more-link {
+			min-height: 44px;
+		}
 	}
 	.hl-slot {
 		min-height: 1.85rem;
@@ -946,6 +967,10 @@
 	@media (max-width: 639px) {
 		.hl-slot {
 			min-height: 1.5rem;
+		}
+		.hl-fail-slot {
+			height: calc(1.5rem + 46px);
+			gap: 2px;
 		}
 		.recent-slot {
 			min-height: 462px;
