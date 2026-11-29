@@ -235,7 +235,22 @@ describe('관심 단지 카드 (사용자 제보 2026-11-29: 카드 안쪽 여�
 		flushSync();
 		const sheet = document.querySelector('[data-testid="score-sheet"]');
 		expect(sheet).toBeTruthy();
-		expect(sheet!.closest('[role="dialog"]')?.textContent).toContain('가단지');
+		const dlg = sheet!.closest('[role="dialog"]') as HTMLElement;
+		expect(dlg.textContent).toContain('가단지');
+		// 시트 꼬리 [지도에서 위치 보기]도 카드와 같은 보조 채움(accent-soft 면 + accent 글자) — 흰 배경에 묻히는 primary-50 아님
+		const sheetMap = [...dlg.querySelectorAll('a')].find((a) =>
+			a.textContent?.includes('지도에서 위치 보기')
+		) as HTMLElement;
+		expect(sheetMap.classList.contains('map')).toBe(true);
+		// 테스트 환경엔 tokens.css가 없어 라이트 값만 심어 비교
+		const tok = document.createElement('style');
+		tok.textContent = ':root{--color-accent-soft:#DDF1EE;--color-accent:#0B6E67}';
+		document.head.append(tok);
+		const ss = getComputedStyle(sheetMap);
+		const cs = getComputedStyle(link);
+		expect([ss.backgroundColor, ss.color]).toEqual(['rgb(221, 241, 238)', 'rgb(11, 110, 103)']);
+		expect([ss.backgroundColor, ss.color]).toEqual([cs.backgroundColor, cs.color]);
+		tok.remove();
 		r.unmount();
 	});
 

@@ -142,7 +142,7 @@
 		{#snippet footer()}
 			{#if isLocated(sheetItem!)}
 				<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- page의 href()가 만든 주소 -->
-				<a class="btn preset-tonal-primary" href={mapHref(sheetItem!.id)}>지도에서 위치 보기</a>
+				<a class="map btn preset-tonal-primary" href={mapHref(sheetItem!.id)}>지도에서 위치 보기</a>
 			{/if}
 			<button type="button" class="btn preset-outlined-surface-500" onclick={() => (sheetId = null)}
 				>닫기</button
@@ -355,11 +355,12 @@
 		line-height: 1.2;
 	}
 	/* Skeleton preset-tonal-primary 기본 면(primary-50)은 흰 카드에서 거의 안 보여 시안 .btn.tonal 값으로 맞춤 */
-	.acts .map {
+	/* 카드 액션과 점수 근거 시트 꼬리의 [지도에서 위치 보기]가 같은 면을 쓴다(.acts 밖에서도) */
+	.map {
 		background: var(--color-accent-soft);
 		color: var(--color-accent);
 	}
-	.acts .map:hover {
+	.map:hover {
 		background: color-mix(in srgb, var(--color-accent-soft) 70%, var(--color-accent) 12%);
 	}
 	.acts .btn:only-of-type {
