@@ -5,8 +5,13 @@
 import { fromHtml } from 'hast-util-from-html';
 import { visit } from 'unist-util-visit';
 import { describe, expect, it } from 'vitest';
-import { MAX_REPORT_BYTES } from './render';
-import { PLAIN_MAX_BYTES, PLAIN_TOO_LARGE_MESSAGE, renderPlainText } from './plainText';
+import {
+	PLAIN_MAX_BYTES,
+	PLAIN_TRUNCATED_NOTE,
+	TRUNCATE_LINE_WINDOW,
+	plainCutIndex,
+	renderPlainText
+} from './plainText';
 import { MD_PAYLOADS, RAW_PAYLOADS } from './xssCorpus.testdata';
 
 const RICH = [
@@ -77,16 +82,64 @@ describe('renderPlainText: 형태', () => {
 	it('빈 본문 → 빈 문자열, 목차·A/B 구분 없음', () => {
 		expect(renderPlainText('')).toMatchObject({ a: '', b: '', hasSplit: false, toc: [] });
 	});
-	it('상한은 렌더러와 같고, 넘으면 고정 문구', () => {
-		expect(PLAIN_MAX_BYTES).toBe(MAX_REPORT_BYTES);
-		expect(renderPlainText('가'.repeat(70_000)).a).toBe(`<p>${PLAIN_TOO_LARGE_MESSAGE}</p>`);
-		expect(renderPlainText('a'.repeat(PLAIN_MAX_BYTES)).a).not.toContain(PLAIN_TOO_LARGE_MESSAGE);
+	it('상한은 UTF-8 65,536바이트: 정확히 65,536이면 전부, 65,537이면 잘리고 안내 문단', () => {
+		expect(PLAIN_MAX_BYTES).toBe(65_536);
+		const full = renderPlainText('a'.repeat(65_536)).a;
+		expect(full).toBe(`<p>${'a'.repeat(65_536)}</p>`);
+		const over = renderPlainText('a'.repeat(65_537)).a;
+		expect(over).toBe(`<p>${'a'.repeat(65_536)}</p>\n<p>${PLAIN_TRUNCATED_NOTE}</p>`);
+		// 한글 3바이트: 21,845자 = 65,535바이트(들어감), 21,846자 = 65,538바이트(넘음 → 21,845자까지)
+		expect(renderPlainText('가'.repeat(21_845)).a).not.toContain(PLAIN_TRUNCATED_NOTE);
+		expect(plainCutIndex('가'.repeat(21_846))).toBe(21_845);
 	});
-	it('200KB 최악 입력(꺾쇠·빈 줄 반복)도 선형: 50ms 안', () => {
+	it.each([
+		['2바이트(é)', 'é', 2],
+		['3바이트(가)', '가', 3],
+		['4바이트 서러게이트 쌍(😀)', '😀', 4]
+	])('멀티바이트 경계(%s): 문자를 쪼개지 않는다', (_n, ch, w) => {
+		// 상한 바로 앞이 1바이트 남도록 채우고 멀티바이트 문자를 놓는다 → 그 문자는 통째로 빠진다
+		const src = 'a'.repeat(PLAIN_MAX_BYTES - 1) + ch + 'tail';
+		const cut = plainCutIndex(src)!;
+		expect(cut).toBe(PLAIN_MAX_BYTES - 1);
+		const shown = src.slice(0, cut);
+		expect(new TextEncoder().encode(shown).length).toBeLessThanOrEqual(PLAIN_MAX_BYTES);
+		expect(shown).not.toMatch(/[\ud800-\udbff]$/);
+		// 문자가 꼭 맞게 들어가는 경우는 포함
+		const fit = 'a'.repeat(PLAIN_MAX_BYTES - w) + ch + 'z';
+		expect(plainCutIndex(fit)).toBe(PLAIN_MAX_BYTES - w + ch.length);
+	});
+	it('이스케이프 시퀀스를 쪼개지 않는다: 자르기는 원문에서, 이스케이프는 그 뒤', () => {
+		const src = 'a'.repeat(PLAIN_MAX_BYTES - 2) + '<&>' + 'b';
+		const a = renderPlainText(src).a;
+		expect(a).toContain('&lt;&amp;</p>');
+		expect(a).not.toMatch(/&(?!amp;|lt;|gt;|quot;|#39;)/);
+		assertInert(a);
+	});
+	it(`끝에서 ${TRUNCATE_LINE_WINDOW}바이트 안에 줄바꿈이 있으면 줄바꿈에서 자른다, 멀면 바이트 경계`, () => {
+		const near = 'a'.repeat(PLAIN_MAX_BYTES - 1000) + '\n' + 'b'.repeat(5000);
+		expect(plainCutIndex(near)).toBe(PLAIN_MAX_BYTES - 1000);
+		expect(renderPlainText(near).a).toBe(
+			`<p>${'a'.repeat(PLAIN_MAX_BYTES - 1000)}</p>\n<p>${PLAIN_TRUNCATED_NOTE}</p>`
+		);
+		const far = 'a'.repeat(PLAIN_MAX_BYTES - 3000) + '\n' + 'b'.repeat(5000);
+		expect(plainCutIndex(far)).toBe(PLAIN_MAX_BYTES);
+	});
+	it('잘린 결과도 p·br·글자뿐이고 안내 문단이 마지막', () => {
+		for (const [, payload] of CORPUS.slice(0, 40)) {
+			const src = (payload + '\n').repeat(
+				Math.ceil((PLAIN_MAX_BYTES * 1.5) / (payload.length + 1))
+			);
+			const a = renderPlainText(src).a;
+			assertInert(a);
+			expect(a.endsWith(`<p>${PLAIN_TRUNCATED_NOTE}</p>`)).toBe(true);
+		}
+	});
+	it('64KB 최악 입력(꺾쇠·빈 줄·혼합·1MB 입력)도 선형: 20ms 안', () => {
 		const worst = [
-			'<'.repeat(PLAIN_MAX_BYTES - 1),
-			'\n'.repeat(PLAIN_MAX_BYTES - 1),
-			'&"\'<>\n'.repeat(34_000)
+			'<'.repeat(PLAIN_MAX_BYTES),
+			'\n'.repeat(PLAIN_MAX_BYTES),
+			'&"\'<>\n'.repeat(11_000),
+			'<'.repeat(1024 * 1024)
 		];
 		for (const w of worst) {
 			let best = Infinity;
@@ -95,7 +148,7 @@ describe('renderPlainText: 형태', () => {
 				renderPlainText(w);
 				best = Math.min(best, performance.now() - t0);
 			}
-			expect(best).toBeLessThan(50);
+			expect(best).toBeLessThan(20);
 		}
 	});
 });
