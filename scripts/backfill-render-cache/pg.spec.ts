@@ -190,6 +190,15 @@ describe.skipIf(!URL_)('backfill on a throwaway local PG', () => {
 		guard(URL_!);
 		await db.connect();
 		await live.connect();
+		// Nit-14: 빈 DB 확인은 이 파일이 무엇이든 넣기 전에 한다(거부해도 남는 행이 없게)
+		const others = await db.query(
+			`select count(*)::int as n from public.reports where owner_id not in ($1, $2)`,
+			[OWNER, NOISE]
+		);
+		if (others.rows[0].n > 0)
+			throw new Error(
+				'pg.spec needs an empty throwaway DB: run.mjs --write/--rollback touches every report (Nit-13)'
+			);
 		// N-8: 다른 소유자 행이 DB에 있어도 판정은 이 픽스처로만(잡음 행 2개: 최신 캐시 1, 캐시 없음 1)
 		await db.query(`insert into auth.users (id) values ($1) on conflict do nothing`, [NOISE]);
 		for (const n of [901, 902]) {
@@ -199,14 +208,6 @@ describe.skipIf(!URL_)('backfill on a throwaway local PG', () => {
 				[id(n), NOISE, `noise-${n}`, MD(n)]
 			);
 		}
-		const others = await db.query(
-			`select count(*)::int as n from public.reports where owner_id not in ($1, $2)`,
-			[OWNER, NOISE]
-		);
-		if (others.rows[0].n > 0)
-			throw new Error(
-				'pg.spec needs an empty throwaway DB: run.mjs --write/--rollback touches every report (Nit-13)'
-			);
 		await seed();
 		before = await state();
 		revisions0 = await revisions();
