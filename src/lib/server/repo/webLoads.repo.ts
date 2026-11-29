@@ -848,8 +848,11 @@ export type BriefingSource = { label: string; publisher: string; accessed_at: st
 
 /**
  * FE-04 상세 메타(daily_brief, slug `daily`, 날짜 하나). **본문(body_md)·렌더 결과(body_blocks·toc)는 받지 않는다.**
- * 운영 상세는 본문을 렌더하지 않는다(무료 Workers CPU 한도). 상세 본문은 getReportRenderColumns()로 저장된 캐시를 읽고,
- * 렌더러 버전만 다를 때(Q-6)만 getReportBodyForRerender()로 그 리포트 하나의 body_md를 읽어 다시 렌더한다.
+ * 운영 상세는 본문을 렌더하지 않는다(무료 Workers CPU 한도). 상세 본문은 getReportRenderColumns()로 저장된 캐시만 읽는다.
+ * 이유: 무료 Workers는 요청당 CPU 10ms인데 markdown-it·parse5·sanitize 렌더는 24KB에서 최악 ~55ms라 한도를 넘는다.
+ * 그래서 렌더는 쓰기 시점(upsert_report)과 PM 백필에서만 하고, 캐시가 아예 없을 때만 getReportBodyForRerender()로
+ * body_md를 읽어 이스케이프 평문으로 보인다(I-6, staleRender.ts READ_RERENDER = false). 유료 플랜이 확인되어
+ * READ_RERENDER를 켜면 렌더러 버전만 다를 때(Q-6) 그 리포트 하나만 다시 렌더한다.
  */
 export type BriefingDetailMeta = {
 	id: string;
@@ -916,7 +919,8 @@ export async function getReportRenderColumns(
 }
 
 /**
- * Q-6 재렌더 전용(DESIGN §3-10): 렌더러 버전만 다른 캐시를 만났을 때 **그 리포트 하나**의 body_md만 읽는다.
+ * 읽기 경로 본문 읽기(DESIGN §3-10): 캐시가 없을 때 평문 대체(I-6), 또는 READ_RERENDER가 켜졌을 때 Q-6 재렌더용으로
+ * **그 리포트 하나**의 body_md만 읽는다.
  * 소유자 필터·보관 제외는 getReportRenderColumns와 같다. version이 호출부 값과 다르면 null(그새 바뀐 리포트).
  */
 export async function getReportBodyForRerender(

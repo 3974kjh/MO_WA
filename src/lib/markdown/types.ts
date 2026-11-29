@@ -26,8 +26,11 @@ export interface RenderedReport {
 	hasSplit: boolean;
 	/** H2·H3 목차 */
 	toc: TocItem[];
-	/** 고정 문구로 대체한 경우 그 이유(상한 초과·렌더 실패). 정상 렌더면 없음 */
-	fallback?: 'too-large' | 'render-error';
+	/**
+	 * 고정 문구로 대체한 경우 그 이유(상한 초과·렌더 실패). 정상 렌더면 없음.
+	 * 'plain-text'는 읽기 경로에서 캐시가 아예 없을 때 body_md를 이스케이프한 평문(plainText.ts, I-6)
+	 */
+	fallback?: 'too-large' | 'render-error' | 'plain-text';
 }
 
 export type ReportMode = 'summary' | 'detail';

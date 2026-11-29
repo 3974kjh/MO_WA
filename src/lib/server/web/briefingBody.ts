@@ -3,11 +3,14 @@
  *
  * 기본은 `reports.body_blocks`·`toc`에 저장된 렌더 캐시를 읽는다. 키(id + reports.version + RENDERER_VERSION + 옵션 지문)와
  * 형태·목차·class 검사를 모두 통과할 때만 돌려준다.
- * Q-6(DESIGN §3-10): 저장 키가 **렌더러 버전만** 다르면 그 리포트 하나의 body_md를 읽어 요청 안에서 한 번 다시 렌더한다
- * (staleRender.ts 규칙: 24KB 초과면 직전 캐시, 실패면 직전 캐시). 웹 경로는 캐시를 다시 쓰지 못한다(service_role RPC만) —
- * 다음 upsert_report가 새 캐시를 쓴다. 그 밖(행 없음·DB 오류·리포트 version 불일치·형태 오류)은 null(준비 중 문구).
+ * I-6(READ_RERENDER = false, staleRender.ts): 이 경로는 렌더러를 부르지 않는다(무료 Workers CPU 10ms 한도).
+ * 렌더러 버전만 다르면 직전 캐시(fe15-r4)를 그대로, 쓸 캐시가 없으면 그 리포트의 body_md를 이스케이프 평문으로 보인다.
+ * READ_RERENDER = true면 이전 Q-6 동작(그 리포트 하나만 재렌더, 24KB 초과·실패면 직전 캐시).
+ * 웹 경로는 캐시를 쓰지 않는다(service_role RPC만) — upsert_report와 PM 백필이 새 캐시를 쓴다.
+ * 행 없음·DB 오류·메타와 version 불일치·본문 읽기 실패는 null(준비 중 문구).
  */
 import type { RenderedReport } from '$lib/markdown/types';
+import { renderPlainText } from '$lib/server/markdown/plainText';
 import { renderReport } from '$lib/server/markdown/render';
 import { resolveReportRender } from '$lib/server/markdown/staleRender';
 import {
@@ -24,7 +27,9 @@ const STORED_RENDER_OPTIONS = {} as const;
 
 export async function readBriefingBody(
 	repo: RepoClient,
-	meta: { id: string; version: number }
+	meta: { id: string; version: number },
+	/** 테스트 전용 덮어쓰기. 운영은 생략(READ_RERENDER 상수) */
+	opts: { readRerender?: boolean } = {}
 ): Promise<RenderedReport | null> {
 	try {
 		const { data, error } = await getReportRenderColumns(repo, meta.id);
@@ -34,7 +39,7 @@ export async function readBriefingBody(
 		}
 		// 메타를 읽은 뒤 리포트가 바뀌었으면(version 다름) 쓰지 않는다
 		if (!data || data.version !== meta.version) return null;
-		// 캐시 적중이면 그대로(렌더 0회). 렌더러 버전만 다를 때만 재렌더 — 검사는 resolveReportRender 안에서 한 번
+		// 캐시 적중이면 그대로(렌더 0회). 나머지 판단(직전 캐시·평문·재렌더 스위치)은 resolveReportRender 안에서 한 번
 		return await resolveReportRender(data, meta, STORED_RENDER_OPTIONS, {
 			loadBody: async () => {
 				const r = await getReportBodyForRerender(repo, meta.id, meta.version);
@@ -44,7 +49,9 @@ export async function readBriefingBody(
 				}
 				return r.data;
 			},
-			render: (src) => renderReport(src, STORED_RENDER_OPTIONS)
+			render: (src) => renderReport(src, STORED_RENDER_OPTIONS),
+			plain: renderPlainText,
+			readRerender: opts.readRerender
 		});
 	} catch (e) {
 		logReadFailure(e);

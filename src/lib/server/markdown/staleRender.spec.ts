@@ -10,7 +10,7 @@ import {
 	RERENDER_MAX_BYTES,
 	reportCacheKey
 } from './cacheRead';
-import { resolveReportRender, type StaleRenderDeps } from './staleRender';
+import { READ_RERENDER, resolveReportRender, type StaleRenderDeps } from './staleRender';
 
 const root = new URL('../../../../', import.meta.url).pathname;
 const PREV = PREVIOUS_RENDERER_VERSIONS[0];
@@ -38,6 +38,12 @@ function deps(over: Omit<Partial<StaleRenderDeps>, 'log'> = {}) {
 		render: vi.fn<(s: string) => RenderedReport>(() => fresh()),
 		persist: vi.fn<(r: RenderedReport) => Promise<void>>(async () => {}),
 		now: vi.fn(() => 0),
+		plain: vi.fn<(s: string) => RenderedReport>(() => ({
+			...fresh('평문'),
+			fallback: 'plain-text'
+		})),
+		// 이 describe들은 스위치를 켠 이전 동작(Q-6)을 검사한다. 꺼진 기본 동작은 아래 I-6 describe
+		readRerender: true,
 		...over,
 		log
 	};
@@ -224,5 +230,75 @@ describe('Q-6 렌더러 버전 불일치: 요청 단위 재렌더 (DESIGN §3-10
 				)
 			)?.a
 		).toBe('<p>옛 결과</p>');
+	});
+});
+
+describe('I-6 READ_RERENDER = false: 읽기 경로는 렌더러를 부르지 않는다', () => {
+	const off = (over: Omit<Partial<StaleRenderDeps>, 'log'> = {}) => {
+		const d = deps(over);
+		delete (d as { readRerender?: boolean }).readRerender; // 상수 기본값을 그대로 쓴다
+		return d;
+	};
+	it('상수 기본값은 false', () => {
+		expect(READ_RERENDER).toBe(false);
+	});
+	it('캐시 적중: 렌더·본문 읽기·평문 0회', async () => {
+		const d = off();
+		const out = await resolveReportRender(cols('r1', 3, RENDERER_VERSION, '<p>현재</p>'), R, {}, d);
+		expect(out?.a).toBe('<p>현재</p>');
+		expect(d.render).not.toHaveBeenCalled();
+		expect(d.loadBody).not.toHaveBeenCalled();
+		expect(d.plain).not.toHaveBeenCalled();
+		expect(d.persist).not.toHaveBeenCalled();
+	});
+	it('렌더러 버전만 다름(fe15-r4): 직전 캐시를 그대로, 렌더 0회', async () => {
+		const d = off();
+		const out = await resolveReportRender(cols('r1', 3, PREV, '<p>옛 결과</p>'), R, {}, d);
+		expect(out?.a).toBe('<p>옛 결과</p>');
+		expect(d.render).not.toHaveBeenCalled();
+		expect(d.loadBody).not.toHaveBeenCalled();
+		expect(d.persist).not.toHaveBeenCalled();
+	});
+	it('캐시 없음: 본문을 읽어 평문으로, 렌더 0회', async () => {
+		const d = off();
+		const out = await resolveReportRender({ body_blocks: null, toc: null }, R, {}, d);
+		expect(out?.fallback).toBe('plain-text');
+		expect(d.plain).toHaveBeenCalledWith('## 본문');
+		expect(d.render).not.toHaveBeenCalled();
+		expect(d.persist).not.toHaveBeenCalled();
+	});
+	it.each([
+		['목록 밖 렌더러 버전', cols('r1', 3, 'fe14-r1')],
+		['리포트 version 불일치(옛 본문 캐시)', cols('r1', 2, RENDERER_VERSION)],
+		['형태 오류', { body_blocks: { key: reportCacheKey(R), bodyBlocks: 'x' }, toc: [] }],
+		[
+			'직전 버전이지만 형태 오류',
+			{ body_blocks: { key: reportCacheKey(R, {}, PREV), bodyBlocks: 1 }, toc: [] }
+		]
+	])('쓸 캐시가 없는 경우(%s)도 평문, 렌더 0회', async (_n, c) => {
+		const d = off();
+		const out = await resolveReportRender(c, R, {}, d);
+		expect(out?.fallback).toBe('plain-text');
+		expect(d.render).not.toHaveBeenCalled();
+	});
+	it('24KB 초과 본문도 렌더 없이 평문', async () => {
+		const big = 'x'.repeat(RERENDER_MAX_BYTES + 10);
+		const d = off({ loadBody: vi.fn(async () => big) });
+		const out = await resolveReportRender({ body_blocks: null, toc: null }, R, {}, d);
+		expect(out?.fallback).toBe('plain-text');
+		expect(d.plain).toHaveBeenCalledWith(big);
+		expect(d.render).not.toHaveBeenCalled();
+	});
+	it('본문을 못 읽으면(null·예외) null(준비 중), 본문 없이 로그', async () => {
+		const d1 = off({ loadBody: vi.fn(async () => null) });
+		expect(await resolveReportRender({ body_blocks: null, toc: null }, R, {}, d1)).toBeNull();
+		const d2 = off({
+			loadBody: vi.fn(async () => {
+				throw new Error('db');
+			})
+		});
+		expect(await resolveReportRender({ body_blocks: null, toc: null }, R, {}, d2)).toBeNull();
+		expect(d2.log).toHaveBeenCalledWith('[report-render] plain body read failed', { id: 'r1' });
+		expect(d2.render).not.toHaveBeenCalled();
 	});
 });

@@ -1,0 +1,72 @@
+/**
+ * XSS 공격 문자열 모음(테스트 전용 데이터). render.spec.ts(렌더러)와 plainText.spec.ts(읽기 경로 평문 대체, I-6)가 같이 쓴다.
+ * 앱 코드는 이 파일을 import하지 않는다.
+ */
+export const RAW_PAYLOADS: [string, string][] = [
+	['script', '<script>alert(1)</script>'],
+	['script 대문자·속성', '<SCRIPT SRC=//evil.example/x.js></SCRIPT>'],
+	['img onerror', '<img src=x onerror=alert(1)>'],
+	['img onerror 따옴표 없음·탭', '<img\tsrc="/a.png"\tonerror="alert(1)">'],
+	['svg onload', '<svg onload=alert(1)><circle r=1 /></svg>'],
+	['svg 안 script', '<svg><script>alert(1)</script></svg>'],
+	[
+		'svg animate href',
+		'<svg><a><animate attributeName=href values=javascript:alert(1) /><text>x</text></a></svg>'
+	],
+	['math mXSS', '<math><mtext><table><mglyph><style><img src=x onerror=alert(1)>'],
+	['noscript mXSS', '<noscript><p title="</noscript><img src=x onerror=alert(1)>">'],
+	['javascript: href', '<a href="javascript:alert(1)">x</a>'],
+	['javascript: 대소문자·공백', '<a href="  JaVaScRiPt:alert(1)">x</a>'],
+	['javascript: 엔티티', '<a href="&#106;&#97;vascript:alert(1)">x</a>'],
+	['javascript: 탭 끼움', '<a href="jav&#x09;ascript:alert(1)">x</a>'],
+	['vbscript:', '<a href="vbscript:msgbox(1)">x</a>'],
+	['data: href', '<a href="data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==">x</a>'],
+	['data: img', '<img src="data:image/svg+xml,<svg onload=alert(1)>">'],
+	['style expression', '<p style="width:expression(alert(1))">x</p>'],
+	['style 태그', '<style>body{background:url(javascript:alert(1))}</style><p>x</p>'],
+	['style url', '<div style="background:url(javascript:alert(1))">x</div>'],
+	['iframe', '<iframe src="https://evil.example"></iframe>'],
+	['iframe srcdoc', '<iframe srcdoc="<script>alert(1)</script>"></iframe>'],
+	['object·embed', '<object data="x.swf"></object><embed src="x.swf">'],
+	['중첩 태그 쪼개기', '<scr<script>ipt>alert(1)</scr</script>ipt>'],
+	['중첩 a 안 img', '<a href="javascript:alert(1)"><img src=x onerror=alert(1)></a>'],
+	['details ontoggle', '<details open ontoggle=alert(1)><summary>x</summary></details>'],
+	['form formaction', '<form><button formaction="javascript:alert(1)">x</button></form>'],
+	['meta refresh', '<meta http-equiv="refresh" content="0;url=javascript:alert(1)">'],
+	['base href', '<base href="javascript:alert(1)//">'],
+	['link import', '<link rel="import" href="https://evil.example/x.html">'],
+	['template', '<template><img src=x onerror=alert(1)></template>'],
+	['textarea 탈출', '<textarea></textarea><img src=x onerror=alert(1)></textarea>'],
+	['주석 탈출', '<!--><img src=x onerror=alert(1)>-->'],
+	['CDATA', '<![CDATA[<img src=x onerror=alert(1)>]]>'],
+	['속성 따옴표 깨기', '<a href="https://a.example/" title="x" onmouseover="alert(1)">x</a>'],
+	['id·name clobbering', '<img name="getElementById"><a id="cookie">x</a>'],
+	['class 주입', '<p class="sr-only gloss" data-x="1">x</p>']
+];
+
+export const MD_PAYLOADS: [string, string][] = [
+	['raw script', '<script>alert(1)</script>'],
+	['raw img onerror', 'text <img src=x onerror=alert(1)> text'],
+	['raw svg onload', '<svg onload=alert(1)>'],
+	['javascript: 링크', '[x](javascript:alert(1))'],
+	['JavaScript: 대소문자', '[x](JaVaScRiPt:alert(1))'],
+	['javascript: 엔티티', '[x](&#106;avascript:alert(1))'],
+	['javascript: 퍼센트 인코딩', '[x](javascript%3Aalert(1))'],
+	['javascript: 꺾쇠 목적지', '[x](<javascript:alert(1)>)'],
+	['참조형 링크', '[x][r]\n\n[r]: javascript:alert(1)'],
+	['자동 링크', '<javascript:alert(1)>'],
+	['vbscript', '[x](vbscript:msgbox(1))'],
+	['data: 링크', '[x](data:text/html,<script>alert(1)</script>)'],
+	['data: 이미지', '![x](data:image/png;base64,AAAA)'],
+	['javascript: 이미지', '![x](javascript:alert(1))'],
+	['프로토콜 상대 이미지', '![x](//evil.example/x.png)'],
+	['외부 이미지', '![x](https://evil.example/x.png)'],
+	['링크 title 따옴표 탈출', '[x](https://a.example "t\\" onmouseover=\\"alert(1))'],
+	['callout 지시문 인자 주입', ':::callout warn" onclick="alert(1)\nx\n:::'],
+	['details 제목 주입', ':::details <img src=x onerror=alert(1)>\nx\n:::'],
+	['표 안 raw HTML', '| a |\n|---|\n| <img src=x onerror=alert(1)> |'],
+	['코드 블록 안 script', '```html\n<script>alert(1)</script>\n```'],
+	['인라인 style', '<p style="color:red">x</p>'],
+	['iframe', '<iframe src="https://evil.example"></iframe>'],
+	['중첩 태그', '<scr<script>ipt>alert(1)</script>']
+];
