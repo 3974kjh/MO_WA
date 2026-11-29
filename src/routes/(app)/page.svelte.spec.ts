@@ -919,6 +919,52 @@ describe('홈 확인 대기 스켈레톤 = 첫 응답 건수, 카드별 [다시 
 		).toBe('외 2건 · 전체 보기');
 	});
 
+	it('[다시 시도] 연타: 진행 중이면 요청 1건만(/home-block/queue)', async () => {
+		const calls: string[] = [];
+		let release!: () => void;
+		const gate = new Promise<void>((r) => (release = r));
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async (u: RequestInfo | URL) => {
+				calls.push(String(u));
+				await gate;
+				return new Response(
+					JSON.stringify({
+						queue: { items: [qItem('a')], total: 1, pendingCount: 1 },
+						queueError: null,
+						queueNote: null
+					}),
+					{ status: 200, headers: { 'content-type': 'application/json' } }
+				);
+			})
+		);
+		const { container } = renderHome({
+			data: {
+				...empty,
+				queueHead: { total: 1, pending: 1 },
+				queueBlock: {
+					queue: { items: [], total: 0, pendingCount: null },
+					queueError: '정보를 불러오지 못했어요.',
+					queueNote: null
+				}
+			}
+		});
+		await tick();
+		const btn = container.querySelector(
+			'[data-testid="home-queue-failed"] button'
+		) as HTMLButtonElement;
+		btn.click();
+		btn.click();
+		btn.click();
+		await tick();
+		expect(calls.filter((c) => c.includes('/home-block/queue'))).toHaveLength(1);
+		release();
+		await vi.waitFor(() =>
+			expect(container.querySelector('[data-testid="home-queue"]')).not.toBeNull()
+		);
+		vi.unstubAllGlobals();
+	});
+
 	it('오늘 요약 실패: 문구 → [다시 시도](보조 버튼·아이콘) → 지표·키워드 보기 순서', async () => {
 		const { container } = renderHome({
 			data: {

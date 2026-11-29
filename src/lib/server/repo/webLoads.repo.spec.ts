@@ -632,6 +632,28 @@ describe('홈 countHomeQueue: 첫 응답용 확인 대기 건수(합·pending)',
 		]);
 	});
 
+	it('경계: 정확히 상한(200)행이면 HEAD 없음, 201건(200행만 옴)이면 HEAD로 다시 세고 합 201', async () => {
+		const rows200 = st(...Array.from({ length: HOME_QUEUE_COUNT_ROWS }, () => 'pending'));
+		expect(HOME_QUEUE_COUNT_ROWS).toBe(200);
+		const at = stubClient({ position_proposals: rows200, principle_proposals: [] });
+		const atRes = await countHomeQueue(at.repo);
+		expect(atRes.error).toBeNull();
+		expect(atRes.data).toEqual({ total: 200, pending: 200 });
+		expect(at.requests.filter((r) => r.method === 'HEAD')).toHaveLength(0);
+
+		const over = stubClient({ position_proposals: rows200, principle_proposals: [] }, [], [], {
+			position_proposals: HOME_QUEUE_COUNT_ROWS + 1
+		});
+		const overRes = await countHomeQueue(over.repo);
+		expect(overRes.error).toBeNull();
+		expect(overRes.data?.total).toBe(201);
+		const heads = over.requests.filter((r) => r.method === 'HEAD');
+		expect(heads.map((r) => r.params.get('status'))).toEqual(['eq.pending', 'eq.pending']);
+		for (const h of heads) expectOwnerOnly(h.params);
+		// 스텁 HEAD는 그 표의 전체 건수를 돌려준다(포지션 201 + 원칙 0)
+		expect(overRes.data?.pending).toBe(201);
+	});
+
 	it('한 표라도 못 읽으면 data null + error(원문은 호출 쪽이 로그에만)', async () => {
 		const { repo } = stubClient({ position_proposals: st('pending') }, ['principle_proposals']);
 		const { data, error } = await countHomeQueue(repo);
