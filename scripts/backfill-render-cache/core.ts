@@ -9,6 +9,12 @@
  *   읽었을 때와 같을 때만 RPC를 부른다. 그 사이 upsert_report가 바꿨으면 쓰지 않고 `skippedChanged`로 센다.
  * - rollback: 스냅샷의 직전 값으로 되돌린다. 같은 잠금 안에서 version과 키가 백필이 쓴 그대로일 때만 되돌린다.
  *   여러 스냅샷(중단 후 재개)은 모두 받아 최신 쓰기부터 거꾸로 되돌린다.
+ * - **updated_at을 바꾸지 않는다(PM, 코드 리뷰 Nit-11·12)**: reports_updated_at 트리거(set_updated_at)는 모든 UPDATE에서
+ *   updated_at := now()로 덮어쓰고 끌 설정이 없다. 그래서 RPC 호출 동안만 이 트랜잭션에
+ *   `set local session_replication_role = replica`를 걸어 트리거를 건너뛰고(이 연결·이 트랜잭션에만 적용, 다른 요청은
+ *   그대로), RPC 뒤 같은 트랜잭션에서 updated_at·version이 잠글 때 값 그대로인지 확인해 다르면 되돌린다.
+ *   Supabase에서는 postgres 역할이 supautils로 이 설정을 바꿀 수 있다. 못 바꾸면 preflight가 쓰기 전에 멈춘다.
+ * - 이미 목표 값과 같은 행(두 번째 rollback 등)은 쓰지 않는다(`same`).
  * - 로그·요약에는 리포트 id·바이트·건수만 남긴다(소유자 id·자격 증명·본문 없음).
  */
 import { createHash } from 'node:crypto';
@@ -37,7 +43,8 @@ export type WriteGuard =
 	| { kind: 'unchanged'; version: number; bodyBlocks: unknown }
 	/** rollback: version과 캐시 키가 백필이 쓴 그대로 */
 	| { kind: 'ours'; version: number; key: string };
-export type WriteResult = 'written' | 'changed' | 'missing';
+/** same = 잠근 행의 캐시가 이미 쓰려는 값과 같아 쓰지 않음 */
+export type WriteResult = 'written' | 'changed' | 'missing' | 'same';
 export interface BackfillStore {
 	/** 보관되지 않은 리포트를 id 오름차순으로 afterId 다음부터 limit개 */
 	listBatch(afterId: string | null, limit: number): Promise<ReportRow[]>;
@@ -51,6 +58,11 @@ export interface BackfillStore {
 		bodyBlocks: unknown,
 		toc: unknown
 	): Promise<WriteResult>;
+	/**
+	 * 쓰기 전 점검: updated_at을 지키며 쓸 수 있는지(session_replication_role 설정 권한). 못 쓰면 이유 문자열.
+	 * 쓰기 모드·rollback은 이것이 null일 때만 진행한다.
+	 */
+	preflight?(): Promise<string | null>;
 }
 export interface SnapshotSink {
 	/** 한 배치의 직전 값을 영구 저장(fsync)한 뒤에 돌아와야 한다 */
@@ -229,6 +241,7 @@ export async function runBackfill(
 						cols.toc
 					);
 					if (r === 'written') s.written++;
+					else if (r === 'same') s.upToDate++;
 					else {
 						s.skippedChanged.count++;
 						s.skippedChanged.ids.push(row.id);
@@ -247,6 +260,8 @@ export async function runBackfill(
 export interface RollbackSummary {
 	entries: number;
 	restored: number;
+	/** 이미 직전 값으로 돌아가 있던 행(두 번째 rollback 등) — 쓰지 않음(Nit-11) */
+	alreadyRestored: number;
 	skippedChanged: number;
 	missing: number;
 	failures: { id: string; reason: string }[];
@@ -265,6 +280,7 @@ export async function runRollback(
 	const r: RollbackSummary = {
 		entries: entries.length,
 		restored: 0,
+		alreadyRestored: 0,
 		skippedChanged: 0,
 		missing: 0,
 		failures: []
@@ -283,6 +299,7 @@ export async function runRollback(
 				e.prev_toc
 			);
 			if (res === 'written') r.restored++;
+			else if (res === 'same') r.alreadyRestored++;
 			else if (res === 'missing') r.missing++;
 			else {
 				r.skippedChanged++;
@@ -318,16 +335,37 @@ export function pgStore(db: PgLike): BackfillStore {
 			);
 			return rows as unknown as ReportRow[];
 		},
+		async preflight() {
+			try {
+				await db.query('begin');
+				await db.query('set local session_replication_role = replica');
+				return null;
+			} catch (e) {
+				return `cannot set session_replication_role (${errCode(e)}): updated_at would change`;
+			} finally {
+				await db.query('rollback').catch(() => {});
+			}
+		},
 		async writeCacheIf(id, guard, bodyBlocks, toc) {
+			const nextBlocks = jsonOrNull(bodyBlocks);
+			const nextToc = JSON.stringify(toc ?? []);
 			await db.query('begin');
 			try {
 				// 행 잠금: 이 트랜잭션이 끝날 때까지 upsert_report의 같은 행 UPDATE는 기다린다
 				const { rows } = await db.query(
 					`select owner_id::text as owner_id, version, archived_at is not null as archived,
 					        (body_blocks is not distinct from $2::jsonb) as same_blocks,
-					        body_blocks->>'key' as key
+					        body_blocks->>'key' as key,
+					        (body_blocks is not distinct from $3::jsonb
+					          and toc is not distinct from $4::jsonb) as same_target,
+					        updated_at::text as updated_at
 					   from public.reports where id = $1::uuid for update`,
-					[id, guard.kind === 'unchanged' ? jsonOrNull(guard.bodyBlocks) : null]
+					[
+						id,
+						guard.kind === 'unchanged' ? jsonOrNull(guard.bodyBlocks) : null,
+						nextBlocks,
+						nextToc
+					]
 				);
 				const cur = rows[0] as
 					| {
@@ -336,6 +374,8 @@ export function pgStore(db: PgLike): BackfillStore {
 							archived: boolean;
 							same_blocks: boolean;
 							key: string | null;
+							same_target: boolean;
+							updated_at: string;
 					  }
 					| undefined;
 				if (!cur) {
@@ -350,10 +390,31 @@ export function pgStore(db: PgLike): BackfillStore {
 					await db.query('rollback');
 					return 'changed';
 				}
+				// 이미 목표 값이면 쓰지 않는다(두 번째 rollback이 다시 쓰지 않게, Nit-11)
+				if (cur.same_target) {
+					await db.query('rollback');
+					return 'same';
+				}
+				// RPC 동안만 트리거를 건너뛴다: set_updated_at이 updated_at을 now()로 덮어쓰지 않게(Nit-12).
+				// SET LOCAL이라 이 트랜잭션이 끝나면 풀리고, 다른 연결(upsert_report 등)에는 영향이 없다.
+				await db.query('set local session_replication_role = replica');
 				await db.query(
 					'select public.mowa_set_report_render_cache($1::uuid, $2::uuid, $3::jsonb, $4::jsonb)',
-					[id, cur.owner_id, jsonOrNull(bodyBlocks), JSON.stringify(toc ?? [])]
+					[id, cur.owner_id, nextBlocks, nextToc]
 				);
+				await db.query('set local session_replication_role = origin');
+				const after = await db.query(
+					`select (updated_at = $2::timestamptz) as same_ts, version
+					   from public.reports where id = $1::uuid`,
+					[id, cur.updated_at]
+				);
+				const a = after.rows[0] as { same_ts: boolean; version: number } | undefined;
+				if (!a?.same_ts || a.version !== cur.version) {
+					await db.query('rollback');
+					throw Object.assign(new Error('updated_at or version changed by write'), {
+						code: 'ts-guard'
+					});
+				}
 				await db.query('commit');
 				return 'written';
 			} catch (e) {

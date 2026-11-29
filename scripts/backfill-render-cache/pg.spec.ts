@@ -3,7 +3,11 @@
  * 루프백 + mowa_local_* DB + 예약 포트(55433/55435/55437/55439) 아님만 허용. 마이그레이션(local-stack-up.mjs)을 적용한 DB에서
  * - run.mjs를 자식 프로세스로 실행해 dry-run → write → 재실행(쓰기 0) → rollback 복원
  * - 코드 리뷰 M-3: 읽기와 쓰기 사이에 upsert(v2)가 끼어들면 덮지 않고 건너뜀(순서 끼워 넣기 + 실제 행 잠금 대기)
- * 을 확인한다. 판정은 이 파일이 만든 행(OWNER)으로만 한다(N-8: DB에 다른 행이 있어도 된다).
+ * - PM·Nit-11/12: 백필·rollback 전후로 updated_at이 그대로이고 같은 날짜 '최신' 순서가 바뀌지 않음
+ * 을 확인한다. 판정은 이 파일이 만든 행(OWNER)으로만 한다(N-8).
+ *
+ * **빈 일회용 DB 전용(Nit-13)**: run.mjs --write/--rollback은 DB의 모든 보관 안 된 리포트를 대상으로 하므로,
+ * 이 파일이 만든 행(OWNER·NOISE) 말고 다른 리포트가 있으면 beforeAll에서 멈춘다(다른 데이터를 건드리지 않게).
  */
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, statSync } from 'node:fs';
@@ -60,7 +64,7 @@ describe.skipIf(!URL_)('backfill on a throwaway local PG', () => {
 	const state = async () =>
 		(
 			await db.query(
-				`select id::text, version, body_md, body_blocks, toc, updated_at from public.reports where owner_id = $1 order by id`,
+				`select id::text, version, body_md, body_blocks, toc, updated_at, updated_at::text as u from public.reports where owner_id = $1 order by id`,
 				[OWNER]
 			)
 		).rows;
@@ -137,7 +141,48 @@ describe.skipIf(!URL_)('backfill on a throwaway local PG', () => {
 				JSON.stringify(cols.toc)
 			]);
 		}
+		// 같은 날짜(2026-11-29) 행들의 updated_at을 id 순서와 다르게 고정한다(트리거를 끄고). '최신' 순서 검사용
+		await db.query(`set session_replication_role = replica`);
+		try {
+			for (const [n, min] of [
+				[1, 5],
+				[2, 1],
+				[3, 4],
+				[4, 2],
+				[5, 6],
+				[6, 3],
+				[7, 0],
+				[8, 7]
+			])
+				await db.query(
+					`update public.reports set updated_at = timestamptz '2026-11-29 09:00:00.123456+09' + make_interval(mins => $2)
+					  where id = $1`,
+					[id(n), min]
+				);
+		} finally {
+			await db.query(`set session_replication_role = origin`);
+		}
 	}
+	/** read.ts와 같은 정렬(report_date desc, updated_at desc) */
+	const latestOrder = async () =>
+		(
+			await db.query(
+				`select id::text from public.reports where owner_id = $1 and archived_at is null
+				  order by report_date desc, updated_at desc`,
+				[OWNER]
+			)
+		).rows.map((r) => r.id as string);
+	const stamps = async () =>
+		Object.fromEntries(
+			(
+				await db.query(
+					`select id::text, updated_at::text as u from public.reports where owner_id = $1`,
+					[OWNER]
+				)
+			).rows.map((r) => [r.id, r.u])
+		);
+	let order0: string[] = [];
+	const stampOf = (row: Record<string, unknown>) => row.u as string;
 	let before: Record<string, unknown>[] = [];
 	let revisions0 = 0;
 
@@ -154,9 +199,19 @@ describe.skipIf(!URL_)('backfill on a throwaway local PG', () => {
 				[id(n), NOISE, `noise-${n}`, MD(n)]
 			);
 		}
+		const others = await db.query(
+			`select count(*)::int as n from public.reports where owner_id not in ($1, $2)`,
+			[OWNER, NOISE]
+		);
+		if (others.rows[0].n > 0)
+			throw new Error(
+				'pg.spec needs an empty throwaway DB: run.mjs --write/--rollback touches every report (Nit-13)'
+			);
 		await seed();
 		before = await state();
 		revisions0 = await revisions();
+		order0 = await latestOrder();
+		expect(order0).not.toEqual([...order0].sort()); // id 순서와 다르다(검사가 의미 있게)
 	}, 60_000);
 	afterAll(async () => {
 		await wipe().catch(() => {});
@@ -199,6 +254,10 @@ describe.skipIf(!URL_)('backfill on a throwaway local PG', () => {
 			expect(a1.bodyBlocks.a).toContain('매수 신호가 아님');
 			expect(a1.bodyBlocks.a).toContain('봇 추정치');
 			expect(await revisions()).toBe(revisions0);
+			// PM·Nit-12: updated_at은 마이크로초까지 그대로, 같은 날짜 최신 순서도 그대로
+			expect(await stamps()).toEqual(Object.fromEntries(before.map((b) => [b.id, stampOf(b)])));
+			expect(await latestOrder()).toEqual(order0);
+			expect(r.json.updatedAtPreserved).toBe(true);
 		}, 60_000);
 		it('3) 다시 돌리면 이 픽스처 행은 쓰기 0(멱등)', async () => {
 			const mid = await state();
@@ -220,6 +279,67 @@ describe.skipIf(!URL_)('backfill on a throwaway local PG', () => {
 					b.version
 				]);
 			}
+			expect(await stamps()).toEqual(Object.fromEntries(before.map((b) => [b.id, stampOf(b)])));
+			expect(await latestOrder()).toEqual(order0);
+		}, 60_000);
+		it('5) 두 번째 rollback: 쓰기 0, updated_at·순서 그대로(Nit-11)', async () => {
+			const mid = await state();
+			const r = run('--rollback', dir);
+			expect(r.code).toBe(0);
+			expect(r.json.restored).toBe(0);
+			expect(await state()).toEqual(mid);
+			expect(await latestOrder()).toEqual(order0);
+		}, 60_000);
+		it('6) 같은 키였던 직전 값: rollback 한 번은 복원, 두 번째는 alreadyRestored(쓰지 않음)', async () => {
+			const store = pgStore(db);
+			const c = cachedRenderToDbColumns(
+				buildWriteTimeCachedRender({ id: id(5), version: 1, body_md: MD(5) })!
+			);
+			const tampered = { ...c.body_blocks, bodyBlocks: { a: '<p>옛</p>', b: '', hasSplit: false } };
+			await db.query(`set session_replication_role = replica`);
+			await db.query('select public.mowa_set_report_render_cache($1,$2,$3,$4)', [
+				id(5),
+				OWNER,
+				tampered,
+				'[]'
+			]);
+			await db.query(`set session_replication_role = origin`);
+			const t0 = await stamps();
+			const snaps: SnapshotEntry[] = [];
+			const w = await runBackfill(
+				store,
+				{ append: async (e) => void snaps.push(...e) },
+				{ write: true }
+			);
+			expect(snaps.map((e) => e.id)).toContain(id(5));
+			expect(w.failures).toEqual([]);
+			const rb1 = await runRollback(
+				store,
+				snaps.filter((e) => e.id === id(5))
+			);
+			expect(rb1).toMatchObject({ restored: 1, alreadyRestored: 0 });
+			const rb2 = await runRollback(
+				store,
+				snaps.filter((e) => e.id === id(5))
+			);
+			expect(rb2).toMatchObject({ restored: 0, alreadyRestored: 1, skippedChanged: 0 });
+			expect(await stamps()).toEqual(t0);
+		}, 60_000);
+		it('7) session_replication_role 권한이 없는 역할: preflight가 이유를 돌려주고 run.mjs는 쓰기 전에 멈춘다', async () => {
+			await db.query(
+				`do $$ begin create role mowa_bf_noperm nologin; exception when duplicate_object then null; end $$`
+			);
+			const c = new pg.Client({ connectionString: URL_ });
+			await c.connect();
+			try {
+				await c.query('set role mowa_bf_noperm');
+				expect(await pgStore(c).preflight!()).toMatch(
+					/session_replication_role .*updated_at would change/
+				);
+			} finally {
+				await c.end();
+			}
+			expect(await pgStore(db).preflight!()).toBeNull();
 		}, 60_000);
 	});
 

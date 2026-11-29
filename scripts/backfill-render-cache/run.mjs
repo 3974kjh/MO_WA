@@ -74,11 +74,16 @@ function stamp() {
 function fileSnapshot(path) {
 	mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
 	if (existsSync(path)) throw new Error(`snapshot already exists (refusing to overwrite): ${path}`);
-	closeSync(openSync(path, 'wx', 0o600));
+	// 대상이 0건이면 파일을 만들지 않는다(코드 리뷰 Nit-10): 첫 append에서 'wx'로 만든다
+	let created = false;
 	return {
 		path,
+		get created() {
+			return created;
+		},
 		async append(entries) {
-			const fd = openSync(path, 'a', 0o600);
+			const fd = openSync(path, created ? 'a' : 'wx', 0o600);
+			created = true;
 			try {
 				writeSync(fd, entries.map((e) => JSON.stringify(e)).join('\n') + '\n');
 				fsyncSync(fd);
@@ -152,12 +157,19 @@ async function main() {
 		// dry-run은 세션 전체를 읽기 전용으로: 실수로 쓰기 경로를 타도 DB가 거부한다(직접 연결·session 풀러 기준, README)
 		if (dry) await db.query('set session characteristics as transaction read only');
 		const store = core.pgStore(db);
+		// updated_at을 지킬 수 없으면(session_replication_role 권한 없음) 쓰기 전에 멈춘다. dry-run은 결과에 적기만 한다
+		const preflight = await store.preflight();
+		if (preflight && !dry) {
+			console.error(`[backfill] refusing to write: ${preflight}. See README "updated_at".`);
+			return 2;
+		}
 		const log = args.verbose ? (l) => console.log(`[backfill] ${l}`) : () => {};
 		let result;
 		if (args.rollback.length) {
 			const { files, entries } = readSnapshots(args.rollback);
 			result = {
 				mode: 'rollback',
+				updatedAtPreserved: true,
 				snapshots: files,
 				...(await core.runRollback(store, entries, { log }))
 			};
@@ -175,7 +187,11 @@ async function main() {
 				runId,
 				log
 			});
-			result = { ...s, snapshot: snap?.path ?? null };
+			result = {
+				...s,
+				updatedAtPreserved: preflight ? `no: ${preflight}` : true,
+				snapshot: snap?.created ? snap.path : null
+			};
 		}
 		const text = JSON.stringify(result, null, 2);
 		console.log(text);

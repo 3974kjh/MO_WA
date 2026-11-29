@@ -49,6 +49,7 @@ function mem(rows: ReportRow[]) {
 					? r.version === guard.version && same(r.body_blocks, guard.bodyBlocks)
 					: r.version === guard.version && storedKey(r.body_blocks) === guard.key;
 			if (!ok) return 'changed';
+			if (same(r.body_blocks, bb) && same(r.toc, toc ?? [])) return 'same';
 			writes.push(rid);
 			r.body_blocks = structuredClone(bb);
 			r.toc = structuredClone(toc ?? []);
@@ -182,6 +183,26 @@ describe('runBackfill / runRollback (모의 저장소)', () => {
 		r2.body_blocks = { ...(r2.body_blocks as object), key: 'report:x:v2:fe17-r1:0' };
 		const rb = await runRollback(m.store, m.snap);
 		expect(rb).toMatchObject({ restored: 1, skippedChanged: 2 });
+	});
+	it('Nit-11: 직전 값이 같은 키였던 행은 두 번째 rollback에서 다시 쓰지 않는다(alreadyRestored)', async () => {
+		const c = cachedRenderToDbColumns(
+			buildWriteTimeCachedRender({ id: id(1), version: 1, body_md: MD })!
+		);
+		const tampered = {
+			...c.body_blocks,
+			bodyBlocks: { ...c.body_blocks.bodyBlocks, a: '<p>옛 결과</p>' }
+		};
+		const m = mem([
+			{ id: id(1), owner_id: OWNER, version: 1, body_md: MD, body_blocks: tampered, toc: c.toc }
+		]);
+		await runBackfill(m.store, m.sink, { write: true });
+		const rb1 = await runRollback(m.store, m.snap);
+		expect(rb1).toMatchObject({ restored: 1, alreadyRestored: 0 });
+		m.writes.length = 0;
+		const rb2 = await runRollback(m.store, m.snap);
+		expect(rb2).toMatchObject({ restored: 0, alreadyRestored: 1, skippedChanged: 0 });
+		expect(m.writes).toEqual([]);
+		expect(m.t.get(id(1))!.body_blocks).toEqual(tampered);
 	});
 	it('N-5: 중간 실패 → 재개 → 같은 행을 다시 쓴 경우까지, 두 스냅샷을 어떤 순서로 넘겨도 최신부터 되돌려 원래 값', async () => {
 		const before = fixture().slice(0, 5);
