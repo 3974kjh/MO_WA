@@ -205,6 +205,13 @@
 	});
 
 	const raf = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
+	/** 탭을 떠나 이 컴포넌트가 사라졌는지(도착 처리 중 await 뒤 확인) */
+	let alive = true;
+	onMount(() => {
+		// 없는 단지로 온 도착(?sel=<모름>&go=1): 이동 없이 주소의 sel·go만 정리
+		if (arrive && !picked) onsel?.(null);
+		return () => (alive = false);
+	});
 
 	/** 카드 → 지도 도착: 정보 열기 → (모바일) 시트 높이만큼 가림 보정 → 지도 이동·링 */
 	async function arriveOnMap(id: string) {
@@ -220,6 +227,8 @@
 			sheetOpen = true;
 			await tick();
 			await raf();
+			// 기다리는 사이 탭을 떠났으면(지도 언마운트) 아무것도 하지 않는다
+			if (!alive || !mapApi) return;
 			mapApi.refresh();
 			const sheet = document.querySelector('.sheet-root .sheet.open') as HTMLElement | null; // 열린 시트(범례 등 닫힌 시트 제외)
 			const boxEl = document.querySelector('[data-testid="map-box"]') as HTMLElement | null;

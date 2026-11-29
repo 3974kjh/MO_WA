@@ -47,8 +47,13 @@ interface Rec {
 	ready: boolean;
 	map: { zoom: number } | null;
 }
-/** tilesMs 뒤에 첫 타일(→ ready). 그 전의 setCenter는 '도착' 이전 호출로 기록된다 */
-function installFakeSdk(tilesMs = 10, startZoom = 11): Rec {
+/**
+ * tilesMs 뒤에 첫 타일(→ ready). 그 전의 setCenter는 '도착' 이전 호출로 기록된다.
+ * geo: 지도 중심을 따라 핀 DOM이 실제로 움직이는 변형(1° = 1000px). panTo는 duration 뒤 도착하고 idle을 낸다.
+ * cancelIdle이면 진행 중 panTo가 새 panTo에 취소될 때 idle을 즉시 낸다(취소 시 idle을 내는 SDK 가정, 리뷰 L-2).
+ */
+function installFakeSdk(tilesMs = 10, startZoom = 11, geo?: { cancelIdle: boolean }): Rec {
+	const K = 1000;
 	const rec: Rec = { centers: [], zooms: [], panBy: [], moves: [], ready: false, map: null };
 	const t0 = performance.now();
 	const ls: Ls[] = [];
@@ -74,6 +79,20 @@ function installFakeSdk(tilesMs = 10, startZoom = 11): Rec {
 	}
 	class FMap {
 		zoom = 9;
+		c = { lat: 37.5, lng: 127.0 };
+		markers = new Set<FMarker>();
+		pt: ReturnType<typeof setTimeout> | null = null;
+		relayout() {
+			const w = this.el.clientWidth;
+			const h = this.el.clientHeight;
+			for (const m of this.markers) {
+				m.el.style.left = `${w / 2 + (m.pos.lng - this.c.lng) * K}px`;
+				m.el.style.top = `${h / 2 - (m.pos.lat - this.c.lat) * K}px`;
+			}
+		}
+		idleSoon() {
+			setTimeout(() => fire(this, 'idle'), 0);
+		}
 		constructor(public el: HTMLElement) {
 			rec.map = this;
 			setTimeout(() => {
@@ -91,6 +110,10 @@ function installFakeSdk(tilesMs = 10, startZoom = 11): Rec {
 		}
 		setCenter(c: LatLng) {
 			rec.centers.push({ lat: c.lat, lng: c.lng, t: performance.now() - t0 });
+			if (!geo) return;
+			this.c = { lat: c.lat, lng: c.lng };
+			this.relayout();
+			this.idleSoon();
 		}
 		fitBounds() {
 			this.zoom = startZoom;
@@ -104,9 +127,25 @@ function installFakeSdk(tilesMs = 10, startZoom = 11): Rec {
 		}
 		panBy(p: Point) {
 			rec.panBy.push({ x: p.x, y: p.y });
+			if (!geo) return;
+			this.c = { lat: this.c.lat - p.y / K, lng: this.c.lng + p.x / K };
+			this.relayout();
+			this.idleSoon();
 		}
 		panTo(c: LatLng, o?: { duration?: number }) {
 			rec.moves.push({ fn: 'panTo', lat: c.lat, duration: o?.duration });
+			if (!geo) return;
+			if (this.pt) {
+				clearTimeout(this.pt);
+				this.pt = null;
+				if (geo.cancelIdle) fire(this, 'idle');
+			}
+			this.pt = setTimeout(() => {
+				this.pt = null;
+				this.c = { lat: c.lat, lng: c.lng };
+				this.relayout();
+				fire(this, 'idle');
+			}, o?.duration ?? 0);
 		}
 		morph(c: LatLng, z: number, o?: { duration?: number }) {
 			this.zoom = z;
@@ -117,15 +156,26 @@ function installFakeSdk(tilesMs = 10, startZoom = 11): Rec {
 	}
 	class FMarker {
 		el: HTMLElement;
+		pos: LatLng;
+		map: FMap;
 		constructor(o: { map: FMap; position: LatLng; icon: { content: HTMLElement } }) {
 			this.el = o.icon.content;
+			this.pos = o.position;
+			this.map = o.map;
 			this.el.style.position = 'absolute';
 			this.el.style.left = `${40 + (o.position.lng - 126.7) * 600}px`;
 			this.el.style.top = `${40 + (37.8 - o.position.lat) * 600}px`;
 			o.map.el.append(this.el);
+			if (geo) {
+				o.map.markers.add(this);
+				o.map.relayout();
+			}
 		}
 		setMap(m: unknown) {
-			if (!m) this.el.remove();
+			if (!m) {
+				this.el.remove();
+				this.map.markers.delete(this);
+			}
 		}
 	}
 	const Event = {
@@ -153,11 +203,16 @@ const pin = (id: string) =>
 const atB = (c: { lat: number; lng: number }) => c.lat === 37.5 && c.lng === 127.05;
 
 function mount(
-	o: { arrive?: boolean; initialId?: string | null; loadMapChunk?: () => Promise<never> } = {}
+	o: {
+		arrive?: boolean;
+		initialId?: string | null;
+		loadMapChunk?: () => Promise<never>;
+		items?: ComplexItem[];
+	} = {}
 ) {
 	const onsel = vi.fn<(id: string | null) => void>();
 	const r = render(MapTab, {
-		items: ITEMS,
+		items: o.items ?? ITEMS,
 		mapKeyId: 'placeholderKey01',
 		asOfText: '',
 		initialId: o.initialId ?? null,
@@ -376,6 +431,89 @@ describe('이미 떠 있는 지도에서 선택 바꾸기(§25 답 6)', () => {
 		flushSync();
 		expect(rec.moves).toHaveLength(0);
 		expect(rec.centers.filter((c) => c.lat === 37.5)).toHaveLength(1);
+		r.unmount();
+	});
+});
+
+describe('리뷰 L-1·L-2·Nit 1', () => {
+	it('L-1: 모바일 도착 처리 중(await 사이) 탭을 떠나 지도가 사라져도 오류·주소 변경 없음', async () => {
+		await page.viewport(390, 844);
+		const errors: unknown[] = [];
+		const onRej = (e: PromiseRejectionEvent) => {
+			errors.push(e.reason);
+			e.preventDefault();
+		};
+		window.addEventListener('unhandledrejection', onRej);
+		const rec = installFakeSdk(10);
+		let r: ReturnType<typeof mount>['r'] | null = null;
+		let gone = false;
+		const realRaf = window.requestAnimationFrame.bind(window);
+		// 지도가 준비된 뒤 첫 프레임 대기 = arriveOnMap의 `await raf()` → 그 사이 탭 이동(언마운트)
+		vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+			if (rec.ready && !gone && r) {
+				gone = true;
+				r.unmount();
+			}
+			return realRaf(cb);
+		});
+		const m = mount({ arrive: true, initialId: 'b' });
+		r = m.r;
+		await vi.waitFor(() => expect(gone).toBe(true), { timeout: 3000, interval: 20 });
+		await sleep(100);
+		window.removeEventListener('unhandledrejection', onRej);
+		expect(errors).toEqual([]);
+		expect(m.onsel).not.toHaveBeenCalledWith('b');
+	});
+
+	it('L-2: 취소된 팬이 idle을 내도(가정 SDK) 목록 행 5번 빠른 탭 뒤 카드가 선택 핀을 가리지 않는다', async () => {
+		// 지도 폭이 좁아 카드가 옆에 못 붙는 PC 폭(≥1024): 팬이 끝난 뒤 autoPan이 있어야 핀이 안 가린다
+		await page.viewport(1040, 900);
+		const SIX = [
+			mk('p1', '일단지', { lat: 37.5, lng: 127.0 }),
+			mk('p2', '이단지', { lat: 37.62, lng: 127.12 }),
+			mk('p3', '삼단지', { lat: 37.38, lng: 126.86 }),
+			mk('p4', '사단지', { lat: 37.6, lng: 126.88 }),
+			mk('p5', '오단지', { lat: 37.4, lng: 127.14 }),
+			mk('p6', '육단지', { lat: 37.52, lng: 127.3 })
+		];
+		// 앱은 Tailwind preflight로 border-box(카드 폭 328 = CARD_W). 테스트 환경엔 없어 같은 기준만 심는다
+		const bb = document.createElement('style');
+		bb.textContent = '*,*::before,*::after{box-sizing:border-box}';
+		document.head.append(bb);
+		const rec = installFakeSdk(10, 14, { cancelIdle: true });
+		const { r } = mount({ items: SIX });
+		await vi.waitFor(() => expect(rec.ready).toBe(true), { timeout: 3000, interval: 20 });
+		await sleep(200);
+		const row = (id: string) =>
+			document.querySelector(`.rm-listcol .rm-row[data-id="${id}"]`) as HTMLElement;
+		for (const id of ['p1', 'p3', 'p2', 'p4', 'p2']) {
+			row(id).click();
+			await sleep(40);
+		}
+		expect(rec.moves.filter((m) => m.fn === 'panTo').length).toBeGreaterThanOrEqual(4);
+		await sleep(900);
+		flushSync();
+		const card = document.querySelector('[data-testid="complex-card"]') as HTMLElement;
+		expect(card.querySelector('h3')?.textContent).toBe('이단지');
+		const p = pin('p2')!.getBoundingClientRect();
+		const c = card.getBoundingClientRect();
+		const overlap = !(
+			p.right <= c.left ||
+			p.left >= c.right ||
+			p.bottom <= c.top ||
+			p.top >= c.bottom
+		);
+		expect(overlap).toBe(false);
+		bb.remove();
+		r.unmount();
+	});
+
+	it('Nit 1: 없는 단지로 온 도착(?sel=<모름>&go=1)은 onsel(null)로 주소의 sel·go를 정리', async () => {
+		await page.viewport(1280, 900);
+		installFakeSdk(10);
+		const { r, onsel } = mount({ arrive: true, initialId: '00000000-0000-4000-8000-0000000000ff' });
+		await sleep(50);
+		expect(onsel).toHaveBeenCalledWith(null);
 		r.unmount();
 	});
 });

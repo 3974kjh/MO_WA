@@ -210,7 +210,14 @@
 
 	/** 이미 떠 있는 지도에서 선택을 바꿀 때의 부드러운 팬 시간과 진행 중 표시(centerOn) */
 	const PAN_MS = 300;
-	let panning = false;
+	/**
+	 * 팬 순번 토큰(L-2): 진행 중 이동의 순번(0 = 없음)과 시작 시각. idle은 어느 이동의 것인지 알려 주지 않으므로
+	 * 지금 이동이 시작되고 PAN_MS의 80%가 지난 뒤의 idle만 '끝'으로 본다 — 새 이동이 취소한 이전 이동의 idle은 무시.
+	 * idle을 못 받으면 타이머가 자기 순번일 때만 끝낸다.
+	 */
+	let panSeq = 0;
+	let panActive = 0;
+	let panStart = 0;
 	let panTimer: ReturnType<typeof setTimeout> | undefined;
 
 	function teardown() {
@@ -219,7 +226,7 @@
 		lastSizeH = 0;
 		clearTimeout(tileTimer);
 		clearTimeout(panTimer);
-		panning = false;
+		panActive = 0;
 		clearMarkers();
 		if (ns && listeners.length) ns.Event.removeListener(listeners);
 		listeners = [];
@@ -321,8 +328,8 @@
 				}),
 				n.Event.addListener(map, 'idle', () => {
 					render();
-					if (panning) endPan();
-					else placeCardSoon();
+					if (!panActive) placeCardSoon();
+					else if (performance.now() - panStart >= PAN_MS * 0.8) endPan(panActive);
 				})
 			);
 			render();
@@ -661,7 +668,7 @@
 		if (!it || !iwEl) return;
 		void tick().then(() =>
 			requestAnimationFrame(() => {
-				if (panning) return; // 팬이 끝난 뒤 endPan이 한 번에 한다
+				if (panActive) return; // 팬이 끝난 뒤 endPan이 한 번에 한다
 				autoPan();
 				placeCardNow();
 			})
@@ -745,12 +752,14 @@
 		}
 	}
 
-	/** 팬이 끝나면(idle, 이동이 없어 idle이 안 오면 PAN_MS+200) 카드가 핀을 가리는지 보고 놓는다 */
-	function endPan() {
-		panning = false;
+	/** 그 순번의 팬이 끝나면(idle, 이동이 없어 idle이 안 오면 PAN_MS+200) 카드가 핀을 가리는지 보고 놓는다 */
+	function endPan(seq: number) {
+		if (seq !== panActive) return; // 이미 끝났거나 더 새 이동이 있다
+		panActive = 0;
 		clearTimeout(panTimer);
 		void tick().then(() =>
 			requestAnimationFrame(() => {
+				if (panActive) return; // 그 사이 새 이동이 시작됨 → 그 이동이 끝날 때 한다
 				autoPan();
 				placeCardNow();
 			})
@@ -773,9 +782,11 @@
 			placeCardSoon();
 			return;
 		}
-		panning = true;
+		const seq = ++panSeq;
+		panActive = seq;
+		panStart = performance.now();
 		clearTimeout(panTimer);
-		panTimer = setTimeout(() => panning && endPan(), PAN_MS + 200);
+		panTimer = setTimeout(() => endPan(seq), PAN_MS + 200);
 		const opts = { duration: PAN_MS, easing: 'easeOutCubic' };
 		if (zoomUp) map.morph(to, 13, opts);
 		else map.panTo(to, opts);
@@ -798,7 +809,7 @@
 	export function arrive(id: string, o: { insetBottom?: number; focusCard?: boolean } = {}) {
 		const it = items.find((i) => i.id === id);
 		if (!map || !ns || !it) return false;
-		panning = false; // 도착은 점프(막 로드된 지도)
+		panActive = 0; // 도착은 점프(막 로드된 지도)
 		clearTimeout(panTimer);
 		const z = Math.min(MAX_ZOOM, Math.max(map.getZoom(), ARRIVE_ZOOM));
 		if (z !== map.getZoom()) map.setZoom(z, false);
