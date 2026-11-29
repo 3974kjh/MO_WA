@@ -54,7 +54,10 @@ declare
   v_non_fm int;
 begin
   perform set_config('lock_timeout', '3s', true);
-  lock table public.bot_clients in share row exclusive mode;
+  -- ACCESS EXCLUSIVE from the start: later ADD CONSTRAINT and DROP TRIGGER also
+  -- take AEX. Starting at SHARE ROW EXCLUSIVE forced an upgrade and could deadlock
+  -- (40P01) with mcp_authenticate (SELECT then UPDATE on bot_clients).
+  lock table public.bot_clients in access exclusive mode;
 
   select count(*)::int into v_mixed
     from public.bot_clients
