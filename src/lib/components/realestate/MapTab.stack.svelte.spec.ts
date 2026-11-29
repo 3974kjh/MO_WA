@@ -2,7 +2,7 @@
  * 겹친 단지 목록(최대 확대에서도 남는 묶음): PC 앵커 카드와 모바일 시트, Esc로 정보 → 목록 → 묶음 순 복귀.
  * 가짜 SDK(window.naver)를 두어 실제 네이버 요청 없이 MapTab 전체(ComplexMap 포함)를 돌린다.
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { page } from 'vitest/browser';
 import { flushSync } from 'svelte';
@@ -139,7 +139,8 @@ async function open(items: ComplexItem[]) {
 		asOfText: '',
 		watchHref: (id: string) => `/realestate?tab=watch&c=${id}`
 	});
-	await sleep(400); // 지도 청크 + 가짜 SDK 첫 타일(전체 스위트에서 250ms는 빠듯함)
+	// 지도 청크 + 가짜 SDK 첫 타일: 고정 대기 대신 묶음 핀이 그려질 때까지(부하에서도 최대 3s)
+	await vi.waitFor(() => expect(cluster()).not.toBeNull(), { timeout: 3000, interval: 25 });
 	flushSync();
 	return r;
 }
