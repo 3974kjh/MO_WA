@@ -221,7 +221,15 @@ describe('L-2 캐시 class 검사 토크나이저', () => {
 		['xmp', `<xmp><a title='</xmp><p class="evil">x</p>'>`],
 		['주석만', '<p class="tbl">a</p><!-- x -->'],
 		['대문자 SCRIPT', '<SCRIPT>x</SCRIPT>'],
-		['noscript', '<noscript></noscript>']
+		['noscript', '<noscript></noscript>'],
+		// 코드 리뷰 L-7(954687af): 비정상 닫는 태그
+		['</ x', `</ x <a title='><p class="evil">x</p>'>`],
+		['</1', `</1 <a title='><p class="evil">x</p>'>`],
+		['</ (공백)', `</ <a title='><p class="evil">x</p>'>`],
+		["</'", `</'<a title='><p class="evil">x</p>'>`],
+		['</p x="…">', `</p x="<a title='"><p class="evil">x</p>'>`],
+		["</div y='…'>", `</div y='<b title="'><p class="evil">x</p>">`],
+		['닫히지 않은 </p', '<p class="tbl">a</p']
 	])('L-5 %s → 바로 실패', (_n, html) => {
 		expect(htmlClassesAllowed(html)).toBe(false);
 	});
@@ -246,6 +254,7 @@ describe('L-2 캐시 class 검사 토크나이저', () => {
 		['속성 값 안 class=', '<a href="/x" title="class=&#x22;evil&#x22;">x</a>'],
 		['language-*', '<pre><code class="language-ts">x</code></pre>'],
 		['닫는 태그', '</p><br/>'],
+		['닫는 태그 뒤 공백', '<div class="flow"></div  ><h2>x</h2 >'],
 		['class 없음', '<h2 id="h-a">a</h2>']
 	])('%s → 통과', (_n, html) => {
 		expect(htmlClassesAllowed(html)).toBe(true);
