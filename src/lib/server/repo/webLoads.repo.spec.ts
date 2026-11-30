@@ -7,6 +7,8 @@ import { createClient } from '@supabase/supabase-js';
 import { describe, expect, it } from 'vitest';
 import { forUser } from './client';
 import {
+	getBriefingMeta,
+	listBriefingNeighbors,
 	listBriefingsWithKospi,
 	listInstrumentLabels,
 	listInstrumentMeta,
@@ -1069,5 +1071,82 @@ describe('홈 속도: 포지션 카드에 종목 이름을 같이 붙인다(종�
 		expect(p?.params.get('select')).toContain('instruments(id,name,ticker,asset_type)');
 		expectOwnerOnly(p!.params);
 		expect(requests.filter((r) => r.table === 'instruments')).toHaveLength(0);
+	});
+});
+
+describe('묶음 5 getBriefingMeta·listBriefingNeighbors', () => {
+	it('예전 주소(slug 없음): 그날 일간만 읽고 daily를 먼저 고른다', async () => {
+		const { repo, requests } = stubClient({
+			reports: [
+				{
+					id: 'b',
+					kind: 'daily_brief',
+					slug: 'daily-2026-11-20',
+					updated_at: '2026-11-21T00:00:00Z',
+					tags: null
+				},
+				{
+					id: 'a',
+					kind: 'daily_brief',
+					slug: 'daily',
+					updated_at: '2026-11-20T00:00:00Z',
+					tags: null
+				}
+			],
+			report_sources: []
+		});
+		const { data } = await getBriefingMeta(repo, '2026-11-20', null);
+		expect(data?.id).toBe('a');
+		expect(data?.tags).toEqual([]);
+		const p = requests[0].params;
+		expectOwnerOnly(p);
+		expect(p.get('kind')).toBe('in.(daily_brief)');
+		expect(p.get('slug')).toBeNull();
+		expect(p.get('report_date')).toBe('eq.2026-11-20');
+		expect(p.get('select')).not.toContain('body');
+		expect(requests[1].table).toBe('report_sources');
+		expect(requests[1].params.get('report_id')).toBe('eq.a');
+	});
+	it('예전 주소: daily가 없으면 그날 가장 최근에 고친 일간', async () => {
+		const { repo } = stubClient({
+			reports: [
+				{ id: 'x', kind: 'daily_brief', slug: 'daily-a', updated_at: '2026-11-20T01:00:00Z' },
+				{ id: 'y', kind: 'daily_brief', slug: 'daily-b', updated_at: '2026-11-20T09:00:00Z' }
+			]
+		});
+		expect((await getBriefingMeta(repo, '2026-11-20', null)).data?.id).toBe('y');
+	});
+	it('[slug] 주소: 일간·주간에서 그 slug만, 없으면 null(404)', async () => {
+		const { repo, requests } = stubClient({ reports: [] });
+		const { data, error } = await getBriefingMeta(repo, '2026-11-29', 'weekly-2026-w48');
+		expect(data).toBeNull();
+		expect(error).toBeNull();
+		const p = requests[0].params;
+		expect(p.get('kind')).toBe('in.(daily_brief,weekly_report)');
+		expect(p.get('slug')).toBe('eq.weekly-2026-w48');
+		expect(requests).toHaveLength(1);
+	});
+	it('이웃: 같은 종류만, 앞뒤 두 번 읽고 owner·보관 제외', async () => {
+		const { repo, requests } = stubClient({
+			reports: [{ kind: 'weekly_report', slug: 'weekly', report_date: '2026-11-22', title: 't' }]
+		});
+		const { data, error } = await listBriefingNeighbors(repo, 'weekly_report', '2026-11-29');
+		expect(error).toBeNull();
+		expect(data).toHaveLength(2);
+		expect(requests).toHaveLength(2);
+		for (const r of requests) {
+			expectOwnerOnly(r.params);
+			expect(r.params.get('kind')).toBe('eq.weekly_report');
+			expect(r.params.get('archived_at')).toBe('is.null');
+			expect(r.params.get('select')).toBe('kind,slug,report_date,title');
+		}
+		const dates = requests.map((r) => r.params.get('report_date')).sort();
+		expect(dates).toEqual(['gte.2026-11-29', 'lte.2026-11-29']);
+	});
+	it('이웃 읽기 실패는 빈 목록 + 오류', async () => {
+		const { repo } = stubClient({}, ['reports']);
+		const { data, error } = await listBriefingNeighbors(repo, 'daily_brief', '2026-11-29');
+		expect(data).toEqual([]);
+		expect(error).not.toBeNull();
 	});
 });

@@ -21,6 +21,7 @@ import {
 } from '$lib/server/domain/web/listFilters';
 import type { RepoClient } from './client';
 import { fromRepo } from './db';
+import { pickBySlug, pickDailyForDate } from '$lib/routing/briefings';
 import { JOURNAL_WEB_COLUMNS } from './journalWeb.repo';
 import { requireOwnerId, withOwnerFilter } from './owner';
 import {
@@ -790,12 +791,20 @@ export type BriefingListItem = {
 	kind: string;
 	slug: string;
 	headline: string | null;
+	/** 헤드라인이 없을 때 첫 줄을 대신 보인다(묶음 5, PM 결정 ②). 3줄 이하(DB CHECK). */
+	summary: string | null;
 	title: string;
 	report_date: string;
+	/** 주간 기간(일간은 보통 null) */
+	period_start: string | null;
+	period_end: string | null;
 	tags: string[];
 	/** G-6 kospi change_pct for report_date (null when missing). */
 	kospi_change_pct: number | null;
 };
+
+const BRIEFING_LIST_COLUMNS =
+	'id, kind, slug, headline, summary, title, report_date, period_start, period_end, tags';
 
 export async function listBriefingsWithKospi(
 	repo: RepoClient,
@@ -804,23 +813,18 @@ export async function listBriefingsWithKospi(
 ): Promise<{ data: PageResult<BriefingListItem>; error: Error | null }> {
 	const ownerId = requireOwnerId(repo);
 	let q = fromRepo(repo, 'reports')
-		.select('id, kind, slug, headline, title, report_date, tags', { count: 'exact' })
+		.select(BRIEFING_LIST_COLUMNS, { count: 'exact' })
 		.in('kind', ['daily_brief', 'weekly_report'])
 		.is('archived_at', null);
 	q = applyBriefingFilter(q, filter);
 	q = withOwnerFilter(q, ownerId);
+	// 같은 날짜 안에서도 순서가 매번 같게(일간 → 주간, slug 순) — 상세의 이전·다음(compareBriefingDesc)과 같은 순서
 	const pageQ = q
 		.order('report_date', { ascending: false })
+		.order('kind', { ascending: true })
+		.order('slug', { ascending: true })
 		.range(params.offset, params.offset + params.limit - 1);
-	const res = await listWithCount<{
-		id: string;
-		kind: string;
-		slug: string;
-		headline: string | null;
-		title: string;
-		report_date: string;
-		tags: string[];
-	}>(pageQ, () => {
+	const res = await listWithCount<Omit<BriefingListItem, 'kospi_change_pct'>>(pageQ, () => {
 		let countQ = fromRepo(repo, 'reports').select('id', { count: 'exact', head: true });
 		countQ = withOwnerFilter(countQ, ownerId)
 			.in('kind', ['daily_brief', 'weekly_report'])
@@ -838,6 +842,9 @@ export async function listBriefingsWithKospi(
 
 	const items: BriefingListItem[] = rows.map((r) => ({
 		...r,
+		summary: r.summary ?? null,
+		period_start: r.period_start ?? null,
+		period_end: r.period_end ?? null,
 		tags: r.tags ?? [],
 		kospi_change_pct: kospiMap.get(r.report_date) ?? null
 	}));
@@ -847,19 +854,26 @@ export async function listBriefingsWithKospi(
 export type BriefingSource = { label: string; publisher: string; accessed_at: string };
 
 /**
- * FE-04 상세 메타(daily_brief, slug `daily`, 날짜 하나). **본문(body_md)·렌더 결과(body_blocks·toc)는 받지 않는다.**
+ * FE-04 상세 메타(일간·주간, 날짜 하나 + slug). **본문(body_md)·렌더 결과(body_blocks·toc)는 받지 않는다.**
  * 운영 상세는 본문을 렌더하지 않는다(무료 Workers CPU 한도). 상세 본문은 getReportRenderColumns()로 저장된 캐시만 읽는다.
  * 이유: 무료 Workers는 요청당 CPU 10ms인데 markdown-it·parse5·sanitize 렌더는 24KB에서 최악 ~55ms라 한도를 넘는다.
  * 그래서 렌더는 쓰기 시점(upsert_report)과 PM 백필에서만 하고, 캐시가 아예 없을 때만 getReportBodyForRerender()로
  * body_md를 읽어 이스케이프 평문으로 보인다(I-6, staleRender.ts READ_RERENDER = false). 유료 플랜이 확인되어
  * READ_RERENDER를 켜면 렌더러 버전만 다를 때(Q-6) 그 리포트 하나만 다시 렌더한다.
+ *
+ * 묶음 5(PM 결정 ①): slug가 있으면 그 slug(같은 날 일간·주간이 겹치면 일간), 없으면(예전 주소)
+ * 그날 일간 중 slug `daily` → 없으면 가장 최근에 고친 일간(pickDailyForDate).
  */
 export type BriefingDetailMeta = {
 	id: string;
+	kind: string;
+	slug: string;
 	title: string;
 	headline: string | null;
 	summary: string | null;
 	report_date: string;
+	period_start: string | null;
+	period_end: string | null;
 	tags: string[];
 	version: number;
 	generated_at: string | null;
@@ -867,22 +881,29 @@ export type BriefingDetailMeta = {
 	sources: BriefingSource[];
 };
 
-export async function getDailyBriefingMeta(
+const BRIEFING_META_COLUMNS =
+	'id, kind, slug, title, headline, summary, report_date, period_start, period_end, tags, version, generated_at, updated_at';
+/** 한 날짜에 같은 종류 리포트가 이보다 많을 일은 없다(안전 상한). */
+const SAME_DAY_MAX = 20;
+
+export async function getBriefingMeta(
 	repo: RepoClient,
-	reportDate: string
+	reportDate: string,
+	slug: string | null
 ): Promise<{ data: BriefingDetailMeta | null; error: Error | null }> {
 	const ownerId = requireOwnerId(repo);
 	let q = fromRepo(repo, 'reports')
-		.select('id, title, headline, summary, report_date, tags, version, generated_at, updated_at')
-		.eq('kind', 'daily_brief')
-		.eq('slug', 'daily')
+		.select(BRIEFING_META_COLUMNS)
+		.in('kind', slug ? ['daily_brief', 'weekly_report'] : ['daily_brief'])
 		.eq('report_date', reportDate)
 		.is('archived_at', null);
+	if (slug) q = q.eq('slug', slug);
 	q = withOwnerFilter(q, ownerId);
-	const { data, error } = await q.maybeSingle();
+	const { data, error } = await q.limit(SAME_DAY_MAX);
 	if (error) return { data: null, error: error as Error };
-	if (!data) return { data: null, error: null };
-	const row = data as Omit<BriefingDetailMeta, 'sources'>;
+	const rows = (data ?? []) as Array<Omit<BriefingDetailMeta, 'sources'>>;
+	const row = slug ? pickBySlug(rows, slug) : pickDailyForDate(rows);
+	if (!row) return { data: null, error: null };
 
 	let sq = fromRepo(repo, 'report_sources')
 		.select('label, publisher, accessed_at')
@@ -892,7 +913,62 @@ export async function getDailyBriefingMeta(
 	const { data: src, error: srcErr } = await sq;
 	if (srcErr) return { data: null, error: srcErr as Error };
 	return {
-		data: { ...row, tags: row.tags ?? [], sources: (src ?? []) as BriefingSource[] },
+		data: {
+			...row,
+			period_start: row.period_start ?? null,
+			period_end: row.period_end ?? null,
+			tags: row.tags ?? [],
+			sources: (src ?? []) as BriefingSource[]
+		},
+		error: null
+	};
+}
+
+export type BriefingNeighbor = {
+	kind: string;
+	slug: string;
+	report_date: string;
+	title: string;
+};
+
+/** 이전·다음 계산용 후보 수(앞뒤 각각). 같은 날 여러 건이 있어도 이웃 날짜까지 닿게 여유를 둔다. */
+const NEIGHBOR_WINDOW = 6;
+
+/**
+ * 상세의 이전·다음 브리핑 후보: 같은 종류(kind)에서 현재 날짜 이하 최신순 N건 + 이상 오래된순 N건(보관 제외).
+ * 고르는 것은 adjacentBriefings(목록과 같은 순서). 실패해도 상세는 보인다(이웃만 없음).
+ */
+export async function listBriefingNeighbors(
+	repo: RepoClient,
+	kind: string,
+	reportDate: string
+): Promise<{ data: BriefingNeighbor[]; error: Error | null }> {
+	const ownerId = requireOwnerId(repo);
+	const base = () =>
+		withOwnerFilter(
+			fromRepo(repo, 'reports')
+				.select('kind, slug, report_date, title')
+				.eq('kind', kind)
+				.is('archived_at', null),
+			ownerId
+		);
+	const [older, newer] = await Promise.all([
+		base()
+			.lte('report_date', reportDate)
+			.order('report_date', { ascending: false })
+			.limit(NEIGHBOR_WINDOW),
+		base()
+			.gte('report_date', reportDate)
+			.order('report_date', { ascending: true })
+			.limit(NEIGHBOR_WINDOW)
+	]);
+	const err = older.error ?? newer.error;
+	if (err) return { data: [], error: err as Error };
+	return {
+		data: [
+			...((older.data ?? []) as BriefingNeighbor[]),
+			...((newer.data ?? []) as BriefingNeighbor[])
+		],
 		error: null
 	};
 }
