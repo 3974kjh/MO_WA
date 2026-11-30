@@ -35,7 +35,7 @@
 		autoPanDy,
 		dockBodyShort,
 		dockMaxH,
-		dockPanDy,
+		dockPanBy,
 		isDir,
 		moreBelow,
 		nearestInDirection,
@@ -685,6 +685,16 @@
 	function onMapResize(wChanged: boolean) {
 		updMore();
 		if (!hasCard || !iwEl || panActive) return;
+		// 줄어든 지도 밖으로 핀이 나가면(높이만 줄여도) 먼저 그 단지로 다시 가운데 → 카드를 다시 정한다.
+		// 카드 안 포커스는 다시 보이면 돌려준다(F3-4 리뷰 L-2: 숨은 카드·포커스 잃음)
+		if (cardItem && map && ns && pinOutside()) {
+			keepFocus();
+			map.setCenter(latLng(cardItem.lat, cardItem.lng));
+			render();
+			resetCard();
+			replaceSoon();
+			return;
+		}
 		if (wChanged && docked) {
 			resetCard();
 			replaceSoon();
@@ -693,6 +703,30 @@
 		placeCardNow();
 		if (docked) dockPan();
 		else autoPan();
+	}
+
+	/** 핀(또는 묶음)이 지도 상자 밖인가 — 카드를 놓을 수 없는 자리 */
+	function pinOutside() {
+		const g = anchorGeom();
+		const b = box.getBoundingClientRect();
+		return !g || g.x < 0 || g.x > b.width || g.y < 0 || g.y > b.height;
+	}
+	/** 카드를 잠시 숨기기 전에 카드 안 포커스를 기억해 두고, 다시 보이면 돌려준다(L-2) */
+	let focusBack: HTMLElement | null = null;
+	function keepFocus() {
+		const a = document.activeElement;
+		if (iwEl && a instanceof HTMLElement && iwEl.contains(a)) focusBack = a;
+	}
+	function restoreFocus() {
+		const f = focusBack;
+		if (!f) return;
+		focusBack = null;
+		void tick().then(() =>
+			requestAnimationFrame(() => {
+				const a = document.activeElement;
+				if (f.isConnected && (!a || a === document.body)) f.focus({ preventScroll: true });
+			})
+		);
 	}
 
 	function placeCardNow() {
@@ -704,6 +738,7 @@
 		const g = anchorGeom();
 		const b = box.getBoundingClientRect();
 		if (!g || g.x < 0 || g.x > b.width || g.y < 0 || g.y > b.height) {
+			keepFocus();
 			cardPos = null;
 			return;
 		}
@@ -719,6 +754,7 @@
 					)
 				: { cls: 'down', left: 0, top: 0 };
 		requestAnimationFrame(updMore);
+		restoreFocus();
 	}
 
 	function placeCardSoon() {
@@ -768,20 +804,30 @@
 	function dockPan() {
 		const g = anchorGeom();
 		if (!docked || !g || !iwEl || !map) return;
-		const dy = dockPanDy(g, iwEl.offsetHeight, box.getBoundingClientRect().height);
-		if (dy) map.panBy(new ns!.Point(0, -dy));
+		const b = box.getBoundingClientRect();
+		// 시트 위 남은 영역의 세로 가운데 — 단 카운터·줌 컨트롤 밑으로는 넣지 않는다(F3-4 리뷰 L-1)
+		const d = dockPanBy(g, iwEl.offsetHeight, {
+			w: b.width,
+			h: b.height,
+			top: cardTop(b),
+			ctl: ctlZone(b),
+			cnt: counterBox(b)
+		});
+		if (d.x || d.y) map.panBy(new ns!.Point(-d.x, -d.y));
 		placeCardNow();
 	}
 	let revealSeq = 0;
 	/**
-	 * 시트를 열 때 지도 아래 끝이 창 밖이면 지도 컨테이너를 scrollIntoView({block:'nearest'})로 올려 시트 아래
-	 * [점수 근거 보기]까지 보이게 한다(디자이너 §25 보충 2 (e)). reduced-motion이면 'auto', 아니면 'smooth'.
+	 * 시트를 열 때 지도 아래 끝이 창 밖이면 페이지를 그만큼만 올려 시트 아래 [점수 근거 보기]까지 보이게 한다:
+	 * delta = 지도 아래 끝 − (창 높이 − 16), delta > 0일 때만 window.scrollBy(디자이너 §25 보충 3 (3) — scrollIntoView는
+	 * 전역 scroll-padding 때문에 119–171px로 과했다). reduced-motion이면 'auto', 아니면 'smooth'.
 	 * 스크롤이 끝나면(scrollend, 안 오면 시간 한도) auto-pan을 한 번 다시 계산한다. 시트를 열 때 한 번만 — 되풀이 없음.
 	 */
 	function revealDock() {
-		const r = box.getBoundingClientRect();
-		const vh = document.documentElement.clientHeight || window.innerHeight;
-		if (r.bottom <= vh + 0.5) return;
+		const delta = Math.round(
+			box.getBoundingClientRect().bottom - (window.innerHeight - REVEAL_MARGIN)
+		);
+		if (delta <= 0) return;
 		const seq = ++revealSeq;
 		const reduced = prefersReduced();
 		let done = false;
@@ -792,10 +838,10 @@
 			clearTimeout(t);
 			if (seq === revealSeq) dockPan();
 		};
-		// 페이지(창)든 앱 안 스크롤 영역이든: scrollend는 요소에서는 버블되지 않아 캡처로 받는다
+		// 창 스크롤의 scrollend는 document로 온다(캡처로 받아 앱 안 스크롤 영역도)
 		document.addEventListener('scrollend', finish, true);
 		const t = setTimeout(finish, reduced ? REVEAL_FALLBACK_REDUCED_MS : REVEAL_FALLBACK_MS);
-		box.scrollIntoView({ block: 'nearest', behavior: reduced ? 'auto' : 'smooth' });
+		window.scrollBy({ top: delta, behavior: reduced ? 'auto' : 'smooth' });
 	}
 
 	// 고른 단지가 바뀌면(또는 카드가 열리면) 다시 그리고 카드를 놓는다
@@ -813,6 +859,7 @@
 		const it = hasCard ? (cardItem?.id ?? 'stack') : null;
 		// 단지가 바뀌면 카드 자리부터 다시 정한다(도킹 여부도 그 자리의 카드 높이로 새로).
 		// 앞 단지의 시트 모양(.dock)이 남아 있으면 그 높이로 재게 되므로 자리를 비우고(숨김) 카드 모양으로 다시 잰다
+		focusBack = null; // 다른 단지로 바뀌면 앞 카드의 포커스는 돌려주지 않는다
 		resetCard();
 		if (!it || !iwEl) return;
 		replaceSoon();
@@ -962,6 +1009,8 @@
 	/** (e) 시트 열 때 페이지 올림: scrollend가 안 오는 브라우저·스크롤할 곳이 없을 때의 한도 */
 	const REVEAL_FALLBACK_MS = 900;
 	const REVEAL_FALLBACK_REDUCED_MS = 80;
+	/** (e) 지도 아래 끝을 창 아래 끝에서 띄울 여백(디자이너 §25 보충 3 (3)) */
+	const REVEAL_MARGIN = 16;
 	/** 도착 이동의 최소 줌(handoff §25-B: max(현재, 16)) */
 	const ARRIVE_ZOOM = 16;
 	const ARRIVE_RING_MS = 900;

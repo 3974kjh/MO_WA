@@ -232,13 +232,49 @@ export function dockMaxH(mapH: number, reserveTop = 0, chrome = 0): number {
 }
 /** 상한까지 올려도 본문이 DOCK_BODY_MIN보다 작은가 — 그러면 하단 링크 줄을 본문 안으로 옮긴다(L-1) */
 export const dockBodyShort = (maxH: number, chrome: number) => maxH - chrome < DOCK_BODY_MIN;
+/** 핀 몸통의 세로 범위(물방울: 끝 y에서 위로 pinH×1.14, 그 밖: 중심 ±16) */
+const pinSpan = (pin: PinGeom) =>
+	pin.tear
+		? { top: pin.y - pin.pinH * 1.14, bottom: pin.y }
+		: { top: pin.y - 16, bottom: pin.y + 16 };
 /**
- * 시트가 열리면 선택 핀 중심이 시트 위 남은 영역(0 … 지도 높이 − DOCK_GAP − 시트 높이)의 세로 가운데에 오도록
- * 미는 양(px, +는 아래로)
+ * 시트가 열리면 선택 핀을 미는 양(px, +는 오른쪽·아래로). 핀 몸통을 시트 위 남은 영역의 세로 가운데에 두되,
+ * 위쪽 카운터('단지 n곳 표시 중')·줌 컨트롤 자리 밑으로는 넣지 않는다(F3-4 리뷰 L-1).
+ * - 핀 가로 자리에 걸린 것(카운터: x < cnt.right, 아래 끝 map.top / 컨트롤: x > w − ctl.w, 아래 끝 ctl.bottom — 둘 다 +8 여백 포함)의
+ *   아래 끝부터 시트 윗변(h − DOCK_GAP − 시트)까지 가운데로. 그 구간이 핀보다 낮으면
+ * - 카운터와 컨트롤 사이 빈 가로 자리로 가장 가깝게 옮기고(dx) 그 자리의 위(8)부터 가운데로.
+ * - 빈 가로 자리도 없으면 [max(위 예약), 시트 윗변]의 가운데(예전 동작 + 예약).
  */
-export function dockPanDy(pin: PinGeom, sheetH: number, mapH: number): number {
-	const cy = pin.y - (pin.tear ? pin.pinH / 2 : 0);
-	return Math.round((mapH - DOCK_GAP - sheetH) / 2 - cy);
+export function dockPanBy(
+	pin: PinGeom,
+	sheetH: number,
+	map: { w: number; h: number; top?: number; ctl?: CtlZone; cnt?: CounterBox }
+): { x: number; y: number } {
+	const half = pinHalf(pin.tear);
+	const span = pinSpan(pin);
+	const bodyH = span.bottom - span.top;
+	const bottom = map.h - DOCK_GAP - sheetH;
+	const cntTop = map.cnt ? (map.top ?? 8) : 8;
+	const topAt = (x: number) =>
+		Math.max(
+			8,
+			map.cnt && x - half < map.cnt.right ? cntTop : 0,
+			map.ctl && x + half > map.w - map.ctl.w ? map.ctl.bottom : 0
+		);
+	const centre = (x: number, top: number) => ({
+		x: Math.round(x - pin.x) || 0,
+		y: Math.round((top + bottom) / 2 - (span.top + span.bottom) / 2) || 0
+	});
+	const here = topAt(pin.x);
+	if (bottom - here >= bodyH) return centre(pin.x, here);
+	const lo = (map.cnt?.right ?? 8) + half;
+	const hi = map.w - (map.ctl?.w ?? 8) - half;
+	if (lo <= hi) {
+		const nx = Math.min(hi, Math.max(lo, pin.x));
+		const t = topAt(nx);
+		if (bottom - t >= bodyH) return centre(nx, t);
+	}
+	return centre(pin.x, Math.max(cntTop, map.ctl?.bottom ?? 8));
 }
 /** 스크롤 영역 아래에 더 볼 내용이 남았는가(1px 반올림 여유) — 하단 페이드 표시 기준(F3-1) */
 export const moreBelow = (el: { scrollTop: number; scrollHeight: number; clientHeight: number }) =>

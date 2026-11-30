@@ -577,11 +577,10 @@ describe('ComplexMap 카드', () => {
 
 const frames = () => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
 /** PC 카드 하나를 지정한 지도 크기로 띄운다(가짜 SDK 좌표식에서 핀은 ~(201, 201)) */
-async function mountSized(w: number, h: number, sdk = fakeSdk()) {
+async function mountSized(w: number, h: number, sdk = fakeSdk(), lng = 126.567) {
 	await page.viewport(1280, 900);
-	const items = [
-		item({ id: 'east', name: '동쪽', lat: 37.933, lng: 126.567, tier: 'target', score: 80.4 })
-	];
+	// 가짜 마커: 왼쪽 = (경도 − 126.5) × 3000px, 위 = (38 − 위도) × 3000px
+	const items = [item({ id: 'east', name: '동쪽', lat: 37.933, lng, tier: 'target', score: 80.4 })];
 	const m = await mount(
 		{ items, selectedId: 'east', watchHref: (id: string) => `/w?c=${id}` },
 		sdk
@@ -778,6 +777,78 @@ describe('ComplexMap 카드 본문·하단·도킹(디자이너 F3)', () => {
 		expect(bd.hasAttribute('tabindex')).toBe(false);
 		r.unmount();
 	});
+	it('F3-4 리뷰 L-1: 시트를 연 뒤 선택 핀은 카운터·줌 컨트롤 밑에 들어가지 않는다(시트 위 · 지도 안)', async () => {
+		// 핀 가로 자리: 카운터 쪽(x≈30) · 가운데(x≈200) · 줌 컨트롤 쪽(x≈330) × 1024×600·1024×700급 지도 높이
+		for (const h of [420, 468])
+			for (const left of [8, 180, 316]) {
+				const sdk = fakeSdk();
+				const { r, card, bx, host } = await mountSized(380, h, sdk, 126.5 + left / 3000);
+				expect(card.classList.contains('dock')).toBe(true);
+				const b = bx.getBoundingClientRect();
+				const c = card.getBoundingClientRect();
+				const pin = host.querySelector('.rm-pin[aria-pressed="true"]') as HTMLElement;
+				const pr = pin.getBoundingClientRect();
+				// 가짜 SDK는 panBy로 핀을 옮기지 않는다 → 민 양을 더해 최종 자리
+				const mx = -sdk.calls.panArgs.reduce((a, p) => a + p.x, 0);
+				const my = -sdk.calls.panArgs.reduce((a, p) => a + p.y, 0);
+				const p = { l: pr.left + mx, r: pr.right + mx, t: pr.top + my, b: pr.bottom + my };
+				expect(p.t, `h${h} top`).toBeGreaterThanOrEqual(b.top);
+				expect(p.b, `h${h} above sheet`).toBeLessThanOrEqual(c.top);
+				expect(p.l).toBeGreaterThanOrEqual(b.left);
+				expect(p.r).toBeLessThanOrEqual(b.right);
+				for (const sel of ['[data-testid="map-count"]', '.ctls']) {
+					const e = host.querySelector(sel)!.getBoundingClientRect();
+					const hit = p.l < e.right && p.r > e.left && p.t < e.bottom && p.b > e.top;
+					expect(hit, `h${h} x${left} ${sel}`).toBe(false);
+				}
+				r.unmount();
+			}
+	});
+	it('F3-4 리뷰 L-2: 높이만 줄여 핀이 지도 밖으로 나가면 먼저 그 단지로 다시 가운데 → 카드를 다시 놓고 카드 안 포커스를 지킨다', async () => {
+		const origMM = window.matchMedia;
+		window.matchMedia = ((q: string) => {
+			const real = origMM.call(window, q);
+			if (!q.includes('reduce')) return real;
+			return {
+				media: q,
+				matches: true,
+				onchange: null,
+				addEventListener: () => {},
+				removeEventListener: () => {},
+				addListener: () => {},
+				removeListener: () => {},
+				dispatchEvent: () => false
+			} as MediaQueryList;
+		}) as typeof window.matchMedia;
+		try {
+			const sdk = fakeSdk();
+			const { r, card, host, bx } = await mountSized(960, 900, sdk);
+			expect(card.classList.contains('pending')).toBe(false);
+			const x = card.querySelector('button.x') as HTMLElement;
+			x.focus();
+			expect(document.activeElement).toBe(x);
+			const pin = host.querySelector('.rm-pin[aria-pressed="true"]') as HTMLElement;
+			let centred = 0;
+			// 가짜 SDK의 setCenter: 그 단지를 지도 가운데 근처로 옮긴다(실제 SDK처럼)
+			sdk.map().setCenter = () => {
+				centred++;
+				pin.style.top = '60px';
+			};
+			const pinY = pin.getBoundingClientRect().bottom - bx.getBoundingClientRect().top;
+			const h = Math.floor(pinY - 40);
+			for (const el of [host, bx]) el.style.height = `${h}px`;
+			for (let i = 0; i < 4; i++) {
+				await frames();
+				flushSync();
+			}
+			expect(centred).toBe(1);
+			expect(card.classList.contains('pending')).toBe(false);
+			expect(document.activeElement).toBe(x);
+			r.unmount();
+		} finally {
+			window.matchMedia = origMM;
+		}
+	});
 	it('Nit-1: 시트인 채 PC→태블릿으로 줄이면 .dock·탭 정지가 남지 않고, 다시 PC로 오면 시트로 다시 정한다', async () => {
 		const { r, card, bd } = await mountSized(380, 360);
 		expect(card.classList.contains('dock')).toBe(true);
@@ -807,15 +878,14 @@ describe('ComplexMap 카드 본문·하단·도킹(디자이너 F3)', () => {
 		r.unmount();
 	});
 	for (const reduced of [false, true])
-		it(`(e) 시트를 열 때 지도 아래 끝이 창 밖이면 scrollIntoView({block:'nearest', behavior:'${reduced ? 'auto' : 'smooth'}'}) → 스크롤이 끝난 뒤 auto-pan 한 번 더(되풀이 없음)`, async () => {
+		it(`(e) 시트를 열 때 지도 아래 끝이 창 밖이면 window.scrollBy({top: 지도 아래 끝 − (창 높이 − 16), behavior:'${reduced ? 'auto' : 'smooth'}'}) → 스크롤이 끝난 뒤 auto-pan 한 번 더(되풀이 없음)`, async () => {
 			const log: string[] = [];
-			const proto = Element.prototype;
-			const orig = proto.scrollIntoView;
+			const orig = window.scrollBy;
 			const args: unknown[] = [];
-			proto.scrollIntoView = function (this: Element, o?: boolean | ScrollIntoViewOptions) {
+			window.scrollBy = ((o?: ScrollToOptions) => {
 				log.push('scroll');
 				args.push(o);
-			};
+			}) as typeof window.scrollBy;
 			const origMM = window.matchMedia;
 			window.matchMedia = ((q: string) => {
 				const real = origMM.call(window, q);
@@ -841,8 +911,11 @@ describe('ComplexMap 카드 본문·하단·도킹(디자이너 F3)', () => {
 					log.push('pan');
 					return origPan(...p);
 				};
-				const { r } = await mountSized(380, 600, sdk);
-				expect(args).toEqual([{ block: 'nearest', behavior: reduced ? 'auto' : 'smooth' }]);
+				const { r, bx } = await mountSized(380, 600, sdk);
+				// 가짜 scrollBy는 실제로 올리지 않으므로 지도 아래 끝은 그대로 — 올릴 양 = 아래 끝 − (창 높이 − 16)
+				const delta = Math.round(bx.getBoundingClientRect().bottom - (window.innerHeight - 16));
+				expect(delta).toBeGreaterThan(0);
+				expect(args).toEqual([{ top: delta, behavior: reduced ? 'auto' : 'smooth' }]);
 				// 스크롤 전 첫 auto-pan → 스크롤 → (scrollend 전에는 다시 안 민다)
 				expect(log).toEqual(['pan', 'scroll']);
 				document.dispatchEvent(new Event('scrollend'));
@@ -854,16 +927,52 @@ describe('ComplexMap 카드 본문·하단·도킹(디자이너 F3)', () => {
 				expect(log).toEqual(['pan', 'scroll', 'pan']);
 				r.unmount();
 			} finally {
-				proto.scrollIntoView = orig;
+				window.scrollBy = orig;
 				window.matchMedia = origMM;
 				spacer.remove();
 			}
 		});
+	it('(e) 지도 아래 끝이 창 아래 16px 안쪽이면 스크롤하지 않고, 실제 스크롤 양은 그 차이만큼(scroll-padding과 무관)', async () => {
+		const spacer = document.createElement('div');
+		document.body.prepend(spacer);
+		document.body.style.paddingBottom = '1000px'; // 페이지 아래에도 스크롤할 여유
+		try {
+			// 지도 위 끝(스크롤 0, 여백 0) → 아래 끝 = 창 높이 − 17이 되게 위 여백을 둔다 → 올리지 않음
+			const H = 400;
+			window.scrollTo(0, 0);
+			spacer.style.height = '0px';
+			const a = await mountSized(380, H);
+			const top0 = a.bx.getBoundingClientRect().top + window.scrollY;
+			a.r.unmount();
+			const fit = window.innerHeight - 17 - H - top0;
+			expect(fit).toBeGreaterThan(0);
+			spacer.style.height = `${fit}px`;
+			window.scrollTo(0, 0);
+			const b = await mountSized(380, H);
+			expect(b.card.classList.contains('dock')).toBe(true);
+			await new Promise((res) => setTimeout(res, 200));
+			expect(window.scrollY).toBe(0);
+			b.r.unmount();
+			// 40px 넘치면 실제로 40px만 올린다(이전 scrollIntoView는 전역 scroll-padding 때문에 119–171px)
+			spacer.style.height = `${fit + 1 + 40}px`; // 아래 끝 = 창 높이 − 16 + 40
+			document.documentElement.style.scrollPaddingBottom = '84px';
+			window.scrollTo(0, 0);
+			const c = await mountSized(380, H);
+			await new Promise((res) => setTimeout(res, 1000));
+			expect(window.scrollY).toBe(40);
+			expect(Math.round(c.bx.getBoundingClientRect().bottom)).toBe(window.innerHeight - 16);
+			c.r.unmount();
+		} finally {
+			document.documentElement.style.scrollPaddingBottom = '';
+			spacer.remove();
+			document.body.style.paddingBottom = '';
+			window.scrollTo(0, 0);
+		}
+	});
 	it('(e) scrollend가 안 와도 시간 한도 뒤 한 번 다시 계산 · 지도 아래 끝이 창 안이면 스크롤하지 않음', async () => {
 		const calls: unknown[] = [];
-		const proto = Element.prototype;
-		const orig = proto.scrollIntoView;
-		proto.scrollIntoView = (o?: boolean | ScrollIntoViewOptions) => void calls.push(o);
+		const orig = window.scrollBy;
+		window.scrollBy = ((o?: ScrollToOptions) => void calls.push(o)) as typeof window.scrollBy;
 		const spacer = document.createElement('div');
 		spacer.style.height = '700px';
 		document.body.prepend(spacer);
@@ -881,7 +990,7 @@ describe('ComplexMap 카드 본문·하단·도킹(디자이너 F3)', () => {
 			expect(calls).toHaveLength(0);
 			b2.r.unmount();
 		} finally {
-			proto.scrollIntoView = orig;
+			window.scrollBy = orig;
 			spacer.remove();
 		}
 	});

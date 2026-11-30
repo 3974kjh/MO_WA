@@ -9,7 +9,7 @@ import {
 	DOCK_GAP,
 	dockBodyShort,
 	dockMaxH,
-	dockPanDy,
+	dockPanBy,
 	moreBelow,
 	nearestInDirection,
 	panDelta,
@@ -380,13 +380,29 @@ describe('카드 자리·자동 이동(PC)', () => {
 				c.dock += +d;
 				c.covered += +n.coversPin;
 				if (d) {
-					// 도킹 뒤: 시트(55% 상한, 카운터·컨트롤 아래)를 놓고 핀을 시트 위 가운데로 → 핀 몸통이 시트 위·지도 안에 온전히
-					const sheetH = dockMaxH(m.h, Math.max(m.top, ctl.bottom));
-					const y2 = q.y + dockPanDy(q, sheetH, m.h);
-					const top = q.tear ? y2 - q.pinH * 1.14 : y2 - 16;
-					const bottom = q.tear ? y2 : y2 + 16;
-					if (!(top >= 0 && bottom <= m.h - DOCK_GAP - sheetH))
-						expect.fail(JSON.stringify({ name, q, y2, sheetH }));
+					// 도킹 뒤: 시트(55% 상한 · 본문 120 몫으로 카운터·컨트롤 한도까지 올린 경우 둘 다)를 놓고 핀을 민다 →
+					// 핀 몸통이 시트 위·지도 안에 온전히, 카운터·컨트롤 자리(+8 여백) 밑에도 안 들어감(F3-4 리뷰 L-1)
+					const reserve = Math.max(m.top, ctl.bottom);
+					for (const sheetH of [dockMaxH(m.h, reserve), dockMaxH(m.h, reserve, 9999)]) {
+						const d1 = dockPanBy(q, sheetH, m);
+						const q2 = { ...q, x: q.x + d1.x, y: q.y + d1.y };
+						const half = q.tear ? 20 : 16;
+						const top = q.tear ? q2.y - q.pinH * 1.14 : q2.y - 16;
+						const bottom = q.tear ? q2.y : q2.y + 16;
+						const underCnt = q2.x - half < cnt.right && top < m.top;
+						const underCtl = q2.x + half > m.w - ctl.w && top < ctl.bottom;
+						const again = dockPanBy(q2, sheetH, m);
+						if (
+							!(top >= 8 && bottom <= m.h - DOCK_GAP - sheetH) ||
+							underCnt ||
+							underCtl ||
+							q2.x - half < 0 ||
+							q2.x + half > m.w ||
+							again.x !== 0 ||
+							Math.abs(again.y) > 1
+						)
+							expect.fail(JSON.stringify({ name, q, q2, sheetH, underCnt, underCtl, again }));
+					}
 				}
 			}
 			got[name] = c;
@@ -410,12 +426,32 @@ describe('카드 자리·자동 이동(PC)', () => {
 		expect(dockMaxH(368, 58, 124)).toBe(244); // 링크를 본문으로 옮기면(−46) 들어감
 		expect(dockBodyShort(244, 124)).toBe(false);
 		const dot = { tear: false, pinH: 0 };
-		// 시트 위 남은 영역 = 0 … 468 − 34 − 257 = 177
-		expect(dockPanDy({ x: 100, y: 400, ...dot }, 257, 468)).toBe(Math.round(177 / 2 - 400));
-		// 물방울은 머리 쪽 중심(y − pinH/2)
-		expect(dockPanDy({ x: 100, y: 100, tear: true, pinH: 40 }, 200, 600)).toBe(183 - 80);
+		const m = { w: 415, h: 468 };
+		// 카운터·컨트롤이 없으면: 시트 위 남은 영역 8 … 468 − 34 − 257 = 177의 가운데로(세로만)
+		expect(dockPanBy({ x: 200, y: 400, ...dot }, 257, m)).toEqual({
+			x: 0,
+			y: Math.round((8 + 177) / 2 - 400)
+		});
 		// 이미 가운데면 0(다시 열어도 밀지 않음)
-		expect(dockPanDy({ x: 100, y: 183, ...dot }, 200, 600)).toBe(0);
+		expect(dockPanBy({ x: 200, y: 93, ...dot }, 257, m)).toEqual({ x: 0, y: 0 });
+		// L-1(F3-4 리뷰): 카운터 가로 자리의 핀은 카운터 아래 끝(map.top)부터 시트 윗변까지의 가운데로
+		const g = { w: 415, h: 468, top: 76, cnt: { right: 213 }, ctl: { w: 60, bottom: 148 } };
+		const sheet = 468 - 34 - 148 - 12; // 시트 윗변 160 — 컨트롤 자리 아래엔 12px뿐
+		const tear = { tear: true, pinH: 43 };
+		const a = dockPanBy({ x: 100, y: 400, ...tear }, sheet, g);
+		expect(a.x).toBe(0);
+		expect(400 + a.y - 43 * 1.14).toBeGreaterThanOrEqual(76);
+		expect(400 + a.y).toBeLessThanOrEqual(160);
+		// 컨트롤 가로 자리(남은 높이 12 < 핀)의 핀은 카운터와 컨트롤 사이 빈 가로 자리로 옮겨 위(8)부터 가운데로
+		const b = dockPanBy({ x: 390, y: 400, ...tear }, sheet, g);
+		expect(390 + b.x).toBe(415 - 60 - 20);
+		expect(400 + b.y - 43 * 1.14).toBeGreaterThanOrEqual(8);
+		expect(400 + b.y).toBeLessThanOrEqual(160);
+		// 빈 가로 자리가 없는 좁은 지도: 제 가로 자리(카운터 아래 76 … 234)에 들어가면 거기 가운데
+		const narrow = { w: 260, h: 468, top: 76, cnt: { right: 213 }, ctl: { w: 60, bottom: 148 } };
+		expect(dockPanBy({ x: 130, y: 400, ...dot }, 200, narrow)).toEqual({ x: 0, y: 155 - 400 });
+		// 어디에도 핀 높이가 안 남으면 위 예약(카운터·컨트롤 중 큰 쪽) 아래 가운데(가릴 수밖에 없음)
+		expect(dockPanBy({ x: 130, y: 400, ...dot }, 334, narrow)).toEqual({ x: 0, y: 124 - 400 });
 	});
 	it('F3-1 페이드 기준: 아래에 1px 넘게 남았을 때만', () => {
 		expect(moreBelow({ scrollTop: 0, scrollHeight: 400, clientHeight: 300 })).toBe(true);
