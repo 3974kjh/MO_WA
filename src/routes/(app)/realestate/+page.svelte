@@ -60,7 +60,7 @@
 
 	/**
 	 * 화면 상태를 이 history 항목에 싣고 주소창을 그 상태로 맞춘다(다시 불러오지 않음, shallow).
-	 * 주소 = page.url(이 항목의 원래 주소) − go + 상태의 sel, 닫은 시트면 − c.
+	 * 주소 = page.url(이 항목의 원래 주소) − go + 상태의 sel, 닫은 시트면(또는 지도 탭에서 선택이 바뀌면) − c.
 	 */
 	type Patch = { sel?: string | null; noC?: boolean };
 	/** 라우터가 준비됐는지(첫 afterNavigate 다음 틱). 그 전 쓰기는 queued에 모은다(L-A) */
@@ -78,7 +78,10 @@
 		const next: NonNullable<App.PageState['realestate']> = {
 			sel: patch.sel !== undefined ? patch.sel : selq.sel
 		};
-		if (patch.noC || st?.noC) next.noC = true;
+		// 지도 탭의 c는 '처음 고를 단지'일 뿐: 화면이 선택을 바꾸면(해제 포함) 주소에서 c를 지워
+		// 새로고침·공유 주소가 화면 선택(sel)과 같게 한다(리뷰 Nit-F)
+		const mapSelChange = tab === 'map' && patch.sel !== undefined;
+		if (patch.noC || st?.noC || mapSelChange) next.noC = true;
 		const u = new URL(page.url);
 		if (next.sel) u.searchParams.set('sel', next.sel);
 		else u.searchParams.delete('sel');

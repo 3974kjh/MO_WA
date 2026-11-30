@@ -219,4 +219,39 @@ describe('리뷰 M-1: 선택 ↔ 주소·history (처음 주소에 sel 없음)',
 		expect(pressed()).toEqual([]);
 		r.unmount();
 	});
+
+	it('Nit-F: 지도 탭 ?c=에서 선택을 해제하면 주소의 c가 지워져 새로고침해도 다시 선택되지 않는다', async () => {
+		let r = await start(`/realestate?tab=map&c=${ID2}`);
+		expect(pressed()).toEqual([ID2]);
+		const chips = () => [...document.querySelectorAll('.rm-lc')] as HTMLButtonElement[];
+		for (const c of chips()) {
+			if (pressed().length === 0) break;
+			c.click();
+			await settle();
+		}
+		for (const c of chips()) if (c.getAttribute('aria-pressed') === 'false') c.click();
+		await settle();
+		expect(pressed()).toEqual([]);
+		expect(addr().get('c')).toBeNull();
+		expect(addr().get('sel')).toBeNull();
+		// 새로고침 = 지금 주소창으로 새 문서(page.state 없음)
+		const reload = hist.address;
+		r.unmount();
+		r = await start(reload);
+		expect(pressed()).toEqual([]);
+		r.unmount();
+	});
+
+	it('Nit-F: 지도 탭 ?c=에서 다른 단지를 고르면 c 대신 sel만 남고 새로고침해도 그 단지', async () => {
+		let r = await start(`/realestate?tab=map&c=${ID2}`);
+		listRow(ID1).click();
+		await settle();
+		expect(addr().get('c')).toBeNull();
+		expect(addr().get('sel')).toBe(ID1);
+		const reload = hist.address;
+		r.unmount();
+		r = await start(reload);
+		expect(pressed()).toEqual([ID1]);
+		r.unmount();
+	});
 });
