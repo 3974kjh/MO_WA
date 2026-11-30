@@ -77,26 +77,36 @@ export interface CardPlace {
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
 /**
+ * 옆 자리 화살표(세로 위치 ay)가 카드 위·아래 끝에서 떨어져야 하는 거리: 카드 모서리 반경(tokens --radius-md 12px) + 12px.
+ * 화살표는 핀 중심 y를 따라가고(디자이너 Nit-H), 이 범위를 벗어나면 autoPanDy가 핀을 범위 안으로 민다.
+ */
+export const ARROW_INSET = 24;
+
+/**
  * 데스크톱(≥1024) 카드 자리: 위 → 아래 → 오른쪽 → 왼쪽 순으로 들어가는 곳에 화살표와 함께 놓는다.
  * map.top: 카드 윗변 최소값(기본 8). 지도 왼쪽 위 '단지 n곳 표시 중' 카운터를 가리지 않게 그 높이를 더해 넘긴다.
  * map.ctl: 오른쪽 위 확대·축소·전체 보기 컨트롤 자리(컨트롤 폭 + 8px 여백, 지도 오른쪽 끝에서 잰 폭 w와 아래 끝 bottom).
  *   카드가 그 높이에 걸치면 그 폭만큼 왼쪽으로 비켜 놓는다(디자이너 규칙, 리뷰 Info-1). 위·아래 자리는 핀과 겹치지 않으므로
  *   가로로만 비켜도 핀·카운터를 가리지 않는다(§25). 옆 자리는 핀을 가리지 않는 것이 우선이라, ctl 없이 계산한
  *   43545acf 자리보다 핀을 더 가리는 일은 없다(리뷰 Nit-G).
+ * map.cnt: 카운터 상자 폭. 핀이 카운터 줄에 있어(y < map.top) 아래 카드 윗변이 map.top보다 위면, 카드가 카운터 폭에
+ *   걸칠 때 ① 카운터 오른쪽으로 옮겨(핀이 여전히 화살표 범위 안이면) ② 아니면 카운터 아래(map.top)로 내린다.
+ *   어느 쪽도 안 되면 예전 자리(리뷰 Info-3).
  */
 export interface CtlZone {
 	w: number;
 	bottom: number;
 }
+/** 왼쪽 위 카운터 상자의 오른쪽 끝(+8px 여백, 지도 왼쪽에서 잰 px). 아래 끝은 map.top − 8 */
+export interface CounterBox {
+	right: number;
+}
+type MapGeom = { w: number; h: number; top?: number; ctl?: CtlZone; cnt?: CounterBox };
 /** 카드 세로 범위 [top, top+h]가 컨트롤 자리 높이에 걸치면 오른쪽에서 비울 폭, 아니면 12(기본 여백) */
 const rightGap = (top: number, h: number, ctl?: CtlZone) =>
 	ctl && top < ctl.bottom && top + h > 0 ? Math.max(12, ctl.w) : 12;
 
-export function placeCard(
-	pin: PinGeom,
-	card: { h: number },
-	map: { w: number; h: number; top?: number; ctl?: CtlZone }
-): CardPlace {
+export function placeCard(pin: PinGeom, card: { h: number }, map: MapGeom): CardPlace {
 	const top0 = map.top ?? 8;
 	const w = CARD_W;
 	const { x, y, tear, pinH } = pin;
@@ -111,12 +121,27 @@ export function placeCard(
 	}
 	if (tipBot + 12 + h <= map.h - 30) {
 		const top = tipBot + 12;
-		const left = clamp(x - w / 2, 12, Math.max(12, map.w - w - rightGap(top, h, map.ctl)));
-		return { cls: 'down', left, top, ax: clamp(x - left, 22, w - 22) };
+		const maxLeft = (t: number) => Math.max(12, map.w - w - rightGap(t, h, map.ctl));
+		const left = clamp(x - w / 2, 12, maxLeft(top));
+		const down = (l: number, t: number): CardPlace => ({
+			cls: 'down',
+			left: l,
+			top: t,
+			ax: clamp(x - l, 22, w - 22)
+		});
+		// 카운터 줄의 핀(Info-3): 카드가 카운터 상자(폭 포함)에 걸치면 비킨다
+		if (map.cnt && top < top0 && left < map.cnt.right) {
+			const l2 = map.cnt.right;
+			if (l2 <= maxLeft(top) && x - l2 >= 22) return down(l2, top);
+			if (top0 + h <= map.h - 30) return down(left, top0);
+		}
+		return down(left, top);
 	}
 	const cy = y - (tear ? pinH / 2 : 0);
 	const top = clamp(cy - h / 2, top0, Math.max(top0, map.h - h - 34));
-	const ay = clamp(cy - top, 22, h - 22);
+	// 화살표는 핀 중심 y를 따라가고 모서리 반경 + 12 안쪽으로만(Nit-H)
+	const ayOf = (t: number) => clamp(cy - t, ARROW_INSET, h - ARROW_INSET);
+	const ay = ayOf(top);
 	const rLeft = x + half + 14;
 	const lLeft = x - half - 14 - w;
 	// 오른쪽이 지도 안(여백 8)에 들어가는가 — 43545acf와 같은 판정
@@ -128,22 +153,17 @@ export function placeCard(
 	if (lLeft >= 8) return { cls: 'l', left: lLeft, top, ay };
 	// ② 오른쪽을 컨트롤 자리 아래로 내려서 들어가면 그 자리
 	const top2 = Math.max(top, map.ctl!.bottom);
-	if (top2 + h <= map.h - 34)
-		return { cls: 'r', left: rLeft, top: top2, ay: clamp(cy - top2, 22, h - 22) };
+	if (top2 + h <= map.h - 34) return { cls: 'r', left: rLeft, top: top2, ay: ayOf(top2) };
 	// ③ 그래도 안 되면 예전 오른쪽 자리(컨트롤에 걸치는 편이 핀을 가리는 것보다 낫다)
 	return { cls: 'r', left: rLeft, top, ay };
 }
 
 /**
  * 카드가 핀을 가리거나 지도 밖으로 나가면 지도를 얼마나 아래(+)·위(−)로 밀어야 하는지(핀의 화면 이동량, px).
- * pc: 4방향 어디에도 안 들어갈 때만 밀고, 태블릿(카드가 지도 아래에 붙음)은 핀이 카드 위로 오게 민다.
+ * pc: 4방향 어디에도 안 들어갈 때 밀고, 옆 자리인데 핀 중심이 화살표 범위(카드 위·아래 끝에서 ARROW_INSET 안쪽) 밖이면
+ *   핀을 그 범위 안으로 민다(Nit-H). 태블릿(카드가 지도 아래에 붙음)은 핀이 카드 위로 오게 민다.
  */
-export function autoPanDy(
-	pin: PinGeom,
-	card: { h: number },
-	map: { w: number; h: number; top?: number; ctl?: CtlZone },
-	pc: boolean
-): number {
+export function autoPanDy(pin: PinGeom, card: { h: number }, map: MapGeom, pc: boolean): number {
 	const { x, y, pinH, tear } = pin;
 	const h = card.h;
 	if (pc) {
@@ -156,8 +176,17 @@ export function autoPanDy(
 		// 핀을 가리지 않는 자리를 고르므로 지도를 밀 필요가 없다(리뷰 Nit-G: 미는 바람에 핀을 가리던 경우 제거)
 		const sideR = x + 34 + CARD_W <= map.w - 8;
 		const sideL = x - 34 - CARD_W >= 8;
-		if (up || down || sideR || sideL) return 0;
-		return Math.min(map.h - 40, top0 - 8 + offTop + h + 12) - y;
+		// 어디에도 안 들어가면 위 자리가 나도록 미는 목표 y(43545acf와 같다). 이 목표는 지금 y와 무관해 다시 불러도 같다
+		const yT = up || down || sideR || sideL ? y : Math.min(map.h - 40, top0 - 8 + offTop + h + 12);
+		// 옆 자리 화살표 범위(Nit-H): 카드 윗변이 고정된 경우(카운터·컨트롤 아래·지도 아래 끝에 걸림)만 벗어날 수 있다.
+		// 핀 중심을 [윗변 + INSET, 아랫변 − INSET]로 옮기면 같은 자리에서 화살표가 핀 중심을 가리킨다(다시 부르면 0)
+		const p = placeCard({ ...pin, y: yT }, card, map);
+		if (p.cls !== 'l' && p.cls !== 'r') return yT - y;
+		const cy = yT - (tear ? pinH / 2 : 0);
+		const lo = p.top + ARROW_INSET;
+		const hi = p.top + h - ARROW_INSET;
+		if (hi < lo) return yT - y; // 카드가 너무 낮음 — 맞출 범위가 없다
+		return yT + clamp(cy, lo, hi) - cy - y;
 	}
 	const lim = map.h - (h + 34) - 16 - 26;
 	let dy = 0;
