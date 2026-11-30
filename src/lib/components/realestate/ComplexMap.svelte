@@ -22,7 +22,7 @@
 	 *   방향키 = 가까운 이웃, Home/End, Enter/Space, Esc = 닫고 같은 핀으로 복귀, Shift+방향키 이동.
 	 * - 검증용 상태는 data-state·data-markers 속성으로만 둔다(화면 문구에 코드·키 이름 없음).
 	 */
-	import { onMount, tick } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import Maximize from '@lucide/svelte/icons/maximize';
 	import Minus from '@lucide/svelte/icons/minus';
@@ -728,6 +728,8 @@
 		const it = hasCard ? (cardItem?.id ?? 'stack') : null;
 		// 단지가 바뀌면 카드 자리부터 다시 정한다(도킹 여부도 그 자리의 카드 높이로 새로)
 		docked = false;
+		// 앞 단지의 시트 모양(.dock)이 남아 있으면 그 높이로 재게 되므로 자리를 비우고(숨김) 카드 모양으로 다시 잰다
+		if (untrack(() => cardPos?.cls === 'dock')) cardPos = null;
 		if (!it || !iwEl) return;
 		void tick().then(() =>
 			requestAnimationFrame(() => {
