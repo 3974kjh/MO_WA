@@ -9,8 +9,12 @@
 	 *   하위 탭 링크도 sel을 이어 붙여 탭을 바꿔도 같은 단지가 선택돼 있다. 서버 load는 그대로(sel은 화면에서만 읽음).
 	 * - 얕은 replaceState는 주소창만 바꾸고 page.url은 그대로다. 그래서 화면이 바꾼 선택은 page.state.realestate에 싣고
 	 *   (history 항목마다 저장돼 뒤로/앞으로에 복원) 주소창은 그 상태로 다시 쓴다. selq·하위 탭 링크·도착은 모두 이 상태를 먼저 읽는다.
+	 * - 리뷰 L-A: 하드로드(hydration)에서는 라우터가 준비되기 전(첫 afterNavigate 전)에 replaceState를 부르면 예외가 난다.
+	 *   그래서 주소 쓰기는 첫 afterNavigate 다음 틱까지 모아 두었다가 한 번에 쓴다(지도·관심 단지 탭의 onMount·$effect가 불러도 안전).
+	 *   같은 때 주소의 쓸 수 없는 sel(형식 밖·없는 단지)과 남은 go도 지운다(Nit-C).
 	 */
-	import { invalidateAll, replaceState } from '$app/navigation';
+	import { onMount, tick } from 'svelte';
+	import { afterNavigate, invalidateAll, replaceState } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import type { PageData } from './$types';
@@ -53,7 +57,19 @@
 	 * 화면 상태를 이 history 항목에 싣고 주소창을 그 상태로 맞춘다(다시 불러오지 않음, shallow).
 	 * 주소 = page.url(이 항목의 원래 주소) − go + 상태의 sel, 닫은 시트면 − c.
 	 */
-	function writeState(patch: { sel?: string | null; noC?: boolean }) {
+	type Patch = { sel?: string | null; noC?: boolean };
+	/** 라우터가 준비됐는지(첫 afterNavigate 다음 틱). 그 전 쓰기는 queued에 모은다(L-A) */
+	let ready = false;
+	let alive = true;
+	let queued: Patch | null = null;
+	function writeState(patch: Patch) {
+		if (!ready) {
+			queued = { ...queued, ...patch };
+			return;
+		}
+		writeNow(patch);
+	}
+	function writeNow(patch: Patch) {
 		const next: NonNullable<App.PageState['realestate']> = {
 			sel: patch.sel !== undefined ? patch.sel : selq.sel
 		};
@@ -66,6 +82,25 @@
 		// eslint-disable-next-line svelte/no-navigation-without-resolve -- 같은 주소(resolve 결과)에 쿼리만 바꾼다
 		replaceState(u.pathname + u.search, { ...page.state, realestate: next });
 	}
+	/** 이 항목 주소의 sel이 쓸 수 없는 값(형식 밖·이 목록에 없는 단지)이거나 짝 없는 go가 남았는지(Nit-C) */
+	function staleSelInUrl(): boolean {
+		if (st || data.error || (tab !== 'watch' && tab !== 'map')) return false;
+		const sp = page.url.searchParams;
+		const raw = sp.get('sel');
+		if (raw !== null && (!selq.sel || !data.items.some((i) => i.id === selq.sel))) return true;
+		return sp.has('go') && !selq.go;
+	}
+	afterNavigate(() => {
+		void tick().then(() => {
+			if (!alive) return;
+			ready = true;
+			const q = queued;
+			queued = null;
+			if (q) writeNow(q);
+			else if (staleSelInUrl()) writeNow({ sel: null });
+		});
+	});
+	onMount(() => () => (alive = false));
 	/** 선택이 바뀜(핀·행·카드·Esc): sel을 맞추고 go(도착 1회)는 지운다 */
 	const syncSel = (id: string | null) => writeState({ sel: id });
 	/** 옛 딥링크(?c=)로 연 점수 시트를 닫음: 주소에서 c를 지운다(새로고침·뒤로에 다시 안 열림) */
