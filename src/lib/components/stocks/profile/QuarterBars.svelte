@@ -100,23 +100,25 @@
 		aria-expanded={showTable}
 		onclick={() => (showTable = !showTable)}>{showTable ? '표 닫기' : '표로 보기'}</button
 	>
-	<table class={showTable ? 'ft text-sm' : 'sr-only'}>
-		<thead
-			><tr
-				><th scope="col">항목</th>{#each periods as p (p.key)}<th scope="col">{p.label}</th
-					>{/each}</tr
-			></thead
-		>
-		<tbody>
-			{#each table.rows as r (r.key)}
-				<tr>
-					<th scope="row">{r.label}{r.unit ? ` (${r.unit})` : ''}</th>
-					{#each r.values.slice(off) as v, i (i)}<td>{v == null ? '—' : plainNumber(v, 0)}</td
-						>{/each}
-				</tr>
-			{/each}
-		</tbody>
-	</table>
+	<div class={showTable ? 'tw' : 'sr-only'}>
+		<table class={showTable ? 'ft text-sm' : undefined}>
+			<thead
+				><tr
+					><th scope="col">항목</th>{#each periods as p (p.key)}<th scope="col">{p.label}</th
+						>{/each}</tr
+				></thead
+			>
+			<tbody>
+				{#each table.rows as r (r.key)}
+					<tr>
+						<th scope="row">{r.label}{r.unit ? ` (${r.unit})` : ''}</th>
+						{#each r.values.slice(off) as v, i (i)}<td>{v == null ? '—' : plainNumber(v, 0)}</td
+							>{/each}
+					</tr>
+				{/each}
+			</tbody>
+		</table>
+	</div>
 {/if}
 
 <style>
@@ -186,6 +188,9 @@
 		background: none;
 		border: 0;
 		color: var(--color-accent);
+	}
+	.tw {
+		overflow-x: auto;
 	}
 	.ft {
 		width: 100%;

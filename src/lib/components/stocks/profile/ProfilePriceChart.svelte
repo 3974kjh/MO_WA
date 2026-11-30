@@ -268,13 +268,17 @@
 			</div>
 		{/if}
 	</div>
-	<table class="sr-only">
-		<caption>{summary}</caption>
-		<thead><tr><th>날짜</th><th>종가</th><th>거래량</th></tr></thead>
-		<tbody>
-			{#each win.rows as r (r[0])}<tr><td>{r[0]}</td><td>{fmt(r[4])}</td><td>{r[5]}</td></tr>{/each}
-		</tbody>
-	</table>
+	<!-- 표는 최소 내용 폭 밑으로 줄지 않아 sr-only를 감싸는 칸에 둔다(모바일 가로 넘침 방지) -->
+	<div class="sr-only">
+		<table>
+			<caption>{summary}</caption>
+			<thead><tr><th>날짜</th><th>종가</th><th>거래량</th></tr></thead>
+			<tbody>
+				{#each win.rows as r (r[0])}<tr><td>{r[0]}</td><td>{fmt(r[4])}</td><td>{r[5]}</td></tr
+					>{/each}
+			</tbody>
+		</table>
+	</div>
 </div>
 
 <style>
