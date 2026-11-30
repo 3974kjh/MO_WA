@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+	SPLIT_B_PRE_KEY,
+	SPLIT_B_PRE_TITLE,
 	boldParts,
 	changedSectionKeys,
 	changedSectionsLine,
@@ -45,6 +47,28 @@ describe('IP-1 원칙 본문 구조(순수 함수)', () => {
 		const b = '## 1. A\n\n- x y\n## 2. B\nZ\n## 부록\nother';
 		expect(changedSectionKeys(a, b)).toEqual(['2', '3']);
 		expect(changedSectionKeys(a, a)).toEqual([]);
+	});
+	it('후속 3 리뷰 Info-2: # A./# B. 분리 문서의 B 머리말은 따로 비교(앞 A 절에 섞이지 않음)', () => {
+		const md = (pre: string) =>
+			`# A. 요약\n머리\n## 1. 첫 절\n하나\n# B. 상세 근거\n${pre}\n## 2. 근거\n둘`;
+		const r = splitMdSections(md('B 머리말'));
+		expect(r.sections.map((s) => [s.key, s.n])).toEqual([
+			['1', 1],
+			[SPLIT_B_PRE_KEY, null],
+			['2', 2]
+		]);
+		expect(r.sections[0].text).not.toContain('B 머리말');
+		expect(r.sections[1].title).toBe(SPLIT_B_PRE_TITLE);
+		expect(changedSectionKeys(md('B 머리말'), md('B 머리말 고침'))).toEqual([SPLIT_B_PRE_KEY]);
+		expect(changedSectionKeys(md('B  머리말'), md('B 머리말'))).toEqual([]);
+		// shape.ts 절 키와 같은 키
+		expect(sectionKey(SPLIT_B_PRE_TITLE).key).toBe(SPLIT_B_PRE_KEY);
+		// A H1 없이 # B.만 있으면(렌더러도 분리 안 함) 예전처럼 앞 절 본문
+		const only = '## 1. 첫 절\n하나\n# B. 상세 근거\nx\n## 2. 근거\n둘';
+		expect(splitMdSections(only).sections.map((s) => s.key)).toEqual(['1', '2']);
+		// 코드 블록 안 # B.는 무시
+		const fenced = '# A. 요약\n## 1. a\n```\n# B. x\n```\n## 2. b';
+		expect(splitMdSections(fenced).sections.map((s) => s.key)).toEqual(['1', '2']);
 	});
 	it('개정 메모 요약(날짜·줄 수), 메모 없으면 null', () => {
 		expect(memoInfo('# T\n\n> **개정: 2026-10-12**\n> - a\n> - b\n## 1. x')).toEqual({

@@ -17,6 +17,7 @@ import type { RenderedReport } from '$lib/markdown/types';
 import { sanitizedTopLevelSlices } from '$lib/server/markdown/cacheSlices';
 import { sanitizeFragment } from '$lib/server/markdown/render';
 import {
+	SPLIT_B_PRE_TITLE,
 	PROFILE_EXCLUDE_SUBTITLE,
 	PROFILE_SECTION_TITLE,
 	sectionKey,
@@ -149,8 +150,8 @@ function groupRenderedHtml(html: RenderedReport['a'], idPrefix?: string): Groupe
 	return { pre: hasPre ? range(0, firstHead) : null, parts };
 }
 
-/** B 덩어리에서 첫 절 제목 앞 글(‘# B. 상세 근거’ H1 아래 머리말)을 담는 절의 제목. H1 글자는 렌더러가 버리므로 고정 */
-export const SPLIT_B_PRE_TITLE = 'B. 상세 근거';
+/** B 머리말 절 제목(doc.ts에서 정의 — 원문 '바뀜' 비교와 같은 키를 쓴다, 후속 3 리뷰 Info-2) */
+export { SPLIT_B_PRE_TITLE };
 
 /**
  * 렌더 결과·캐시: A/B 분리(hasSplit, render.ts splitParts)면 a 뒤에 b를 이어 절로 나눈다(Info-8 — 예전엔 a만 써서 B가 사라짐).

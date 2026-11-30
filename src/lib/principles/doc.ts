@@ -91,7 +91,19 @@ export function titleWithoutNumber(title: string): string {
 	return dropNumber(title);
 }
 
-/** 코드 블록 밖의 `## ` 줄로 나눈다. pre = 첫 `## ` 앞 */
+/** B 덩어리에서 첫 절 제목 앞 글(‘# B. 상세 근거’ H1 아래 머리말)을 담는 절의 제목. H1 글자는 렌더러가 버리므로 고정(shape.ts와 공유) */
+export const SPLIT_B_PRE_TITLE = 'B. 상세 근거';
+/** 그 절의 키(= sectionKey(SPLIT_B_PRE_TITLE).key). 번호 절이 아니어도 '바뀜' 비교에 넣는다(후속 3 리뷰 Info-2) */
+export const SPLIT_B_PRE_KEY = SPLIT_B_PRE_TITLE;
+
+/** render.ts h1Part와 같은 규칙: `# A. …`/`# B) …` */
+const H1_PART_RE = /^# (?!#)\s*([AB])\s*[.)]/;
+
+/**
+ * 코드 블록 밖의 `## ` 줄로 나눈다. pre = 첫 `## ` 앞.
+ * `# A. …`와 `# B. …` H1이 둘 다 있으면(렌더러의 A/B 분리와 같은 조건) `# B.` 줄에서 SPLIT_B_PRE_TITLE 절을 연다 —
+ * B 머리말이 앞 A 절 본문에 섞여 그 절을 '바뀜'으로 잘못 표시하던 것을 막는다(후속 3 리뷰 Info-2).
+ */
 export function splitMdSections(md: string): {
 	pre: string;
 	sections: Array<{ title: string; key: string; n: number | null; text: string }>;
@@ -100,10 +112,19 @@ export function splitMdSections(md: string): {
 	const pre: string[] = [];
 	const sections: Array<{ title: string; key: string; n: number | null; lines: string[] }> = [];
 	let fence = false;
+	const parts = new Set<string>();
+	for (const line of lines) {
+		if (/^\s{0,3}(```|~~~)/.test(line)) fence = !fence;
+		else if (!fence) parts.add(H1_PART_RE.exec(line)?.[1] ?? '');
+	}
+	const split = parts.has('A') && parts.has('B');
+	fence = false;
 	for (const line of lines) {
 		if (/^\s{0,3}(```|~~~)/.test(line)) fence = !fence;
 		const h = !fence && /^## (?!#)(.+?)\s*#*\s*$/.exec(line);
-		if (h) {
+		if (split && !fence && H1_PART_RE.exec(line)?.[1] === 'B') {
+			sections.push({ title: SPLIT_B_PRE_TITLE, key: SPLIT_B_PRE_KEY, n: null, lines: [] });
+		} else if (h) {
 			const { n, key } = sectionKey(h[1]);
 			sections.push({ title: h[1].trim(), key, n, lines: [] });
 		} else if (sections.length) sections[sections.length - 1].lines.push(line);
@@ -124,7 +145,8 @@ const norm = (s: string) => s.replace(/\s+/g, ' ').trim();
 
 /**
  * 두 판에서 본문이 다른 절 키(§27-4 '바뀜'). `## n.` 단위로 나눠 공백만 정규화해 비교한다(가벼움).
- * `base`에 있고 `other`에 없거나 내용이 다른 `base`의 **번호 절**(`## n.`)만 돌려준다(base 순서). 부록 등 번호 없는 절은 비교하지 않는다.
+ * `base`에 있고 `other`에 없거나 내용이 다른 `base`의 **번호 절**(`## n.`)과 B 머리말 절(SPLIT_B_PRE_KEY)을 돌려준다(base 순서).
+ * 부록 등 그 밖의 번호 없는 절은 비교하지 않는다.
  */
 export function changedSectionKeys(base: string, other: string): string[] {
 	const a = splitMdSections(base).sections;
@@ -132,7 +154,11 @@ export function changedSectionKeys(base: string, other: string): string[] {
 		splitMdSections(other).sections.map((s) => [s.key, norm(`${s.title}\n${s.text}`)])
 	);
 	return a
-		.filter((s) => s.n !== null && b.get(s.key) !== norm(`${s.title}\n${s.text}`))
+		.filter(
+			(s) =>
+				(s.n !== null || s.key === SPLIT_B_PRE_KEY) &&
+				b.get(s.key) !== norm(`${s.title}\n${s.text}`)
+		)
 		.map((s) => s.key);
 }
 
