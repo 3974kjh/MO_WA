@@ -1042,7 +1042,7 @@ describe('ComplexMap 카드 본문·하단·도킹(디자이너 F3)', () => {
 			r.unmount();
 		}
 	});
-	it('§25 보충 7: 선택 받침 — 선택 핀에만 핀 끝 아래 22×8 타원(채움 --pin-ink 25%, 테두리 2px, 그림자 없음), 이름표 숨김과 무관, 포커스 링과 안 겹침, 다크는 테두리 --color-text 70%', async () => {
+	it('§25 보충 7·8: 선택 받침 — 선택 핀에만 28×10 타원(핀 끝이 중심보다 1px 위, 채움 --pin-ink 30%, 테두리 2px --pin-ink, 그림자 없음), 이름표 숨김과 무관, 다크도 같은 색', async () => {
 		// BLOCKED.y: 이름표 네 자리가 다 막혀 숨김, 600: 보임
 		for (const y of [BLOCKED.y, 600]) {
 			const { r, host } = await mountSized(960, 900, fakeSdk(), 126.5 + 480 / 3000, {
@@ -1060,23 +1060,23 @@ describe('ComplexMap 카드 본문·하단·도킹(디자이너 F3)', () => {
 			expect(base.getAttribute('aria-hidden')).toBe('true');
 			const cs = getComputedStyle(base);
 			expect([cs.width, cs.height, cs.borderTopWidth, cs.borderTopStyle]).toEqual([
-				'22px',
-				'8px',
+				'28px',
+				'10px',
 				'2px',
 				'solid'
 			]);
 			expect(cs.borderTopColor).toBe('rgb(18, 22, 29)');
 			expect(cs.backgroundColor).toMatch(
-				/^(rgba\(18, 22, 29, 0\.25\)|color\(srgb 0\.0705\d* 0\.0862\d* 0\.1137\d* \/ 0\.25\))$/
+				/^(rgba\(18, 22, 29, 0\.3\)|color\(srgb 0\.0705\d* 0\.0862\d* 0\.1137\d* \/ 0\.3\))$/
 			);
 			expect(cs.boxShadow).toBe('none');
 			expect(cs.visibility).toBe('visible');
-			// 핀 끝(버튼 아래 끝) 위에 가운데로 — 버튼 안이라 버튼 바깥에 그려지는 포커스 링(2·5px)과 겹치지 않는다
+			// 핀 끝(버튼 아래 끝)이 타원 중심보다 1px 위, 가로 가운데
 			const pr = pin.getBoundingClientRect();
 			const br = base.getBoundingClientRect();
-			expect(Math.round(br.bottom)).toBe(Math.round(pr.bottom));
+			expect((br.top + br.bottom) / 2 - pr.bottom).toBeCloseTo(1, 1);
+			expect(Math.round(br.bottom - pr.bottom)).toBe(6);
 			expect(Math.round((br.left + br.right) / 2)).toBe(Math.round((pr.left + pr.right) / 2));
-			expect(br.top).toBeGreaterThanOrEqual(pr.top);
 			// 핀 모양 아래에 깔림
 			expect(cs.zIndex).toBe('-1');
 			expect(getComputedStyle(pin).isolation).toBe('isolate');
@@ -1091,14 +1091,15 @@ describe('ComplexMap 카드 본문·하단·도킹(디자이너 F3)', () => {
 			]);
 			r.unmount();
 		}
-		// 다크: 테두리 --color-text(#EEF0F4) 70%
+		// 다크도 같은 색(지도 타일이 밝음, 보충 8 S-1): 테두리 --pin-ink, 채움 30%
 		document.documentElement.dataset.theme = 'dark';
 		try {
 			const { r, host } = await mountSized(960, 900);
 			host.style.setProperty('--color-text', '#EEF0F4');
-			const base = host.querySelector('.rm-pin.sel .rm-base') as HTMLElement;
-			expect(getComputedStyle(base).borderTopColor).toMatch(
-				/^(rgba\(238, 240, 244, 0\.7\)|color\(srgb 0\.933\d* 0\.941\d* 0\.956\d* \/ 0\.7\))$/
+			const cs = getComputedStyle(host.querySelector('.rm-pin.sel .rm-base') as HTMLElement);
+			expect(cs.borderTopColor).toBe('rgb(18, 22, 29)');
+			expect(cs.backgroundColor).toMatch(
+				/^(rgba\(18, 22, 29, 0\.3\)|color\(srgb 0\.0705\d* 0\.0862\d* 0\.1137\d* \/ 0\.3\))$/
 			);
 			r.unmount();
 		} finally {

@@ -142,7 +142,7 @@ export function createPinEl(it: LocatedItem, selected: boolean): HTMLButtonEleme
 	b.setAttribute('aria-label', pinLabel(it));
 	b.append(shape(it));
 	if (selected) {
-		// 선택 받침(§25 보충 7): 핀 끝 아래 22×8 타원 — 핀이 서 있는 자리. 포커스 링(::before)과 따로, 이름표와 무관하게 늘 있음
+		// 선택 받침(§25 보충 7·8): 핀 끝 아래 28×10 타원(핀 끝이 중심보다 1px 위) — 핀이 서 있는 자리. 포커스 링(::before)과 따로, 이름표와 무관하게 늘 있음
 		const base = document.createElement('span');
 		base.className = 'rm-base';
 		base.setAttribute('aria-hidden', 'true');

@@ -1745,38 +1745,27 @@
 			transform: scale(1.14);
 		}
 	}
-	/* §25 보충 7 선택 받침: 핀 끝 아래 22×8 타원(채움 --pin-ink 25%, 테두리 2px). 그림자·글로우 없음.
-	   핀 버튼 안 아래 끝에 붙여(물방울 끝이 타원 안) 포커스 링(::before, 버튼 바깥 2·5px)과 겹치지 않는다.
-	   isolation으로 핀 모양 아래(z −1)에 깔린다. 다크 테마는 테두리 --mw-text-primary 70% — 이 저장소의 본문(1차) 글자색
-	   토큰은 --color-text(다크 #EEF0F4, DS §2 '본문')이고 --mw-text-primary라는 토큰은 따로 없어 같은 것으로 쓴다 */
+	/* §25 보충 7·8 선택 받침: 28×10 타원(채움 --pin-ink 30%, 테두리 2px --pin-ink). 그림자·글로우 없음.
+	   지도 타일은 다크 테마에서도 밝아서 라이트·다크 같은 색(보충 8 S-1, 보충 7의 다크 규칙 폐기).
+	   핀 끝(버튼 아래 끝)이 타원 중심보다 1px 위 — 타원이 핀 끝 아래로 6px 나와 링으로 읽힌다(보충 8 S-2).
+	   isolation으로 핀 모양 아래(z −1)에 깔린다 */
 	.rm-map :global(.rm-pin.sel) {
 		isolation: isolate;
 	}
 	.rm-map :global(.rm-pin .rm-base) {
-		--base-line: var(--pin-ink);
 		position: absolute;
 		left: 50%;
-		bottom: 0;
-		width: 22px;
-		height: 8px;
-		margin-left: -11px;
+		bottom: -6px;
+		width: 28px;
+		height: 10px;
+		margin-left: -14px;
 		box-sizing: border-box;
 		border-radius: 50%;
-		background: color-mix(in srgb, var(--pin-ink) 25%, transparent);
-		border: 2px solid var(--base-line);
+		background: color-mix(in srgb, var(--pin-ink) 30%, transparent);
+		border: 2px solid var(--pin-ink);
 		box-shadow: none;
 		z-index: -1;
 		pointer-events: none;
-	}
-	:global(:root[data-theme='dark']) .rm-map :global(.rm-pin .rm-base) {
-		--base-line: color-mix(in srgb, var(--color-text) 70%, transparent);
-	}
-	@media (prefers-color-scheme: dark) {
-		:global(:root:not([data-theme='light']):not([data-theme='dark']))
-			.rm-map
-			:global(.rm-pin .rm-base) {
-			--base-line: color-mix(in srgb, var(--color-text) 70%, transparent);
-		}
 	}
 	.rm-map :global(.rm-pin::before),
 	.rm-map :global(.rm-cl::before) {
