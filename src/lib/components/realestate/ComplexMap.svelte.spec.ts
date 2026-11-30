@@ -647,6 +647,11 @@ const LONG_BODY: Partial<LocatedItem> = {
 	priceAsOf: '2026-11-04'
 };
 const LONG_NAME = '힐스테이트 운정 더 센트럴 스카이 파크뷰 2차 아파트';
+/**
+ * 이름표 네 자리가 모두 막히는 선택 핀(§25 보충 6 (A)) — 숨김 경우: 지도 맨 위(버튼 윗변 y 20)라 핀 위 자리는 지도 밖,
+ * 아래 자리는 아래 카드에 걸리고, 이름이 길어(≈600px) 960 지도에서 왼쪽·오른쪽 어디에도 안 들어간다
+ */
+const BLOCKED = { y: 20, name: `${LONG_NAME} ${LONG_NAME}` };
 
 describe('ComplexMap 카드 본문·하단·도킹(디자이너 F3)', () => {
 	it('F3-1: 넘치면 하단 24px 페이드, 끝까지 내리면 없어진다 · 스크롤 영역 role=region, aria-label="{이름} 단지 상세", tabindex=0 · 스크롤바 숨김', async () => {
@@ -992,29 +997,45 @@ describe('ComplexMap 카드 본문·하단·도킹(디자이너 F3)', () => {
 			const q = lab.getBoundingClientRect();
 			expect(q.left, `${x} left`).toBeGreaterThanOrEqual(b.left + 7.5);
 			expect(q.right, `${x} right`).toBeLessThanOrEqual(b.right - 7.5);
-			// 가운데 핀은 옮기지 않는다
-			if (x === 480) expect(lab.style.getPropertyValue('--lab-dx')).toBe('0px');
+			// 가운데 핀은 옮기지 않는다(아래 가운데)
+			if (x === 480) {
+				const pr = host.querySelector('.rm-pin[aria-pressed="true"]')!.getBoundingClientRect();
+				expect(lab.dataset.side).toBe('below');
+				expect(Math.abs((q.left + q.right) / 2 - (pr.left + pr.right) / 2)).toBeLessThanOrEqual(1);
+			}
 			r.unmount();
 		}
 	});
-	it('§25 보충 5 (1): 카드가 선택 핀 이름표와 1px이라도 겹치면 이름표를 통째로 숨긴다 — 안 겹치면 보임', async () => {
-		// 지도 위쪽 핀(끝 y≈110): 위 자리가 없어 아래 카드 → 핀 바로 아래 이름표와 겹침 · 가운데 핀(y≈600): 위 카드 → 안 겹침
-		for (const [y, hidden] of [
-			[110, true],
-			[600, false]
+	it('§25 보충 5 (1)·보충 6 (A): 이름표는 카드와 1px도 겹치지 않는다 — 아래가 카드에 걸리면 핀 위로, 네 자리 모두 막히면 통째로 숨김', async () => {
+		// 지도 위쪽 핀(끝 y≈110): 위 자리가 없어 아래 카드 → 이름표는 핀 위 · 가운데 핀(y≈600): 위 카드 → 아래 그대로
+		// · 네 자리가 다 막힌 핀(BLOCKED) → 숨김
+		for (const [y, side, name] of [
+			[110, 'above', LONG_NAME],
+			[600, 'below', LONG_NAME],
+			[BLOCKED.y, null, BLOCKED.name]
 		] as const) {
 			const { r, host, card } = await mountSized(960, 900, fakeSdk(), 126.5 + 480 / 3000, {
 				lat: 38 - y / 3000,
-				extra: { name: LONG_NAME }
+				extra: { name }
 			});
 			await frames();
 			const lab = host.querySelector('.rm-pin[aria-pressed="true"] .rm-lab') as HTMLElement;
 			const q = lab.getBoundingClientRect();
 			const c = card.getBoundingClientRect();
-			const overlaps = q.left < c.right && q.right > c.left && q.top < c.bottom && q.bottom > c.top;
-			expect(overlaps, `${y} overlap`).toBe(hidden);
-			expect(lab.classList.contains('hid'), `${y} hid`).toBe(hidden);
-			expect(getComputedStyle(lab).visibility).toBe(hidden ? 'hidden' : 'visible');
+			const tag = `${y}`;
+			expect(lab.classList.contains('hid'), `${tag} hid`).toBe(side === null);
+			expect(getComputedStyle(lab).visibility).toBe(side === null ? 'hidden' : 'visible');
+			if (side) {
+				expect(lab.dataset.side, tag).toBe(side);
+				const overlaps =
+					q.left < c.right && q.right > c.left && q.top < c.bottom && q.bottom > c.top;
+				expect(overlaps, `${tag} overlap`).toBe(false);
+				// 아래·위 자리는 핀 중심 x가 이름표 가로 범위 안(부분 라벨 금지)
+				const pr = host.querySelector('.rm-pin[aria-pressed="true"]')!.getBoundingClientRect();
+				const cx = (pr.left + pr.right) / 2;
+				expect(cx >= q.left && cx <= q.right, `${tag} centre`).toBe(true);
+				if (side === 'above') expect(q.bottom).toBeLessThanOrEqual(pr.top);
+			}
 			// 핀과 점수 숫자는 그대로 다 보인다
 			const pin = host.querySelector('.rm-pin[aria-pressed="true"]') as HTMLElement;
 			expect(getComputedStyle(pin.querySelector('svg .nm') as Element).visibility).toBe('visible');
@@ -1022,15 +1043,18 @@ describe('ComplexMap 카드 본문·하단·도킹(디자이너 F3)', () => {
 		}
 	});
 	it('§25 보충 7: 선택 받침 — 선택 핀에만 핀 끝 아래 22×8 타원(채움 --pin-ink 25%, 테두리 2px, 그림자 없음), 이름표 숨김과 무관, 포커스 링과 안 겹침, 다크는 테두리 --color-text 70%', async () => {
-		for (const y of [110, 600]) {
+		// BLOCKED.y: 이름표 네 자리가 다 막혀 숨김, 600: 보임
+		for (const y of [BLOCKED.y, 600]) {
 			const { r, host } = await mountSized(960, 900, fakeSdk(), 126.5 + 480 / 3000, {
 				lat: 38 - y / 3000,
-				extra: { name: LONG_NAME },
+				extra: { name: y === BLOCKED.y ? BLOCKED.name : LONG_NAME },
 				others: [item({ id: 'w2', name: '옆', lat: 37.9, lng: 126.6 })]
 			});
 			await frames();
 			const pin = host.querySelector('.rm-pin[aria-pressed="true"]') as HTMLElement;
-			expect(pin.querySelector('.rm-lab')!.classList.contains('hid'), `${y} hid`).toBe(y === 110);
+			expect(pin.querySelector('.rm-lab')!.classList.contains('hid'), `${y} hid`).toBe(
+				y === BLOCKED.y
+			);
 			const base = pin.querySelector('.rm-base') as HTMLElement;
 			expect(base, `${y} base`).not.toBeNull();
 			expect(base.getAttribute('aria-hidden')).toBe('true');
@@ -1082,15 +1106,15 @@ describe('ComplexMap 카드 본문·하단·도킹(디자이너 F3)', () => {
 		}
 	});
 	it('§25 보충 6 확인: 이름표를 숨겨도 선택 표시(1.14배 확대·3px 테두리)와 키보드 포커스 링은 그대로', async () => {
-		for (const y of [110, 600]) {
+		for (const y of [BLOCKED.y, 600]) {
 			const { r, host } = await mountSized(960, 900, fakeSdk(), 126.5 + 480 / 3000, {
 				lat: 38 - y / 3000,
-				extra: { name: LONG_NAME }
+				extra: { name: y === BLOCKED.y ? BLOCKED.name : LONG_NAME } // BLOCKED: 네 자리가 다 막혀 숨김
 			});
 			await frames();
 			const pin = host.querySelector('.rm-pin[aria-pressed="true"]') as HTMLElement;
 			const lab = pin.querySelector('.rm-lab') as HTMLElement;
-			expect(lab.classList.contains('hid'), `${y} hid`).toBe(y === 110);
+			expect(lab.classList.contains('hid'), `${y} hid`).toBe(y === BLOCKED.y);
 			expect(pin.classList.contains('sel')).toBe(true);
 			// 선택 확대 재생(120ms, §25 보충 7)이 끝난 값으로
 			await new Promise((res) => setTimeout(res, 200));
@@ -1108,11 +1132,13 @@ describe('ComplexMap 카드 본문·하단·도킹(디자이너 F3)', () => {
 			r.unmount();
 		}
 	});
-	it('§25 보충 5 (2): 이름표가 다른 핀(점수 숫자가 든 몸통)에 얹히면 숨기고, 떨어져 있으면 보인다', async () => {
-		for (const [dy, hidden] of [
-			[30, true], // 숫자까지 덮음
-			[50, true], // 몸통 위쪽(머리·별)에 얹힘(dock 1024×700의 79 핀 같은 경우)
-			[160, false]
+	it('§25 보충 5 (2)·보충 6 (A): 이름표는 다른 핀(점수 숫자가 든 몸통)에 얹히지 않는다 — 아래가 막히면 다음 자리(핀 위 → 왼쪽 → 오른쪽)로, 떨어져 있으면 아래 그대로', async () => {
+		for (const [dy, side] of [
+			// 아래 자리는 숫자까지 덮고, 핀 위 자리는 위 카드가 막아 왼쪽
+			[30, 'left'],
+			// 아래 자리는 몸통 위쪽(머리·별)에 얹힘(dock 1024×700의 79 핀 같은 경우) → 왼쪽
+			[50, 'left'],
+			[160, 'below']
 		] as const) {
 			const other = item({
 				id: 'nb',
@@ -1132,8 +1158,9 @@ describe('ComplexMap 카드 본문·하단·도킹(디자이너 F3)', () => {
 			const q = lab.getBoundingClientRect();
 			const n = nm.getBoundingClientRect();
 			const overlaps = q.left < n.right && q.right > n.left && q.top < n.bottom && q.bottom > n.top;
-			expect(overlaps, `${dy} overlap`).toBe(hidden);
-			expect(lab.classList.contains('hid'), `${dy} hid`).toBe(hidden);
+			expect(overlaps, `${dy} overlap`).toBe(false);
+			expect(lab.classList.contains('hid'), `${dy} hid`).toBe(false);
+			expect(lab.dataset.side, `${dy} side`).toBe(side);
 			r.unmount();
 		}
 	});

@@ -20,6 +20,9 @@ import {
 	dockPanBy,
 	FADE_H,
 	labelFit,
+	labelPlace,
+	LAB_GAP,
+	rectsOverlap,
 	labelShown,
 	moreBelow,
 	nearestInDirection,
@@ -759,5 +762,79 @@ describe('후속 3 리뷰 Info-1 — 앵커 경로도 선택 핀 터치 영역(4
 						if (t0.left < 0 || t0.right > m.w || t0.top < 0) edge++;
 					}
 		expect(edge).toBeGreaterThan(500);
+	});
+});
+
+describe('§25 보충 6 (A) — 이름표 대체 자리: 아래 → 핀 위 → 왼쪽 → 오른쪽, 모두 안 되면 숨김', () => {
+	const map = { w: 565, h: 488, top: 76, ctl: { w: 60, bottom: 148 }, cnt: { right: 213 } };
+	// 가운데 물방울 핀: 버튼 아래 끝 300, 모양 260(57px) … 300 → 이름표 120×20
+	const pin = (cx: number, bottom: number) => ({
+		cx,
+		btnBottom: bottom,
+		body: { left: cx - 23, right: cx + 23, top: bottom - 57, bottom },
+		w: 120,
+		h: 20
+	});
+	const R = (left: number, top: number, right: number, bottom: number) => ({
+		left,
+		top,
+		right,
+		bottom
+	});
+	it('막힌 것이 없으면 아래(버튼 아래 1px, 가운데)', () => {
+		expect(labelPlace(pin(280, 300), { map, scores: [] })).toEqual({
+			side: 'below',
+			left: 220,
+			top: 301,
+			maxW: null
+		});
+	});
+	it('아래가 카드에 걸리면 핀 위(모양 위 LAB_GAP), 위도 막히면 왼쪽, 왼쪽도 막히면 오른쪽(모양 세로 가운데)', () => {
+		const below = R(100, 310, 428, 600);
+		const above = R(100, 0, 428, 243);
+		const left = R(120, 250, 200, 300);
+		const a = labelPlace(pin(280, 300), { map, card: below, scores: [] });
+		expect(a).toEqual({ side: 'above', left: 220, top: 243 - LAB_GAP - 20, maxW: null });
+		const l = labelPlace(pin(280, 300), { map, card: below, scores: [above] });
+		expect(l).toEqual({ side: 'left', left: 257 - LAB_GAP - 120, top: 271.5 - 10, maxW: null });
+		const r = labelPlace(pin(280, 300), { map, card: below, scores: [above, left] });
+		expect(r).toEqual({ side: 'right', left: 303 + LAB_GAP, top: 261.5, maxW: null });
+		expect(
+			labelPlace(pin(280, 300), { map, card: below, scores: [above, left, R(300, 250, 460, 300)] })
+		).toBeNull();
+	});
+	it('지도 밖·카운터·컨트롤 자리도 막힌 것으로 본다(부분 라벨 없음) — 결과 자리는 늘 규칙을 지킨다(전 구간 스윕)', () => {
+		// 지도 맨 위 핀: 아래는 카드, 핀 위는 지도 밖, 왼쪽은 카운터 자리(0 … 213, 0 … 76) → 오른쪽
+		const top = labelPlace(pin(280, 40), { map, card: R(100, 50, 428, 400), scores: [] });
+		expect(top?.side).toBe('right');
+		let n = 0;
+		const sides = new Set<string>();
+		for (let cx = 0; cx <= map.w; cx += 7)
+			for (let bottom = 10; bottom <= map.h; bottom += 9)
+				for (const w of [60, 180, 330]) {
+					const o = { ...pin(cx, bottom), w };
+					// 카드는 번갈아 이름표 아래 자리에 걸치거나(14) 떨어져(40) 있다
+					const card = R(cx - 160, bottom + (cx % 14 ? 14 : 40), cx + 168, bottom + 320);
+					const scores = [R(cx + 30, bottom - 10, cx + 70, bottom + 40)];
+					const p = labelPlace(o, { map, card, scores });
+					if (!p) continue;
+					sides.add(p.side);
+					const lw = p.maxW ?? w;
+					const lr = R(p.left, p.top, p.left + lw, p.top + 20);
+					const bad =
+						lr.left < 7.5 ||
+						lr.right > map.w - 7.5 ||
+						lr.top < 0 ||
+						lr.bottom > map.h ||
+						rectsOverlap(lr, card) ||
+						rectsOverlap(lr, scores[0]) ||
+						rectsOverlap(lr, R(0, 0, 213, 76)) ||
+						rectsOverlap(lr, R(map.w - 60, 0, map.w, 148)) ||
+						((p.side === 'below' || p.side === 'above') && (cx < lr.left || cx > lr.right));
+					if (bad) expect.fail(JSON.stringify({ cx, bottom, w, p }));
+					n++;
+				}
+		expect(n).toBeGreaterThan(1000);
+		expect([...sides].sort()).toEqual(['above', 'below', 'left', 'right']);
 	});
 });

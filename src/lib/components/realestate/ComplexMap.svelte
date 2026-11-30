@@ -42,8 +42,7 @@
 		dockMaxH,
 		dockPanBy,
 		isDir,
-		labelFit,
-		labelShown,
+		labelPlace,
 		moreBelow,
 		nearestInDirection,
 		panDelta,
@@ -896,7 +895,11 @@
 		return true;
 	}
 
-	/** 선택 핀 이름표가 지도 밖으로 잘리거나 카운터·컨트롤 밑에 깔리지 않게 가로로 옮긴다(F4-1). 지도가 움직일 때마다(bounds_changed·idle) */
+	/**
+	 * 선택 핀 이름표 자리(지도가 움직일 때마다 — bounds_changed·idle·배치 뒤). 아래(기본, 지도 끝이면 가로로 안쪽·말줄임 F4-1) →
+	 * 핀 위 → 왼쪽 → 오른쪽 중 처음 맞는 자리, 모두 안 되면 통째로 숨긴다(§25 보충 6 (A), labelPlace).
+	 * 맞는 자리는 §25 보충 5 규칙 그대로: 카드·시트와 안 겹침, 다른 핀 몸통·묶음 원과 안 겹침, 지도·카운터·컨트롤 자리 밖 아님, 부분 라벨 없음
+	 */
 	function fitLabel() {
 		const lab = box?.querySelector<HTMLElement>('.rm-pin.sel .rm-lab');
 		const pin = lab?.parentElement;
@@ -905,36 +908,37 @@
 		if (!b.width) return;
 		const r = pin.getBoundingClientRect();
 		lab.style.maxWidth = '';
-		const map = { w: b.width, h: b.height, top: cardTop(b), ctl: ctlZone(b), cnt: counterBox(b) };
-		const f = labelFit(r.left + r.width / 2 - b.left, lab.offsetWidth, {
-			top: r.bottom + 1 - b.top,
-			mapW: b.width,
-			map
-		});
-		lab.style.setProperty('--lab-dx', `${f.dx}px`);
-		if (f.maxW != null) lab.style.maxWidth = `${f.maxW}px`;
-		// 일부만 보이거나 핀에서 떨어지거나 다른 핀(점수 숫자가 든 몸통·묶음 원)에 얹히면 통째로 숨긴다(§25 보충 5 (1)·(2), labelShown)
-		// 숫자 글자 상자만 보면 dock 1024×700처럼 라벨이 79 핀 머리·별에 붙어 앉는 것을 놓쳐 몸통 전체로 본다
 		const rel = (q: DOMRect) => ({
 			left: q.left - b.left,
 			top: q.top - b.top,
 			right: q.right - b.left,
 			bottom: q.bottom - b.top
 		});
-		const cx = r.left + r.width / 2 - b.left;
-		const lw = f.maxW ?? lab.offsetWidth;
-		const lt = r.bottom + 1 - b.top;
-		const labR = {
-			left: cx - lw / 2 + f.dx,
-			right: cx + lw / 2 + f.dx,
-			top: lt,
-			bottom: lt + lab.offsetHeight
-		};
+		const sh = pin.querySelector('svg.sh');
+		const body = sh ? rel(sh.getBoundingClientRect()) : rel(r);
+		const map = { w: b.width, h: b.height, top: cardTop(b), ctl: ctlZone(b), cnt: counterBox(b) };
+		// 다른 핀(점수 숫자가 든 몸통 전체)·묶음 원 — 숫자 글자 상자만 보면 79 핀 머리·별에 얹히는 것을 놓친다(aa4324d)
 		const scores = [...box.querySelectorAll<Element>('.rm-pin:not(.sel) svg.sh, .rm-cl .d')].map(
 			(e) => rel(e.getBoundingClientRect())
 		);
 		const card = cardPos && iwEl ? rel(iwEl.getBoundingClientRect()) : null;
-		lab.classList.toggle('hid', !labelShown(labR, cx, { card, scores }));
+		const p = labelPlace(
+			{
+				cx: r.left + r.width / 2 - b.left,
+				btnBottom: r.bottom - b.top,
+				body,
+				w: lab.offsetWidth,
+				h: lab.offsetHeight
+			},
+			{ map, card, scores }
+		);
+		lab.classList.toggle('hid', !p);
+		if (!p) return;
+		lab.classList.add('pl');
+		lab.dataset.side = p.side;
+		lab.style.setProperty('--lab-x', `${Math.round(p.left - (r.left - b.left))}px`);
+		lab.style.setProperty('--lab-y', `${Math.round(p.top - (r.top - b.top))}px`);
+		if (p.maxW != null) lab.style.maxWidth = `${p.maxW}px`;
 	}
 
 	function placeCardSoon() {
@@ -1757,8 +1761,8 @@
 		position: absolute;
 		left: 50%;
 		top: calc(100% + 1px);
-		/* 지도 끝에서 잘리지 않게 --lab-dx만큼 옮기고, 지도보다 길면 말줄임(F4-1, fitLabel) */
-		transform: translateX(calc(-50% + var(--lab-dx, 0px)));
+		/* 자리를 정하기 전 기본: 버튼 아래 가운데. 정한 뒤는 .pl(아래·핀 위·왼쪽·오른쪽, 지도 끝이면 안쪽·말줄임 — fitLabel) */
+		transform: translateX(-50%);
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
@@ -1771,6 +1775,12 @@
 		box-shadow: 0 1px 4px rgb(16 24 40 / 0.3);
 		pointer-events: none;
 		z-index: 2;
+	}
+	/* 자리를 정한 뒤(fitLabel): 핀 버튼 왼쪽 위 기준 (--lab-x, --lab-y) — 아래·핀 위·왼쪽·오른쪽(§25 보충 6 (A)) */
+	.rm-map :global(.rm-lab.pl) {
+		left: 0;
+		top: 0;
+		transform: translate(var(--lab-x, 0px), var(--lab-y, 0px));
 	}
 	.rm-map :global(.rm-lab.hid) {
 		visibility: hidden;
