@@ -22,11 +22,14 @@
 		type BriefingQuery
 	} from '$lib/routing/listQuery';
 	import {
+		WEEKLY_REPORT_KIND,
 		briefingDetailPath,
 		dateParts,
+		formatBriefingPeriod,
 		groupByMonth,
 		headlineText
 	} from '$lib/routing/briefings';
+	import Badge from '$lib/components/ui/Badge.svelte';
 
 	type BriefingListItem = PageData['briefings']['items'][number];
 
@@ -153,13 +156,26 @@
 			{#snippet item(b: BriefingListItem)}
 				{@const path = briefingDetailPath(b)}
 				{@const d = dateParts(b.report_date)}
-				{@const hl = headlineText(b.headline)}
+				{@const hl = headlineText(b.headline, b.summary)}
+				{@const weekly = b.kind === WEEKLY_REPORT_KIND}
+				{@const period = weekly ? formatBriefingPeriod(b.period_start, b.period_end) : null}
 				{#snippet row()}
 					<span class="date-col num">
 						{#if d}<b>{d.day}</b><span>{d.month}월 {d.weekday}</span>{:else}{b.report_date}{/if}
 					</span>
 					<span class="body">
-						<span class="headline" class:missing={hl.missing}>{hl.text}</span>
+						{#if weekly}
+							<span class="kind-row">
+								<Badge>주간</Badge>{#if period}<span class="period num">{period}</span>{/if}
+							</span>
+						{/if}
+						{#if hl.source === 'summary'}<span class="from-summary">요약에서 발췌</span>{/if}
+						<span
+							class="headline"
+							class:excerpt={hl.source === 'summary'}
+							class:missing={hl.source === 'none'}
+							data-source={hl.source}>{hl.text}</span
+						>
 						{#if b.tags.length}
 							<span class="tags">
 								{#each uniqueValues(b.tags) as t (t)}<Tag>{t}</Tag>{/each}
@@ -283,6 +299,27 @@
 	.headline.missing {
 		color: var(--color-muted);
 		font-weight: 400;
+	}
+	/* §28-A A-1: 요약에서 가져온 문구 — UI 15 보통 굵기 보조색, 위에 13 라벨 */
+	.headline.excerpt {
+		font-size: var(--text-base);
+		font-weight: 400;
+		color: var(--color-muted);
+	}
+	.from-summary {
+		font-size: var(--text-sm);
+		color: var(--color-subtle);
+		margin-bottom: -4px;
+	}
+	.kind-row {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 6px;
+	}
+	.period {
+		font-size: var(--text-sm);
+		color: var(--color-muted);
 	}
 	.tags {
 		display: flex;
