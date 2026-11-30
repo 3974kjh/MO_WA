@@ -1092,6 +1092,8 @@ describe('ComplexMap 카드 본문·하단·도킹(디자이너 F3)', () => {
 			const lab = pin.querySelector('.rm-lab') as HTMLElement;
 			expect(lab.classList.contains('hid'), `${y} hid`).toBe(y === 110);
 			expect(pin.classList.contains('sel')).toBe(true);
+			// 선택 확대 재생(120ms, §25 보충 7)이 끝난 값으로
+			await new Promise((res) => setTimeout(res, 200));
 			const sh = getComputedStyle(pin.querySelector('svg.sh') as Element).transform;
 			expect(new DOMMatrix(sh).a, `${y} scale`).toBeCloseTo(1.14, 2);
 			expect(getComputedStyle(pin.querySelector('svg .fl') as Element).strokeWidth).toBe('3px');
