@@ -90,4 +90,17 @@ describe('IP-1 PrinciplesPage', () => {
 		expect(document.querySelector('.change')?.textContent).toContain('이번 판에서 바뀐 것');
 		expect(document.querySelector('.change strong')?.textContent).toBe('시장관 일치 점검');
 	});
+	it('목차 막대 n/N의 분모 = 시트에 실제로 보이는 목차 항목 수(개정 이력 포함)', async () => {
+		render(PrinciplesPage, { props: { data: data() } });
+		const bar = document.querySelector<HTMLButtonElement>('.jumpbar')!;
+		const total = Number(bar.querySelector('.jb-n')!.textContent!.split('/')[1]);
+		bar.click();
+		await new Promise((r) => setTimeout(r, 300));
+		const sheetLinks = [...document.querySelectorAll('.toc.in-sheet a')];
+		expect(sheetLinks.length).toBe(total);
+		expect(total).toBe(15);
+		expect(sheetLinks.at(-1)?.textContent).toContain('개정 이력');
+		// 오른쪽 목차 카드도 같은 목록
+		expect(document.querySelectorAll('.pr-toc .toc a').length).toBe(total);
+	});
 });

@@ -24,6 +24,7 @@
 	import type { PrinciplesPageData } from '$lib/principles/types';
 	import BuyPlanFields from './BuyPlanFields.svelte';
 	import RichText from './RichText.svelte';
+	import { buildPrinciplesToc, tocName, tocProgress } from '$lib/principles/toc';
 
 	let { data, base = '/principles' }: { data: PrinciplesPageData; base?: string } = $props();
 
@@ -54,53 +55,18 @@
 		(doc?.sections ?? []).filter((s) => s.changed).map((s) => (s.n !== null ? `${s.n}절` : s.short))
 	);
 
-	type TocItem = {
-		id: string;
-		tn: string;
-		label: string;
-		sub?: boolean;
-		grp?: boolean;
-		icon?: boolean;
-		changed?: boolean;
-	};
-	let toc = $derived.by(() => {
-		const items: TocItem[] = [];
-		const s = doc?.sections ?? [];
-		for (const x of s.filter((x) => x.kind !== 'appendix')) {
-			items.push({
-				id: x.id,
-				tn: x.n !== null ? String(x.n) : '',
-				label: x.short,
-				changed: x.changed
-			});
-			if (x.id === 'sec-8' && showPlan)
-				items.push({ id: 'sec-8-plan', tn: '', label: '계획서 필수 항목', sub: true });
-		}
-		const appx = s.find((x) => x.kind === 'appendix') ?? data.appendix?.section;
-		if (appx)
-			items.push({
-				id: 'appendix-profile',
-				tn: '부록',
-				label: appx.short,
-				grp: true,
-				changed: appx.changed
-			});
-		items.push({ id: 'history', tn: '', label: '개정 이력', icon: true, grp: !appx });
-		return items;
-	});
+	// 목차 카드·시트·목차 막대 'n/N'은 같은 목록 하나(toc)에서 나온다(Nit 1)
+	let toc = $derived(
+		buildPrinciplesToc(doc?.sections ?? [], {
+			showPlan,
+			appendix: data.appendix?.section ?? null
+		})
+	);
 	let curId = $state<string | null>(null);
-	let cur = $derived(toc.find((t) => t.id === curId) ?? toc[0]);
-	let curIdx = $derived(
-		Math.max(
-			0,
-			toc.findIndex((t) => t.id === cur?.id)
-		)
-	);
-	let curName = $derived(
-		cur
-			? `${cur.tn && !cur.grp ? `${cur.tn}. ` : cur.grp && cur.tn ? `${cur.tn} ` : ''}${cur.label}`
-			: ''
-	);
+	let prog = $derived(tocProgress(toc, curId));
+	let cur = $derived(prog.cur);
+	let curName = $derived(tocName(cur));
+
 	let sheetOpen = $state(false);
 	let retrying = $state(false);
 
@@ -174,6 +140,7 @@
 				<a
 					href="#{t.id}"
 					aria-current={cur?.id === t.id ? 'location' : undefined}
+					class:cur-parent={prog.parentId === t.id}
 					onclick={(e) => (inSheet ? onSheetToc(e, t.id) : onToc(e, t.id))}
 				>
 					<span class="tn num"
@@ -217,7 +184,7 @@
 		onclick={() => (sheetOpen = true)}
 	>
 		<Icon icon={List} size={20} /><span class="jb-l">목차</span><span class="jb-cur">{curName}</span
-		><span class="jb-n num">{curIdx + 1}/{toc.length}</span><Icon icon={ChevronDown} size={18} />
+		><span class="jb-n num">{prog.n}/{prog.total}</span><Icon icon={ChevronDown} size={18} />
 	</button>
 
 	<div class="pr-grid">
@@ -771,6 +738,10 @@
 	.toc :global(a:hover) {
 		background: var(--color-surface-2);
 		color: var(--color-text);
+	}
+	/* 현재가 하위 항목(계획서 필수 항목)이면 부모 8절은 액센트 글자색만(배경 없음 — Nit 2) */
+	.toc :global(a.cur-parent) {
+		color: var(--color-accent);
 	}
 	.toc :global(a[aria-current='location']) {
 		background: var(--color-accent-soft);
