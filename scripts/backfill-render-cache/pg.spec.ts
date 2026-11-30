@@ -103,6 +103,42 @@ describe.skipIf(!URL_)('backfill on a throwaway local PG', () => {
 			await db.query(`set session_replication_role = origin`);
 		}
 	}
+	/**
+	 * I-11: 끝나면 이 파일이 넣은 것을 모두 지운다 — OWNER·NOISE의 리포트·이력(불변 트리거 때문에 replica로) 다음
+	 * 두 auth.users 행(origin으로, 다른 표의 on delete cascade가 돈다). 성공한 실행 뒤에도 빈 DB로 돌아간다.
+	 */
+	async function cleanupAll() {
+		const ids = [OWNER, NOISE];
+		await db.query(`set session_replication_role = replica`);
+		try {
+			await db.query(`delete from public.report_revisions where owner_id = any($1::uuid[])`, [ids]);
+			await db.query(`delete from public.reports where owner_id = any($1::uuid[])`, [ids]);
+		} finally {
+			await db.query(`set session_replication_role = origin`);
+		}
+		await db.query(`delete from auth.users where id = any($1::uuid[])`, [ids]);
+	}
+	/** public 표 중 owner_id·user_id 열에 OWNER·NOISE가 남은 표와 행 수 */
+	async function leftovers() {
+		const { rows: cols } = await db.query(
+			`select table_name, column_name from information_schema.columns
+			 where table_schema = 'public' and column_name in ('owner_id', 'user_id') and data_type = 'uuid'`
+		);
+		const out: Record<string, number> = {};
+		for (const c of cols) {
+			const { rows } = await db.query(
+				`select count(*)::int as n from public.${pg.escapeIdentifier(c.table_name)} where ${pg.escapeIdentifier(c.column_name)} = any($1::uuid[])`,
+				[[OWNER, NOISE]]
+			);
+			if (rows[0].n > 0) out[c.table_name] = rows[0].n;
+		}
+		const u = await db.query(
+			`select count(*)::int as n from auth.users where id = any($1::uuid[])`,
+			[[OWNER, NOISE]]
+		);
+		if (u.rows[0].n > 0) out['auth.users'] = u.rows[0].n;
+		return out;
+	}
 	async function seed() {
 		await wipe();
 		await db.query(`insert into auth.users (id) values ($1) on conflict do nothing`, [OWNER]);
@@ -215,7 +251,8 @@ describe.skipIf(!URL_)('backfill on a throwaway local PG', () => {
 		expect(order0).not.toEqual([...order0].sort()); // id 순서와 다르다(검사가 의미 있게)
 	}, 60_000);
 	afterAll(async () => {
-		await wipe().catch(() => {});
+		// 앞 테스트가 실패해도 이 파일의 행(OWNER·NOISE·두 사용자)은 남기지 않는다(I-11)
+		await cleanupAll().catch(() => {});
 		await db.end();
 		await live.end();
 	});
@@ -404,6 +441,14 @@ describe.skipIf(!URL_)('backfill on a throwaway local PG', () => {
 			const now = (await state()).find((x) => x.id === id(4))!;
 			expect(now.version).toBe(2);
 			expect(storedKey(now.body_blocks)).toBe(reportCacheKey({ id: id(4), version: 2 }));
+		}, 60_000);
+	});
+
+	describe('I-11 정리', () => {
+		it('끝나면 이 파일이 넣은 리포트·이력·사용자(OWNER·NOISE)가 하나도 남지 않는다', async () => {
+			expect(Object.keys(await leftovers()).length).toBeGreaterThan(0); // 정리 전에는 있다(검사가 의미 있게)
+			await cleanupAll();
+			expect(await leftovers()).toEqual({});
 		}, 60_000);
 	});
 });
