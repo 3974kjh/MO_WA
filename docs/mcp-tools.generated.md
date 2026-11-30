@@ -2179,6 +2179,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
       "type": "string"
     },
     "meta": {
+      "description": "kind별 메타(JSON). subtype='buy_plan'이면 원칙 8~12절 계획서 항목을 meta에 구조화해 쓴다(Q-33, 모든 키 선택; *=8절 필수 항목, 없으면 BP-W02): horizon*, max_weight_pct*, target_return_pct*, stop_line*, tranches*, min_interval_days, theses*, thesis_break_signals*, market_view. 점검은 모두 WARN이며 저장을 막지 않고 값을 바꾸거나 채우지 않는다: BP-W01 구조화된 계획서 항목이 없음 (TR-08-PLAN-FIELDS); BP-W02 필수 항목 없음 (TR-08-PLAN-FIELDS); BP-W03 항목 형식이 맞지 않음(값은 그대로 저장) (TR-08-PLAN-FIELDS); BP-W04 회차 비중 합이 100%가 아님 (TR-09-TRANCHE-SHAPE); BP-W05 회차 예정일이 앞 회차보다 늦지 않음 (TR-09-NO-MERGE); BP-W06 집행 조건이 없는 회차 (TR-09-TRANCHE-GATE); BP-W07 손절선이 원칙 제안 기준보다 느슨함 (TR-12-STOP-LINE); BP-W08 시장관 일치 점검 없음·미점검·반대인데 근거 없음 (TR-08-MARKET-VIEW). `alignment` 키는 종목 컨텍스트(R-VAL-R15)용이므로 시장관은 `market_view.alignment`에 쓴다.",
       "type": "object",
       "propertyNames": {
         "type": "string"

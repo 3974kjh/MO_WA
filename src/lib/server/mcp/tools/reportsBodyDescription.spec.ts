@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { BODY_MD_DESCRIPTION } from './reports';
+import { BUY_PLAN_WARN } from '$lib/schemas';
+import { BODY_MD_DESCRIPTION, BUY_PLAN_META_DESCRIPTION } from './reports';
 
 describe('upsert_report body_md 설명 (R-FMT-14, DESIGN §3-8)', () => {
 	it('규약 이름과 블록 이름이 들어 있다', () => {
@@ -14,5 +15,19 @@ describe('upsert_report body_md 설명 (R-FMT-14, DESIGN §3-8)', () => {
 			'utf8'
 		);
 		expect(doc).toContain('R-FMT-14');
+	});
+});
+
+describe('upsert_report meta 설명: buy_plan BP-W 목록 (O-6)', () => {
+	it('모든 BP-W ID가 설명과 생성 문서에 있다(상수에서 생성 → 어긋나지 않음)', () => {
+		const doc = readFileSync(
+			new URL('../../../../../docs/mcp-tools.generated.md', import.meta.url),
+			'utf8'
+		);
+		for (const id of Object.keys(BUY_PLAN_WARN)) {
+			expect(BUY_PLAN_META_DESCRIPTION).toContain(id);
+			expect(doc).toContain(id);
+		}
+		expect(BUY_PLAN_META_DESCRIPTION).toContain('저장을 막지 않');
 	});
 });

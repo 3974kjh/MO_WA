@@ -99,6 +99,23 @@ export const BUY_PLAN_WARN = {
 } as const satisfies Record<string, { clause: PrincipleClauseId; what: string }>;
 
 export type BuyPlanWarnId = keyof typeof BUY_PLAN_WARN;
+
+/**
+ * O-6(PM 결정 2026-11-30): MCP upsert_report `meta` 설명에 싣는 buy_plan 안내. 위 상수(필드 키·필수 키·BP-W 목록)에서
+ * **생성**하므로 코드와 어긋나지 않는다(문구 전용 — 검증·권한·저장 동작과 무관).
+ */
+export function buyPlanMetaGuide(): string {
+	const required = new Set<string>(BUY_PLAN_REQUIRED_KEYS);
+	const fields = BUY_PLAN_FIELD_KEYS.map((k) => (required.has(k) ? `${k}*` : k)).join(', ');
+	const warns = (Object.keys(BUY_PLAN_WARN) as BuyPlanWarnId[])
+		.map((id) => `${id} ${BUY_PLAN_WARN[id].what} (${BUY_PLAN_WARN[id].clause})`)
+		.join('; ');
+	return (
+		`subtype='buy_plan'이면 원칙 8~12절 계획서 항목을 meta에 구조화해 쓴다(Q-33, 모든 키 선택; *=8절 필수 항목, 없으면 BP-W02): ${fields}. ` +
+		`점검은 모두 WARN이며 저장을 막지 않고 값을 바꾸거나 채우지 않는다: ${warns}. ` +
+		'`alignment` 키는 종목 컨텍스트(R-VAL-R15)용이므로 시장관은 `market_view.alignment`에 쓴다.'
+	);
+}
 export type BuyPlanWarning = {
 	id: BuyPlanWarnId;
 	clause: PrincipleClauseId;

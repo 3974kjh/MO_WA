@@ -161,3 +161,20 @@ describe('Q-33 buy_plan meta — 구조와 WARN', () => {
 		expect(ids(m)).toEqual(['BP-W02', 'BP-W02', 'BP-W02', 'BP-W02', 'BP-W02', 'BP-W03', 'BP-W08']);
 	});
 });
+
+describe('O-6 buy_plan meta 안내(MCP 설명)는 코드 상수에서 생성', () => {
+	it('모든 BP-W ID·뜻·조항, 모든 필드 키(필수 *)를 담는다', async () => {
+		const { buyPlanMetaGuide, BUY_PLAN_WARN, BUY_PLAN_FIELD_KEYS, BUY_PLAN_REQUIRED_KEYS } =
+			await import('./buyPlanMeta');
+		const g = buyPlanMetaGuide();
+		for (const [id, w] of Object.entries(BUY_PLAN_WARN)) {
+			expect(g).toContain(`${id} ${w.what} (${w.clause})`);
+		}
+		for (const k of BUY_PLAN_FIELD_KEYS) {
+			const req = (BUY_PLAN_REQUIRED_KEYS as readonly string[]).includes(k);
+			expect(g).toContain(req ? `${k}*` : k);
+		}
+		expect(g).toContain('WARN');
+		expect(g).toContain('market_view.alignment');
+	});
+});

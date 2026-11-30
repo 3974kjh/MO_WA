@@ -29,7 +29,7 @@ import {
 	type ValidationMode,
 	type ValidationRule
 } from '$lib/server/domain/validation';
-import { readBuyPlanMeta } from '$lib/schemas';
+import { buyPlanMetaGuide, readBuyPlanMeta } from '$lib/schemas';
 import type { ReportRow } from '$lib/types/mowa.contract';
 import { McpToolError } from '../errors';
 import { assertReportKindScope, filterToolsByScopes } from '../scopes';
@@ -580,6 +580,9 @@ const sourceShape = z.object({
 export const BODY_MD_DESCRIPTION =
 	'Markdown body (GFM). R-FMT-14 리치 블록을 쓸 수 있다: `:::flow 제목`(단계 `- 제목 | 설명`, 강조 `- ! …` 1개, 갈림길 `- ? 질문` + 하위 `- 예 → 제목 | 설명`, 노드 40·갈래 4까지), `:::kpi`(`- 라벨: 값 · 보조`, 최대 8, 등락은 부호 `+1.39%`/`−5.21%`), `:::tranche 제목`(`- 1회차 | 10% | 조건`, 최대 10), `> [!NOTE|TIP|IMPORTANT|WARNING|CAUTION]`, 배지 `[[매수|매도|익절|손절|룰상 금지|완료|관망|보유|관찰 후보|대기|추정]]`(쓴 곳에만 붙고 자동 배지 없음), 체크리스트 `- [ ]`/`- [x]`. 블록 안에 블록을 넣을 수 없다(중첩 불가, 바깥 블록이 먼저 닫힘). 닫는 `:::`가 없는 블록, 형식이 틀리거나 상한을 넘은 항목, 모르는 블록과 Mermaid는 그림 없이 글자로 보인다(내용은 사라지지 않음). summary·headline은 평문이다(R-FMT-02/09).';
 
+/** O-6: buy_plan meta 항목·BP-W 경고 목록(코드 상수에서 생성, 설명 문자열만) */
+export const BUY_PLAN_META_DESCRIPTION = `kind별 메타(JSON). ${buyPlanMetaGuide()}`;
+
 function registerUpsertReport(reg: ToolRegistrationContext): void {
 	registerAuditedTool(reg, {
 		name: 'upsert_report',
@@ -609,7 +612,7 @@ function registerUpsertReport(reg: ToolRegistrationContext): void {
 			tags: z.array(z.string()).optional(),
 			tickers: z.array(z.string()).optional(),
 			status: z.string().optional().describe("'draft' | 'published'"),
-			meta: z.record(z.string(), z.unknown()).optional(),
+			meta: z.record(z.string(), z.unknown()).optional().describe(BUY_PLAN_META_DESCRIPTION),
 			source_ref: z.record(z.string(), z.unknown()).optional(),
 			body_blocks: z.unknown().optional().describe('무시됨 — 서버가 렌더 캐시를 생성'),
 			bodyBlocks: z.unknown().optional().describe('무시됨 — 서버가 렌더 캐시를 생성'),
