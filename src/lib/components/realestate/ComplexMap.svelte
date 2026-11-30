@@ -35,7 +35,7 @@
 		anchoredPan,
 		autoPanDy,
 		cardHitsCtl,
-		clearPan,
+		prePan,
 		compactCard,
 		coversPin,
 		dockBodyShort,
@@ -951,8 +951,8 @@
 		if (isPc.current && cardItem) {
 			// 이미 시트면 다시 밀지 않는다(닫아도 원위치하지 않음 — F3-3)
 			if (docked) return;
-			// 카운터·줌·전체 보기를 비킨 자리에서 판정한다(§25 보충 4 (a)·F4-1) — 시트로 가면 dockPan이 같은 규칙으로 민다
-			const c = clearPan(g, geom);
+			// 터치 영역을 지도 안으로(Info-1)·카운터·줌·전체 보기를 비킨 자리에서 판정한다(§25 보충 4 (a)·F4-1) — 시트로 가면 dockPan이 같은 규칙으로 민다
+			const c = prePan(g, geom);
 			const q = { ...g, x: g.x + c.x, y: g.y + c.y };
 			if (!shouldDock(q, { h: iwEl.offsetHeight }, geom)) {
 				const d = anchoredPan(g, { h: iwEl.offsetHeight }, geom);

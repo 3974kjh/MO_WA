@@ -335,12 +335,29 @@ export function anchoredPan(
 	card: { h: number },
 	map: MapGeom
 ): { x: number; y: number } {
-	const c = clearPan(pin, map);
+	const c = prePan(pin, map);
 	const q = { ...pin, x: pin.x + c.x, y: pin.y + c.y };
 	const dy = autoPanDy(q, card, map, true);
 	const q2 = { ...q, y: q.y + dy };
 	const c2 = clearPan(q2, map);
 	return { x: c.x + c2.x, y: c.y + dy + c2.y };
+}
+/**
+ * 후속 3 리뷰 Info-1: 지도 끝에 걸친 선택 핀의 터치 영역(44)을 지도 안으로 — 위(top ≥ 0)·좌우(0 … w). 시트 경로(dockPanBy)와 같은 규칙.
+ * 아래 끝은 카드 자리 규칙(autoPanDy)이 맡는다. 이미 안이면 0(멱등). anchoredPan은 맨 앞(prePan)에서 한 번 — 그 뒤 세로 이동·비키기는
+ * 터치 영역을 지도 밖으로 내보내지 않는다(geometry.spec 끝 구간 스윕)
+ */
+export function insidePan(pin: PinGeom, map: { w: number }): { x: number; y: number } {
+	const t = touchBox(pin);
+	const x = t.left < 0 ? -t.left : t.right > map.w ? map.w - t.right : 0;
+	return { x: outward(x), y: outward(t.top < 0 ? -t.top : 0) };
+}
+/** 앵커 카드 판정 전에 먼저 미는 양: 터치 영역을 지도 안으로(Info-1) → 카운터·컨트롤 비키기(clearPan). 카드 높이와 무관 */
+export function prePan(pin: PinGeom, map: MapGeom): { x: number; y: number } {
+	const i = insidePan(pin, map);
+	const p = { ...pin, x: pin.x + i.x, y: pin.y + i.y };
+	const c = clearPan(p, map);
+	return { x: i.x + c.x, y: i.y + c.y };
 }
 /**
  * 시트가 열리면 선택 핀을 미는 양(px, +는 오른쪽·아래로). 핀 터치 영역을 시트 위 남은 영역의 세로 가운데에 두되,

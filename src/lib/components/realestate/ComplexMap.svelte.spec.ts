@@ -930,11 +930,13 @@ describe('ComplexMap 카드 본문·하단·도킹(디자이너 F3)', () => {
 		hi.r.unmount();
 	});
 	it('§25 보충 4 (a)·F4-1: 앵커 카드 자동 팬 뒤 선택 핀 터치 영역(44)은 카운터·줌·전체 보기와 8px 이상 — 컨트롤 줄 오른쪽 끝 핀은 컨트롤 폭 + 핀 폭/2 + 16 안쪽으로 가로 이동', async () => {
-		// 오른쪽 끝(x≈940, 끝 y≈100: 줌·전체 보기 밑) · 카운터 밑(x≈60, 끝 y≈40) · 컨트롤 아래 오른쪽 끝(x≈940, y≈600: 그대로)
+		// 오른쪽 끝(x≈940, 끝 y≈100: 줌·전체 보기 밑) · 카운터 밑(x≈60, 끝 y≈40) · 컨트롤 아래 오른쪽 끝(x≈940, y≈600:
+		// 버튼 940 … 984가 지도 오른쪽 960을 넘어 안쪽으로만 — 후속 3 리뷰 Info-1) · 컨트롤 아래 안쪽(x≈900, y≈600: 그대로)
 		const cases = [
 			{ x: 940, y: 100, moved: true },
 			{ x: 60, y: 40, moved: true },
-			{ x: 940, y: 600, moved: false }
+			{ x: 940, y: 600, moved: true },
+			{ x: 900, y: 600, moved: false }
 		];
 		for (const k of cases) {
 			const sdk = fakeSdk();
@@ -950,6 +952,11 @@ describe('ComplexMap 카드 본문·하단·도킹(디자이너 F3)', () => {
 			const p = { l: pr.left + mx, r: pr.right + mx, t: pr.top + my, b: pr.bottom + my };
 			expect(pr.width, 'touch 44').toBe(44);
 			expect(mx !== 0 || my !== 0, `${k.x},${k.y} moved`).toBe(k.moved);
+			// Info-1: 민 뒤 터치 영역은 지도 안(위·좌우)
+			expect(p.l, `${k.x},${k.y} left`).toBeGreaterThanOrEqual(b.left);
+			expect(p.r, `${k.x},${k.y} right`).toBeLessThanOrEqual(b.right);
+			expect(p.t, `${k.x},${k.y} top`).toBeGreaterThanOrEqual(b.top);
+			if (k.x === 940 && k.y === 600) expect(Math.abs(my)).toBe(0);
 			const ctls = host.querySelector('.ctls') as HTMLElement;
 			const targets = [
 				host.querySelector('[data-testid="map-count"]') as HTMLElement,

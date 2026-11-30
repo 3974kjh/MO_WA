@@ -6,6 +6,8 @@ import {
 	cardHitsCtl,
 	CARD_W,
 	clearPan,
+	insidePan,
+	prePan,
 	compactCard,
 	coversPin,
 	ctlRowMaxX,
@@ -663,8 +665,8 @@ describe('§25 보충 5 — 라벨 통째 숨김·카드–컨트롤 겹침 0', 
 					for (const tear of [true, false]) {
 						const q = { x, y, tear, pinH: tear ? 43 : 0 };
 						const ch = Math.min(399, Math.max(160, mm.h - mm.top - 36));
-						// 앱 autoPan과 같은 순서: 카운터·컨트롤 비키기(clearPan) → 그 자리에서 도킹 판정 → anchoredPan
-						const c = clearPan(q, mm);
+						// 앱 autoPan과 같은 순서: 지도 안으로·카운터·컨트롤 비키기(prePan) → 그 자리에서 도킹 판정 → anchoredPan
+						const c = prePan(q, mm);
 						if (shouldDock({ ...q, x: q.x + c.x, y: q.y + c.y }, { h: ch }, mm)) continue;
 						const d = anchoredPan(q, { h: ch }, mm);
 						const q2 = { ...q, x: q.x + d.x, y: q.y + d.y };
@@ -710,5 +712,52 @@ describe('§25 보충 5 — 라벨 통째 숨김·카드–컨트롤 겹침 0', 
 						expect.fail(JSON.stringify({ w, cx, top, f }));
 				}
 		expect(n).toBeGreaterThan(4000);
+	});
+});
+
+describe('후속 3 리뷰 Info-1 — 앵커 경로도 선택 핀 터치 영역(44)을 지도 안에', () => {
+	const MAPS = [
+		{ w: 415, h: 468, top: 76, ctl: { w: 60, bottom: 148 }, cnt: { right: 213 } },
+		{ w: 565, h: 488, top: 76, ctl: { w: 60, bottom: 148 }, cnt: { right: 213 } },
+		{ w: 960, h: 900, top: 76, ctl: { w: 60, bottom: 148 }, cnt: { right: 213 } }
+	];
+	it('insidePan: 위(top ≥ 0)·좌우(0 … w)로만, 이미 안이면 0(멱등)', () => {
+		const m = MAPS[0];
+		const dot = { tear: false, pinH: 0 };
+		const tear = { tear: true, pinH: 50 };
+		expect(insidePan({ x: 10, y: 200, ...dot }, m)).toEqual({ x: 12, y: 0 });
+		expect(insidePan({ x: 405, y: 200, ...dot }, m)).toEqual({ x: -12, y: 0 });
+		expect(insidePan({ x: 200, y: 10, ...dot }, m)).toEqual({ x: 0, y: 12 });
+		// 물방울: 끝에서 위로 max(44, 50×1.14 = 57)
+		expect(insidePan({ x: 200, y: 40, ...tear }, m)).toEqual({ x: 0, y: 17 });
+		expect(insidePan({ x: 200, y: 300, ...tear }, m)).toEqual({ x: 0, y: 0 });
+		for (const q of [
+			{ x: -30, y: -30, ...dot },
+			{ x: 430, y: 5, ...tear }
+		]) {
+			const d = insidePan(q, m);
+			expect(insidePan({ ...q, x: q.x + d.x, y: q.y + d.y }, m)).toEqual({ x: 0, y: 0 });
+		}
+	});
+	it('anchoredPan: 지도 끝에 걸친 핀(끝 바깥 −30 … 지도 밖 +30)도 민 뒤 터치 영역은 지도 안, 카운터·컨트롤과 겹침 0 — 3크기 × 물방울·동그라미', () => {
+		let edge = 0;
+		for (const m of MAPS)
+			for (let x = -30; x <= m.w + 30; x += 6)
+				for (let y = -20; y <= m.h - 40; y += 12)
+					for (const tear of [true, false]) {
+						const q = { x, y, tear, pinH: tear ? 43 : 0 };
+						const ch = Math.min(399, Math.max(160, m.h - m.top - 36));
+						const c = prePan(q, m);
+						if (shouldDock({ ...q, x: q.x + c.x, y: q.y + c.y }, { h: ch }, m)) continue;
+						const d = anchoredPan(q, { h: ch }, m);
+						const q2 = { ...q, x: q.x + d.x, y: q.y + d.y };
+						const t = touchBox(q2);
+						const hits = touchHits(q2, m);
+						if (t.left < 0 || t.right > m.w || t.top < 0 || hits.cnt || hits.ctl)
+							expect.fail(JSON.stringify({ m: m.w, q, d, t, hits }));
+						const t0 = touchBox(q);
+						if (t0.left < 0 || t0.right > m.w || t0.top < 0) edge++;
+					}
+		expect(edge).toBeGreaterThan(500);
 	});
 });
