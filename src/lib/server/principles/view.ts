@@ -6,6 +6,7 @@ import type { RenderedReport } from '$lib/markdown/types';
 import {
 	PROFILE_APPENDIX_ON_CURRENT,
 	PROFILE_SECTION_TITLE,
+	SPLIT_B_PRE_KEY,
 	changedSectionKeys,
 	charCount,
 	memoInfo,
@@ -14,7 +15,7 @@ import {
 } from '$lib/principles/doc';
 import type { PrincipleVersionItem, PrinciplesPageData } from '$lib/principles/types';
 import { pickPrincipleVersion, type PrincipleVersionMeta } from '$lib/principles/versions';
-import { bHeadOf } from './mdParts';
+import { bHeadOfVersion } from './mdParts';
 import { profileAppendix, shapePrinciplesDoc } from './shape';
 
 /** 픽스처·테스트 편의용(목록 메타 + 원문). 운영은 메타 목록 + readBodies로 필요한 판만 읽는다 */
@@ -36,9 +37,15 @@ export const EMPTY_PRINCIPLES: PrinciplesPageData = {
 	changedFromPrev: []
 };
 
-function safeChanged(a: string, b: string): string[] {
+/**
+ * 두 판의 바뀐 절 키. B 머리말 판정은 렌더러와 같은 토큰으로(F3-4 Nit-2) — 판 id별로 기억해 같은 판은 다시 파싱하지 않는다
+ * (tip4 리뷰 L-4). 판마다 원문은 그대로이므로 원문 → 판 id로 되찾는다.
+ */
+function safeChanged(a: { id: string; md: string }, b: { id: string; md: string }): string[] {
 	try {
-		return changedSectionKeys(a, b, bHeadOf); // B 머리말 판정은 렌더러와 같은 토큰으로(F3-4 Nit-2)
+		return changedSectionKeys(a.md, b.md, (m) =>
+			m === a.md ? bHeadOfVersion(a.id, m) : bHeadOfVersion(b.id, m)
+		);
 	} catch {
 		return []; // '바뀜' 계산 실패 → 칩 없이 조용히(§27-7)
 	}
@@ -81,12 +88,18 @@ export async function buildPrinciplesView(
 		isCurrent: r.id === current.id
 	});
 
-	const changed =
-		isCurrent || !has(selected) || !has(current) ? [] : safeChanged(md(selected), md(current));
-	const changedFromPrev =
-		isCurrent && prev && has(current) && has(prev) ? safeChanged(md(current), md(prev)) : [];
+	const vm = (r: PrincipleVersionMeta) => ({ id: r.id, md: md(r) });
+	let changed =
+		isCurrent || !has(selected) || !has(current) ? [] : safeChanged(vm(selected), vm(current));
+	let changedFromPrev =
+		isCurrent && prev && has(current) && has(prev) ? safeChanged(vm(current), vm(prev)) : [];
 
 	const rendered = await readBody(selected);
+	// 렌더러가 원문을 그리지 못하면(크기 초과·오류 폴백) 화면에 B 머리말 절이 없으므로 그 키는 넣지 않는다(리뷰 Info-2)
+	if (!rendered || rendered.fallback) {
+		changed = changed.filter((k) => k !== SPLIT_B_PRE_KEY);
+		changedFromPrev = changedFromPrev.filter((k) => k !== SPLIT_B_PRE_KEY);
+	}
 	const doc = rendered ? shapePrinciplesDoc(rendered, { changed }) : null;
 	if (doc?.memo) {
 		const info = memoInfo(md(selected));

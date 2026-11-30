@@ -6,6 +6,7 @@ import { fixturePrincipleRows } from '$lib/fixtures/principles';
 import { renderReport } from '$lib/server/markdown/render';
 import { APPENDIX_SEARCH_LIMIT, REDIRECT_TO_CURRENT, buildPrinciplesView } from './view';
 import type { PrincipleVersionMeta } from '$lib/principles/versions';
+import { SPLIT_B_PRE_KEY } from '$lib/principles/doc';
 
 const [cur, old] = fixturePrincipleRows();
 function rows(nOlder: number) {
@@ -71,5 +72,62 @@ describe('IP-1 buildPrinciplesView 원문 읽기 범위(Info-1)', () => {
 		expect(v.current?.chars).toBeNull();
 		expect(v.changedFromPrev).toEqual([]);
 		expect(v.appendix).toBeNull();
+	});
+	describe('렌더러 폴백이면 B 머리말 바뀜 키 없음(tip4 리뷰 Info-2)', () => {
+		const ab = (pre: string) =>
+			`# A. 요약\n\n## 1. a\n\nq\n\n# B. 상세\n\n${pre}\n\n## 2. b\n\nr\n`;
+		const twoBodies = (curMd: string, oldMd: string) => {
+			const meta: PrincipleVersionMeta[] = [
+				{ ...cur, summary: null },
+				{ ...old, id: 'info2-old', summary: null }
+			];
+			const body = new Map([
+				[cur.id, curMd],
+				['info2-old', oldMd]
+			]);
+			return {
+				meta,
+				readBodies: async (ids: string[]) => new Map(ids.map((id) => [id, body.get(id)!])),
+				body
+			};
+		};
+		it('정상 렌더: B 머리말만 바뀌면 그 키가 있다(대조)', async () => {
+			const { meta, readBodies, body } = twoBodies(ab('머리 하나'), ab('머리 둘'));
+			const v = await buildPrinciplesView(
+				meta,
+				null,
+				async (r) => renderReport(body.get(r.id)!),
+				readBodies,
+				{ appendixOnCurrent: false }
+			);
+			if (v === REDIRECT_TO_CURRENT) throw new Error('unexpected');
+			expect(v.changedFromPrev).toEqual([SPLIT_B_PRE_KEY]);
+		});
+		it('렌더 오류 폴백: 키 없음', async () => {
+			const { meta, readBodies, body } = twoBodies(ab('머리 하나'), ab('머리 둘'));
+			const v = await buildPrinciplesView(
+				meta,
+				null,
+				async (r) => ({ ...renderReport(body.get(r.id)!), fallback: 'render-error' as const }),
+				readBodies,
+				{ appendixOnCurrent: false }
+			);
+			if (v === REDIRECT_TO_CURRENT) throw new Error('unexpected');
+			expect(v.changedFromPrev).not.toContain(SPLIT_B_PRE_KEY);
+		});
+		it('크기 상한 초과(렌더러 too-large): 키 없음 — bHeadOf도 파싱 없이 null', async () => {
+			const pad = '\n\n' + 'ㄱ'.repeat(70 * 1024); // 3바이트 × 70K > 200KB
+			const { meta, readBodies, body } = twoBodies(ab('머리 하나') + pad, ab('머리 둘') + pad);
+			const v = await buildPrinciplesView(
+				meta,
+				null,
+				async (r) => renderReport(body.get(r.id)!),
+				readBodies,
+				{ appendixOnCurrent: false }
+			);
+			if (v === REDIRECT_TO_CURRENT) throw new Error('unexpected');
+			expect(renderReport(body.get(cur.id)!).fallback).toBe('too-large');
+			expect(v.changedFromPrev).not.toContain(SPLIT_B_PRE_KEY);
+		});
 	});
 });
