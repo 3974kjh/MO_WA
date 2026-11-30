@@ -577,10 +577,26 @@ describe('ComplexMap 카드', () => {
 
 const frames = () => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
 /** PC 카드 하나를 지정한 지도 크기로 띄운다(가짜 SDK 좌표식에서 핀은 ~(201, 201)) */
-async function mountSized(w: number, h: number, sdk = fakeSdk(), lng = 126.567) {
+async function mountSized(
+	w: number,
+	h: number,
+	sdk = fakeSdk(),
+	lng = 126.567,
+	o: { lat?: number; extra?: Partial<LocatedItem> } = {}
+) {
 	await page.viewport(1280, 900);
 	// 가짜 마커: 왼쪽 = (경도 − 126.5) × 3000px, 위 = (38 − 위도) × 3000px
-	const items = [item({ id: 'east', name: '동쪽', lat: 37.933, lng, tier: 'target', score: 80.4 })];
+	const items = [
+		item({
+			id: 'east',
+			name: '동쪽',
+			lat: o.lat ?? 37.933,
+			lng,
+			tier: 'target',
+			score: 80.4,
+			...o.extra
+		})
+	];
 	const m = await mount(
 		{ items, selectedId: 'east', watchHref: (id: string) => `/w?c=${id}` },
 		sdk
@@ -608,9 +624,17 @@ async function mountSized(w: number, h: number, sdk = fakeSdk(), lng = 126.567) 
 	return { ...m, host, bx, card, bd: card.querySelector('.bd') as HTMLElement };
 }
 
+const LONG_BODY: Partial<LocatedItem> = {
+	address:
+		'경기도 파주시 와석순환로 101번길 4 (목동동, 아주 긴 도로명 주소 예시) 1동 101호 '.repeat(3),
+	priceAsOf: '2026-11-04'
+};
+const LONG_NAME = '힐스테이트 운정 더 센트럴 스카이 파크뷰 2차 아파트';
+
 describe('ComplexMap 카드 본문·하단·도킹(디자이너 F3)', () => {
 	it('F3-1: 넘치면 하단 24px 페이드, 끝까지 내리면 없어진다 · 스크롤 영역 role=region, aria-label="{이름} 단지 상세", tabindex=0 · 스크롤바 숨김', async () => {
-		const { r, card, bd } = await mountSized(960, 360);
+		// 이 높이에선 F3-4 머리(F4-2) — 본문(주소·기준일)이 길어 머리 모양에서도 넘친다
+		const { r, card, bd } = await mountSized(960, 360, fakeSdk(), 126.567, { extra: LONG_BODY });
 		const bdw = card.querySelector('.bdw') as HTMLElement;
 		expect(bd.getAttribute('role')).toBe('region');
 		expect(bd.getAttribute('aria-label')).toBe('동쪽 단지 상세');
@@ -763,9 +787,11 @@ describe('ComplexMap 카드 본문·하단·도킹(디자이너 F3)', () => {
 		flushSync();
 		await frames();
 		flushSync();
-		expect(bd.scrollHeight).toBeGreaterThan(bd.clientHeight);
-		expect(bd.getAttribute('tabindex')).toBe('0');
-		expect(card.querySelector('.bdw')!.classList.contains('more')).toBe(true);
+		// 낮아진 지도: 보통 모양에선 점수·가격이 페이드 아래라 F3-4 머리로(F4-2) — 넘침·탭 정지·페이드는 그 모양에서 다시 잰다
+		expect(card.classList.contains('cmp')).toBe(true);
+		const over = bd.scrollHeight - bd.clientHeight > 1;
+		expect(bd.hasAttribute('tabindex')).toBe(over);
+		expect(card.querySelector('.bdw')!.classList.contains('more')).toBe(over);
 		const n = sdk.calls.panArgs.length;
 		await new Promise((res) => setTimeout(res, 600));
 		expect(sdk.calls.panArgs.length).toBe(n);
@@ -775,7 +801,101 @@ describe('ComplexMap 카드 본문·하단·도킹(디자이너 F3)', () => {
 		await frames();
 		flushSync();
 		expect(bd.hasAttribute('tabindex')).toBe(false);
+		// 다시 높아지면 보통 모양으로(앞서 잰 보통 모양 값으로 판정 — 되풀이 없음)
+		expect(card.classList.contains('cmp')).toBe(false);
 		r.unmount();
+	});
+	it('F4-2: 앵커 카드는 점수·가격이 페이드 아래로 숨는 낮은 지도에서 F3-4 머리(제목 1줄 + 점수, 등급 칩 + 실거래 중앙값) — 높은 지도는 보통 모양', async () => {
+		const extra = { medPrice: 63700, ...LONG_BODY };
+		const lo = await mountSized(960, 360, fakeSdk(), 126.567, { extra });
+		expect(lo.card.classList.contains('dock')).toBe(false);
+		expect(lo.card.classList.contains('cmp')).toBe(true);
+		expect(lo.card.classList.contains('pending')).toBe(false);
+		const hd = lo.card.querySelector('.hd') as HTMLElement;
+		expect(hd.querySelector('h3')!.getAttribute('title')).toBe('동쪽');
+		const sc = hd.querySelector('[data-testid="dock-score"]') as HTMLElement;
+		expect(sc.textContent?.replace(/\s/g, '')).toBe('80.4/100');
+		const sub = lo.card.querySelector('.dsub') as HTMLElement;
+		expect(sub.textContent).toContain('실거래 중앙값');
+		// 점수·가격은 스크롤 본문 밖(첫 화면에 늘 보임), 카드 안에 온전히
+		expect(lo.bd.querySelector('.sc, .kv, .gb')).toBeNull();
+		const cr = lo.card.getBoundingClientRect();
+		for (const e of [sc, sub.querySelector('.v') as HTMLElement]) {
+			const q = e.getBoundingClientRect();
+			expect(q.top).toBeGreaterThanOrEqual(cr.top);
+			expect(q.bottom).toBeLessThanOrEqual(cr.bottom);
+		}
+		lo.r.unmount();
+		const hi = await mountSized(960, 900, fakeSdk(), 126.567, { extra });
+		expect(hi.card.classList.contains('cmp')).toBe(false);
+		expect(hi.card.querySelector('[data-testid="dock-score"]')).toBeNull();
+		// 보통 모양: 점수·가격 줄이 본문 보이는 칸(페이드 위) 안
+		const br = hi.bd.getBoundingClientRect();
+		const fade = hi.card.querySelector('.bdw.more') ? 24 : 0;
+		for (const e of [...hi.bd.querySelectorAll<HTMLElement>('.sc, .kv')])
+			expect(e.getBoundingClientRect().bottom).toBeLessThanOrEqual(br.bottom - fade + 0.5);
+		hi.r.unmount();
+	});
+	it('§25 보충 4 (a)·F4-1: 앵커 카드 자동 팬 뒤 선택 핀 터치 영역(44)은 카운터·줌·전체 보기와 8px 이상 — 컨트롤 줄 오른쪽 끝 핀은 컨트롤 폭 + 핀 폭/2 + 16 안쪽으로 가로 이동', async () => {
+		// 오른쪽 끝(x≈940, 끝 y≈100: 줌·전체 보기 밑) · 카운터 밑(x≈60, 끝 y≈40) · 컨트롤 아래 오른쪽 끝(x≈940, y≈600: 그대로)
+		const cases = [
+			{ x: 940, y: 100, moved: true },
+			{ x: 60, y: 40, moved: true },
+			{ x: 940, y: 600, moved: false }
+		];
+		for (const k of cases) {
+			const sdk = fakeSdk();
+			const { r, bx, host } = await mountSized(960, 900, sdk, 126.5 + k.x / 3000, {
+				lat: 38 - k.y / 3000
+			});
+			const b = bx.getBoundingClientRect();
+			const pin = host.querySelector('.rm-pin[aria-pressed="true"]') as HTMLElement;
+			const pr = pin.getBoundingClientRect();
+			// 가짜 SDK는 panBy로 핀을 옮기지 않는다 → 민 양을 더해 최종 자리
+			const mx = -sdk.calls.panArgs.reduce((a, p) => a + p.x, 0);
+			const my = -sdk.calls.panArgs.reduce((a, p) => a + p.y, 0);
+			const p = { l: pr.left + mx, r: pr.right + mx, t: pr.top + my, b: pr.bottom + my };
+			expect(pr.width, 'touch 44').toBe(44);
+			expect(mx !== 0 || my !== 0, `${k.x},${k.y} moved`).toBe(k.moved);
+			const ctls = host.querySelector('.ctls') as HTMLElement;
+			const targets = [
+				host.querySelector('[data-testid="map-count"]') as HTMLElement,
+				...ctls.querySelectorAll<HTMLElement>('button')
+			];
+			for (const e of targets) {
+				const q = e.getBoundingClientRect();
+				const dx = Math.max(q.left - p.r, p.l - q.right, 0);
+				const dy = Math.max(q.top - p.b, p.t - q.bottom, 0);
+				expect(
+					Math.hypot(dx, dy),
+					`${k.x},${k.y} ↔ ${e.getAttribute('aria-label') ?? 'count'}`
+				).toBeGreaterThanOrEqual(8);
+			}
+			if (k.x === 940 && k.y === 100) {
+				// F4-1: 중심 ≤ 지도 폭 − 컨트롤 폭(지도 오른쪽 끝 ~ 컨트롤 왼쪽 끝) − 핀 폭/2(20) − 16, 가로로만
+				const foot = b.right - ctls.getBoundingClientRect().left;
+				expect((p.l + p.r) / 2 - b.left).toBeLessThanOrEqual(b.width - foot - 20 - 16 + 0.5);
+				expect(my || 0).toBe(0);
+			}
+			r.unmount();
+		}
+	});
+	it('F4-1 이름표: 선택 핀 이름표는 지도 끝에서 잘리지 않게 옮겨 지도 안(여백 8)에 온전히', async () => {
+		for (const x of [950, 12, 480]) {
+			const { r, bx, host } = await mountSized(960, 900, fakeSdk(), 126.5 + x / 3000, {
+				lat: 38 - 600 / 3000,
+				extra: { name: LONG_NAME }
+			});
+			const b = bx.getBoundingClientRect();
+			const lab = host.querySelector('.rm-pin[aria-pressed="true"] .rm-lab') as HTMLElement;
+			expect(lab.textContent).toBe(LONG_NAME);
+			const q = lab.getBoundingClientRect();
+			expect(q.left, `${x} left`).toBeGreaterThanOrEqual(b.left + 7.5);
+			expect(q.right, `${x} right`).toBeLessThanOrEqual(b.right - 7.5);
+			// 가운데 핀은 옮기지 않는다
+			if (x === 480) expect(lab.style.getPropertyValue('--lab-dx')).toBe('0px');
+			r.unmount();
+		}
 	});
 	it('F3-4 리뷰 L-1: 시트를 연 뒤 선택 핀은 카운터·줌 컨트롤 밑에 들어가지 않는다(시트 위 · 지도 안)', async () => {
 		// 핀 가로 자리: 카운터 쪽(x≈30) · 가운데(x≈200) · 줌 컨트롤 쪽(x≈330) × 1024×600·1024×700급 지도 높이
@@ -847,6 +967,32 @@ describe('ComplexMap 카드 본문·하단·도킹(디자이너 F3)', () => {
 			r.unmount();
 		} finally {
 			window.matchMedia = origMM;
+		}
+	});
+	it('tip4 리뷰 L-2: reduced-motion(전역 0.01ms 전환)에서 시트인 채 폭을 줄여 다시 정해도 닫기 버튼 포커스가 body로 떨어지지 않는다', async () => {
+		// 앱 전역 reduced-motion 규칙과 같은 모양: 모든 속성 0.01ms 전환 → 숨김이 풀린 직후 visibility가 아직 hidden
+		const st = document.createElement('style');
+		st.textContent =
+			'.rm-map *, .rm-map *::before, .rm-map *::after { transition-duration: 0.01ms !important; }';
+		document.head.append(st);
+		try {
+			const { r, card, host, bx } = await mountSized(380, 600);
+			expect(card.classList.contains('dock')).toBe(true);
+			const x = card.querySelector('button.x') as HTMLElement;
+			x.focus();
+			expect(document.activeElement).toBe(x);
+			for (const el of [host, bx]) el.style.width = '330px';
+			for (let i = 0; i < 8; i++) {
+				await frames();
+				flushSync();
+			}
+			await new Promise((res) => setTimeout(res, 300));
+			await frames();
+			expect(card.classList.contains('pending')).toBe(false);
+			expect(document.activeElement).toBe(x);
+			r.unmount();
+		} finally {
+			st.remove();
 		}
 	});
 	it('Nit-1: 시트인 채 PC→태블릿으로 줄이면 .dock·탭 정지가 남지 않고, 다시 PC로 오면 시트로 다시 정한다', async () => {

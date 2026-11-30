@@ -32,11 +32,16 @@
 	import MapPinOff from '@lucide/svelte/icons/map-pin-off';
 	import { CLUSTER_MAX_ZOOM, clusterByDistance, worldPixel } from '$lib/maps/cluster';
 	import {
+		anchoredPan,
 		autoPanDy,
+		clearPan,
+		compactCard,
+		coversPin,
 		dockBodyShort,
 		dockMaxH,
 		dockPanBy,
 		isDir,
+		labelFit,
 		moreBelow,
 		nearestInDirection,
 		panDelta,
@@ -128,6 +133,17 @@
 	let dockMax = $state(0);
 	/** 시트를 카운터·컨트롤 한도까지 올려도 본문이 120px보다 작으면 [네이버 지도에서 보기] 줄을 본문 안으로(L-1) */
 	let dockLinkIn = $state(false);
+	/**
+	 * 낮은 PC 지도의 앵커 카드: 보통 모양에서 점수·실거래 중앙값이 페이드 아래로 숨으면(또는 보이는 본문 < 120)
+	 * 시트와 같은 F3-4 머리(제목 1줄 + 점수, 다음 줄 등급 칩 + 가격)로(디자이너 §25 보충 4 F4-2).
+	 * 판정은 보통 모양에서 잰 값(fullM)으로만 — 단지를 바꾸면 새로 잰다
+	 */
+	let compact = $state(false);
+	let fullM: { chrome: number; bodyH: number; keyBottom: number } | null = null;
+	/** 놓은 카드가 핀을 가려 자동 팬을 다시 한 횟수(단지마다, L-3) */
+	let coverRetry = 0;
+	/** 머리 행에 점수·둘째 줄을 올린 모양(시트 또는 F4-2 앵커 카드) */
+	const headUp = $derived(docked || compact);
 	/** 카드 본문 스크롤 영역(F3-1): 넘치면 tabindex=0, 아래에 더 있으면 24px 페이드 */
 	let bdEl = $state<HTMLDivElement>();
 	let bdMore = $state(false);
@@ -367,6 +383,8 @@
 					if (stackIds && zoomLevel < CLUSTER_MAX_ZOOM) onstack?.(null);
 					render();
 				}),
+				// 지도가 움직이는 동안에도 선택 핀 이름표를 지도 안에(F4-1)
+				n.Event.addListener(map, 'bounds_changed', () => requestAnimationFrame(fitLabel)),
 				n.Event.addListener(map, 'idle', () => {
 					render();
 					if (!panActive) placeCardSoon();
@@ -481,6 +499,7 @@
 			}
 		}
 		markerCount = ents.size;
+		fitLabel();
 		syncExpanded();
 		syncStops();
 		if (activeId && !box.contains(document.activeElement)) focusPin(activeId);
@@ -624,11 +643,13 @@
 		const r = e.el.getBoundingClientRect();
 		const b = box.getBoundingClientRect();
 		const z = PIN_SIZE[it.tier];
+		const lab = e.el.querySelector<HTMLElement>('.rm-lab');
 		return {
 			x: r.left + r.width / 2 - b.left,
 			y: (z.tear ? r.bottom : r.top + r.height / 2) - b.top,
 			tear: z.tear,
-			pinH: z.tear ? z.sh : 0
+			pinH: z.tear ? z.sh : 0,
+			labH: lab?.offsetHeight || undefined
 		};
 	}
 
@@ -674,6 +695,9 @@
 	function resetCard() {
 		docked = false;
 		dockLinkIn = false;
+		compact = false;
+		fullM = null;
+		coverRetry = 0;
 		revealSeq++; // 앞 시트의 스크롤 뒤 재계산은 취소
 		if (untrack(() => cardPos?.cls === 'dock')) cardPos = null;
 	}
@@ -733,13 +757,33 @@
 	function restoreFocus() {
 		const f = focusBack;
 		if (!f) return;
-		focusBack = null;
+		// 숨어 있던 요소의 포커스는 브라우저가 다음 렌더링 갱신(rAF 뒤)에 푼다 → 그 뒤(rAF 안 setTimeout)에 돌려준다
 		void tick().then(() =>
-			requestAnimationFrame(() => {
-				const a = document.activeElement;
-				if (f.isConnected && (!a || a === document.body)) f.focus({ preventScroll: true });
-			})
+			requestAnimationFrame(() =>
+				setTimeout(() => {
+					if (focusBack !== f) return;
+					// 그사이 다시 숨었으면(시트·머리 모양 전환 대기) 다음 배치까지 기억해 둔다
+					if (!cardPos || (cardPos.cls === 'dock') !== docked) return;
+					focusBack = null;
+					focusSoon(f, 4);
+				})
+			)
 		);
+	}
+	/**
+	 * 카드가 다시 보이면 기억한 요소로 포커스를 돌린다. 지금 포커스가 없거나(body) 그 요소 자체이거나(Chrome은 숨었던 요소를
+	 * 늦게 blur한다) 카드 밖 지도 안이면 돌려주고, 카드 안 다른 곳·지도 밖(사용자가 옮김)이면 두지 않는다(리뷰 L-2).
+	 * 막 숨김이 풀린 요소는 visibility 전환(전역 reduced-motion 0.01ms 포함)이 끝날 때까지 focus()가 무시되므로
+	 * 프레임마다 다시 확인한다(최대 tries번)
+	 */
+	let focusSeq = 0;
+	function focusSoon(f: HTMLElement, tries: number, seq = focusSeq) {
+		if (!f.isConnected || seq !== focusSeq) return;
+		const a = document.activeElement;
+		const free = !a || a === document.body || a === f || (!iwEl?.contains(a) && box?.contains(a));
+		if (!free) return;
+		if (a !== f) f.focus({ preventScroll: true });
+		if (tries > 1) requestAnimationFrame(() => setTimeout(() => focusSoon(f, tries - 1, seq)));
 	}
 
 	function placeCardNow() {
@@ -755,6 +799,18 @@
 			cardPos = null;
 			return;
 		}
+		if (decideCompact()) {
+			// 머리 모양이 바뀌면 카드 높이가 달라지므로 숨겼다가(포커스는 기억) 그 모양으로 다시 민 뒤 놓는다(한 번 — fullM 고정)
+			keepFocus();
+			cardPos = null;
+			void tick().then(() =>
+				requestAnimationFrame(() => {
+					autoPan();
+					placeCardNow();
+				})
+			);
+			return;
+		}
 		if (isPc.current && docked && cardItem) {
 			dockMax = dockMaxH(b.height, Math.max(cardTop(b), ctlZone(b)?.bottom ?? 0), dockChrome());
 			cardPos = { cls: 'dock', left: 0, top: 0 };
@@ -766,8 +822,65 @@
 						{ w: b.width, h: b.height, top: cardTop(b), ctl: ctlZone(b), cnt: counterBox(b) }
 					)
 				: { cls: 'down', left: 0, top: 0 };
-		requestAnimationFrame(updMore);
+		// 판정 뒤 카드 높이가 달라져(내용·글꼴이 늦게 그려짐) 옆 자리 카드가 핀을 가리면 자동 팬·도킹 판정을 한 번 더
+		// (tip4 리뷰 L-3: reduced-motion 1280×1000에서 시트 → 다른 단지 'l' 카드가 핀을 가린 채 남던 것). 단지마다 최대 2번
+		if (
+			isPc.current &&
+			cardItem &&
+			!docked &&
+			cardPos &&
+			(cardPos.cls === 'l' || cardPos.cls === 'r') &&
+			coverRetry < 2 &&
+			coversPin(cardPos, iwEl.offsetHeight, g)
+		) {
+			coverRetry++;
+			replaceSoon();
+		}
+		requestAnimationFrame(() => {
+			updMore();
+			fitLabel();
+		});
 		restoreFocus();
+	}
+
+	/** F4-2 판정을 다시 하고 바뀌었으면 true. 보통 모양일 때만 잰다(머리 모양에선 앞서 잰 값) */
+	function decideCompact(): boolean {
+		let want = false;
+		if (isPc.current && !docked && cardItem && iwEl && bdEl && iwMax) {
+			if (!compact) {
+				const w = bdEl.parentElement;
+				const top = bdEl.getBoundingClientRect().top - bdEl.scrollTop;
+				const keys = [...bdEl.querySelectorAll<HTMLElement>('.sc, .kv')];
+				fullM = {
+					chrome: w ? iwEl.offsetHeight - w.offsetHeight : 0,
+					bodyH: bdEl.scrollHeight,
+					keyBottom: Math.max(0, ...keys.map((k) => k.getBoundingClientRect().bottom - top))
+				};
+			}
+			if (fullM) want = compactCard({ maxH: iwMax, ...fullM });
+		}
+		if (want === compact) return false;
+		compact = want;
+		return true;
+	}
+
+	/** 선택 핀 이름표가 지도 밖으로 잘리거나 카운터·컨트롤 밑에 깔리지 않게 가로로 옮긴다(F4-1). 지도가 움직일 때마다(bounds_changed·idle) */
+	function fitLabel() {
+		const lab = box?.querySelector<HTMLElement>('.rm-pin.sel .rm-lab');
+		const pin = lab?.parentElement;
+		if (!lab || !pin) return;
+		const b = box.getBoundingClientRect();
+		if (!b.width) return;
+		const r = pin.getBoundingClientRect();
+		lab.style.maxWidth = '';
+		const map = { w: b.width, h: b.height, top: cardTop(b), ctl: ctlZone(b), cnt: counterBox(b) };
+		const f = labelFit(r.left + r.width / 2 - b.left, lab.offsetWidth, {
+			top: r.bottom + 1 - b.top,
+			mapW: b.width,
+			map
+		});
+		lab.style.setProperty('--lab-dx', `${f.dx}px`);
+		if (f.maxW != null) lab.style.maxWidth = `${f.maxW}px`;
 	}
 
 	function placeCardSoon() {
@@ -784,25 +897,33 @@
 		if (isPc.current && cardItem) {
 			// 이미 시트면 다시 밀지 않는다(닫아도 원위치하지 않음 — F3-3)
 			if (docked) return;
-			if (shouldDock(g, { h: iwEl.offsetHeight }, geom)) {
-				keepFocus(); // 시트로 바꾸는 동안 카드가 잠깐 숨는다(pending) — 카드 안 포커스는 다시 보이면 돌려준다
-				docked = true;
-				// 시트가 그려진 높이로: 핀을 시트 위 남은 영역의 세로 가운데로(panBy는 즉시 이동 — reduced-motion도 그대로)
-				void tick().then(() =>
-					requestAnimationFrame(async () => {
-						placeCardNow();
-						// 한도까지 올려도 본문이 120 미만이면 링크 줄을 본문으로 옮기고 그 높이로 다시(한 방향 — 되풀이 없음, L-1)
-						if (docked && !dockLinkIn && hasMapLink && dockBodyShort(dockMax, dockChrome())) {
-							dockLinkIn = true;
-							await tick();
-							placeCardNow();
-						}
-						dockPan();
-						revealDock();
-					})
-				);
+			// 카운터·줌·전체 보기를 비킨 자리에서 판정한다(§25 보충 4 (a)·F4-1) — 시트로 가면 dockPan이 같은 규칙으로 민다
+			const c = clearPan(g, geom);
+			const q = { ...g, x: g.x + c.x, y: g.y + c.y };
+			if (!shouldDock(q, { h: iwEl.offsetHeight }, geom)) {
+				const d = anchoredPan(g, { h: iwEl.offsetHeight }, geom);
+				// 핀을 (d.x, d.y)만큼 옮기려면 지도 중심을 반대로 민다
+				if (d.x || d.y) map.panBy(new ns!.Point(-d.x || 0, -d.y || 0));
 				return;
 			}
+			keepFocus(); // 시트로 바꾸는 동안 카드가 잠깐 숨는다(pending) — 카드 안 포커스는 다시 보이면 돌려준다
+			docked = true;
+			compact = false; // 시트는 원래 F3-4 머리
+			// 시트가 그려진 높이로: 핀을 시트 위 남은 영역의 세로 가운데로(panBy는 즉시 이동 — reduced-motion도 그대로)
+			void tick().then(() =>
+				requestAnimationFrame(async () => {
+					placeCardNow();
+					// 한도까지 올려도 본문이 120 미만이면 링크 줄을 본문으로 옮기고 그 높이로 다시(한 방향 — 되풀이 없음, L-1)
+					if (docked && !dockLinkIn && hasMapLink && dockBodyShort(dockMax, dockChrome())) {
+						dockLinkIn = true;
+						await tick();
+						placeCardNow();
+					}
+					dockPan();
+					revealDock();
+				})
+			);
+			return;
 		}
 		const dy = autoPanDy(g, { h: iwEl.offsetHeight }, geom, isPc.current);
 		// 핀을 dy만큼 내리려면 지도 중심을 반대로 민다
@@ -873,6 +994,7 @@
 		const it = hasCard ? (cardItem?.id ?? 'stack') : null;
 		// 단지가 바뀌면 카드 자리부터 다시 정한다(도킹 여부도 그 자리의 카드 높이로 새로).
 		// 앞 단지의 시트 모양(.dock)이 남아 있으면 그 높이로 재게 되므로 자리를 비우고(숨김) 카드 모양으로 다시 잰다
+		focusSeq++; // 앞 카드의 늦은 포커스 되돌리기도 취소
 		focusBack = null; // 다른 단지로 바뀌면 앞 카드의 포커스는 돌려주지 않는다
 		resetCard();
 		if (!it || !iwEl) return;
@@ -892,6 +1014,13 @@
 			resetCard();
 			if (hasCard && iwEl) replaceSoon();
 			else updMore();
+		});
+	});
+	// 카드 상한(iwMax)이 바뀌면(지도 높이 — 크기 감시보다 늦게 올 수 있다) F4-2 머리 판정·자리를 다시
+	$effect(() => {
+		void iwMax;
+		untrack(() => {
+			if (cardItem && isPc.current && !docked && iwEl && !panActive) placeCardSoon();
 		});
 	});
 	// 본문 칸 크기가 바뀌면(시트 상한·창 크기·내용) 넘침·페이드를 다시 잰다(Nit-1)
@@ -1190,6 +1319,7 @@
 		{#if cardItem}
 			<div
 				class="iw {cardPos?.cls ?? ''}"
+				class:cmp={headUp}
 				class:pending={!cardPos || (cardPos.cls === 'dock') !== docked}
 				role="group"
 				aria-labelledby="rm-iw-t"
@@ -1202,15 +1332,15 @@
 					: undefined}
 			>
 				<div class="hd">
-					<h3 id="rm-iw-t" tabindex="-1" data-card-title title={docked ? cardItem.name : undefined}>
+					<h3 id="rm-iw-t" tabindex="-1" data-card-title title={headUp ? cardItem.name : undefined}>
 						{cardItem.name}
 					</h3>
-					{#if docked}<ComplexInfo item={cardItem} part="score" />{/if}
+					{#if headUp}<ComplexInfo item={cardItem} part="score" />{/if}
 					<button type="button" class="x" aria-label="닫기" onclick={() => deselect(true)}
 						><X size={20} aria-hidden="true" /></button
 					>
 				</div>
-				{#if docked}<div class="dsub"><ComplexInfo item={cardItem} part="sub" /></div>{/if}
+				{#if headUp}<div class="dsub"><ComplexInfo item={cardItem} part="sub" /></div>{/if}
 				<div class="bdw" class:more={bdMore}>
 					<!-- 스크롤 영역은 키보드로 내릴 수 있게 넘칠 때만 탭 정지(F3-1, WCAG 2.1.1) -->
 					<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
@@ -1222,7 +1352,7 @@
 						bind:this={bdEl}
 						onscroll={updMore}
 					>
-						<ComplexInfo item={cardItem} link={false} part={docked ? 'body' : 'all'} />
+						<ComplexInfo item={cardItem} link={false} part={headUp ? 'body' : 'all'} />
 						{#if linkInBody}<div class="lkrow"><NaverLink item={cardItem} /></div>{/if}
 					</div>
 				</div>
@@ -1523,8 +1653,11 @@
 		position: absolute;
 		left: 50%;
 		top: calc(100% + 1px);
-		transform: translateX(-50%);
+		/* 지도 끝에서 잘리지 않게 --lab-dx만큼 옮기고, 지도보다 길면 말줄임(F4-1, fitLabel) */
+		transform: translateX(calc(-50% + var(--lab-dx, 0px)));
 		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
 		background: #fff;
 		color: var(--pin-ink);
 		border-radius: var(--radius-xs);
@@ -1774,21 +1907,22 @@
 		.iw.dock::after {
 			display: none;
 		}
-		/* F3-4: 시트 제목 행 = 1줄 말줄임 제목 · 점수 · 닫기(맨 오른쪽), 둘째 줄 = 등급 칩 + 실거래 중앙값 */
-		.iw.dock > .hd {
+		/* F3-4: 시트 제목 행 = 1줄 말줄임 제목 · 점수 · 닫기(맨 오른쪽), 둘째 줄 = 등급 칩 + 실거래 중앙값.
+		   낮은 지도의 앵커 카드도 같은 머리(.cmp, §25 보충 4 F4-2) */
+		.iw.cmp > .hd {
 			align-items: center;
 		}
-		.iw.dock > .hd h3 {
+		.iw.cmp > .hd h3 {
 			flex: 1 1 auto;
 			min-width: 0;
 			white-space: nowrap;
 			overflow: hidden;
 			text-overflow: ellipsis;
 		}
-		.iw.dock > .hd .x {
+		.iw.cmp > .hd .x {
 			margin-top: 0;
 		}
-		.iw.dock > .dsub {
+		.iw.cmp > .dsub {
 			flex: none;
 		}
 	}

@@ -1,20 +1,30 @@
 import { describe, expect, it } from 'vitest';
 import {
+	anchoredPan,
 	ARROW_INSET,
 	autoPanDy,
 	CARD_W,
+	clearPan,
+	compactCard,
 	coversPin,
+	ctlRowMaxX,
 	DOCK_CARD_W,
 	DOCK_BODY_MIN,
 	DOCK_GAP,
+	DOCK_LAB_GAP,
 	dockBodyShort,
 	dockMaxH,
 	dockPanBy,
+	FADE_H,
+	labelFit,
 	moreBelow,
 	nearestInDirection,
 	panDelta,
 	placeCard,
 	shouldDock,
+	touchBox,
+	touchHits,
+	TOUCH_CLEAR,
 	type Box
 } from './geometry';
 import { autoPanDyA94, placeCardA94 } from './geometry.a94c545e.testdata';
@@ -369,6 +379,8 @@ describe('카드 자리·자동 이동(PC)', () => {
 	});
 	it('F3-3 판정 ②: 자동 팬 뒤 옆 카드가 핀을 가리는 자리만 도킹 — 실제 PC 지도 3크기에서 예전 핀 가림 자리와 정확히 같다', () => {
 		const got: Record<string, { dock: number; covered: number }> = {};
+		let labCases = 0;
+		let labCovered = 0;
 		for (const [name, m] of REAL) {
 			const c = { dock: 0, covered: 0 };
 			const ch = capped(399, m);
@@ -381,28 +393,36 @@ describe('카드 자리·자동 이동(PC)', () => {
 				c.covered += +n.coversPin;
 				if (d) {
 					// 도킹 뒤: 시트(55% 상한 · 본문 120 몫으로 카운터·컨트롤 한도까지 올린 경우 둘 다)를 놓고 핀을 민다 →
-					// 핀 몸통이 시트 위·지도 안에 온전히, 카운터·컨트롤 자리(+8 여백) 밑에도 안 들어감(F3-4 리뷰 L-1)
+					// 핀 터치 영역(44)이 시트 위·지도 안에 온전히, 카운터·컨트롤 자리(+8 여백) 밑에도 안 들어감
+					// (F3-4 리뷰 L-1, §25 보충 4 (a)) · 컨트롤 줄에선 중심이 F4-1 한도 안쪽
 					const reserve = Math.max(m.top, ctl.bottom);
-					for (const sheetH of [dockMaxH(m.h, reserve), dockMaxH(m.h, reserve, 9999)]) {
-						const d1 = dockPanBy(q, sheetH, m);
-						const q2 = { ...q, x: q.x + d1.x, y: q.y + d1.y };
-						const half = q.tear ? 20 : 16;
-						const top = q.tear ? q2.y - q.pinH * 1.14 : q2.y - 16;
-						const bottom = q.tear ? q2.y : q2.y + 16;
-						const underCnt = q2.x - half < cnt.right && top < m.top;
-						const underCtl = q2.x + half > m.w - ctl.w && top < ctl.bottom;
-						const again = dockPanBy(q2, sheetH, m);
-						if (
-							!(top >= 8 && bottom <= m.h - DOCK_GAP - sheetH) ||
-							underCnt ||
-							underCtl ||
-							q2.x - half < 0 ||
-							q2.x + half > m.w ||
-							again.x !== 0 ||
-							Math.abs(again.y) > 1
-						)
-							expect.fail(JSON.stringify({ name, q, q2, sheetH, underCnt, underCtl, again }));
-					}
+					for (const sheetH of [dockMaxH(m.h, reserve), dockMaxH(m.h, reserve, 9999)])
+						for (const labH of [undefined, 28]) {
+							const ql = { ...q, labH };
+							const d1 = dockPanBy(ql, sheetH, m);
+							const q2 = { ...q, x: q.x + d1.x, y: q.y + d1.y };
+							const t = touchBox(q2);
+							const hits = touchHits(q2, m);
+							const underCnt = hits.cnt;
+							const underCtl = hits.ctl || (t.top < ctl.bottom && q2.x > ctlRowMaxX(q2, m));
+							const again = dockPanBy({ ...q2, labH }, sheetH, m);
+							if (labH) {
+								// tip4 리뷰 L-1: 이름표(버튼 아래 1px, 높이 28)도 시트 위(간격 4)에 — 들어갈 자리가 있으면
+								const lb = (q.tear ? q2.y : q2.y + 22) + 1 + labH;
+								labCases++;
+								if (lb > m.h - DOCK_GAP - sheetH - DOCK_LAB_GAP) labCovered++;
+							}
+							if (
+								!(t.top >= 8 && t.bottom <= m.h - DOCK_GAP - sheetH) ||
+								underCnt ||
+								underCtl ||
+								t.left < 0 ||
+								t.right > m.w ||
+								again.x !== 0 ||
+								Math.abs(again.y) > 1
+							)
+								expect.fail(JSON.stringify({ name, q, q2, sheetH, underCnt, underCtl, again }));
+						}
 				}
 			}
 			got[name] = c;
@@ -410,6 +430,9 @@ describe('카드 자리·자동 이동(PC)', () => {
 		expect(got['1024×700'].dock).toBeGreaterThan(0);
 		expect(got['1280×720'].dock).toBeGreaterThan(0);
 		expect(got['1040×900'].dock).toBe(0);
+		// 이름표 가림: 55% 시트·한도까지 올린 시트 모두에서 0(468·488 높이 지도엔 이름표까지 들어갈 자리가 있다)
+		expect(labCases).toBeGreaterThan(1000);
+		expect(labCovered).toBe(0);
 	});
 	it('F3-3 시트 높이: 지도의 55%(최소 200), 단 카운터·컨트롤 아래 끝(+8)은 가리지 않음 · auto-pan 목표 = 시트 위 남은 영역의 세로 가운데', () => {
 		expect(dockMaxH(468)).toBe(257);
@@ -440,18 +463,160 @@ describe('카드 자리·자동 이동(PC)', () => {
 		const tear = { tear: true, pinH: 43 };
 		const a = dockPanBy({ x: 100, y: 400, ...tear }, sheet, g);
 		expect(a.x).toBe(0);
-		expect(400 + a.y - 43 * 1.14).toBeGreaterThanOrEqual(76);
+		expect(400 + a.y - 49).toBeGreaterThanOrEqual(76); // 터치 높이 max(44, 43×1.14)
 		expect(400 + a.y).toBeLessThanOrEqual(160);
-		// 컨트롤 가로 자리(남은 높이 12 < 핀)의 핀은 카운터와 컨트롤 사이 빈 가로 자리로 옮겨 위(8)부터 가운데로
+		// 컨트롤 가로 자리(남은 높이 12 < 핀)의 핀은 카운터와 컨트롤 사이 빈 가로 자리로 옮겨 위(8)부터 가운데로.
+		// 오른쪽 한도 = F4-1 (지도 폭 − 컨트롤 폭 52 − 핀 폭/2 20 − 16) — 터치 한도(415 − 60 − 22)보다 안쪽
 		const b = dockPanBy({ x: 390, y: 400, ...tear }, sheet, g);
-		expect(390 + b.x).toBe(415 - 60 - 20);
-		expect(400 + b.y - 43 * 1.14).toBeGreaterThanOrEqual(8);
+		expect(390 + b.x).toBe(415 - 52 - 20 - 16);
+		expect(400 + b.y - 49).toBeGreaterThanOrEqual(8);
 		expect(400 + b.y).toBeLessThanOrEqual(160);
 		// 빈 가로 자리가 없는 좁은 지도: 제 가로 자리(카운터 아래 76 … 234)에 들어가면 거기 가운데
 		const narrow = { w: 260, h: 468, top: 76, cnt: { right: 213 }, ctl: { w: 60, bottom: 148 } };
 		expect(dockPanBy({ x: 130, y: 400, ...dot }, 200, narrow)).toEqual({ x: 0, y: 155 - 400 });
 		// 어디에도 핀 높이가 안 남으면 위 예약(카운터·컨트롤 중 큰 쪽) 아래 가운데(가릴 수밖에 없음)
 		expect(dockPanBy({ x: 130, y: 400, ...dot }, 334, narrow)).toEqual({ x: 0, y: 124 - 400 });
+	});
+	// ── §25 보충 4: 핀 터치 영역 간격 (a)·오른쪽 끝 핀 F4-1·이름표·F4-2 ──
+	it('터치 영역: 가로 44, 물방울은 끝에서 위로 max(44, pinH×1.14), 그 밖은 중심 ±22', () => {
+		expect(touchBox({ x: 100, y: 200, tear: true, pinH: 50 })).toEqual({
+			left: 78,
+			right: 122,
+			top: 200 - 57,
+			bottom: 200
+		});
+		expect(touchBox({ x: 100, y: 200, tear: false, pinH: 0 })).toEqual({
+			left: 78,
+			right: 122,
+			top: 178,
+			bottom: 222
+		});
+		expect(TOUCH_CLEAR).toBe(8);
+	});
+	it('F4-1: 컨트롤 줄의 오른쪽 끝 핀은 중심이 지도 오른쪽에서 컨트롤 폭 + 핀 폭/2 + 16 안쪽으로 가로 이동', () => {
+		const m = { w: 415, h: 468, top: 76, ctl: { w: 60, bottom: 148 }, cnt: { right: 213 } };
+		const tear = { tear: true, pinH: 50 };
+		// 컨트롤 폭 = ctl.w − 8(여백) = 52 → 415 − 52 − 20 − 16 = 327
+		expect(ctlRowMaxX({ x: 0, y: 0, ...tear }, m)).toBe(327);
+		expect(ctlRowMaxX({ x: 0, y: 0, tear: false, pinH: 0 }, m)).toBe(331);
+		// dock-1024x700-fx0.9-fy0.2 자리(핀 x≈374, 끝 y≈120: 줌·전체 보기 밑)
+		const d = clearPan({ x: 374, y: 120, ...tear }, m);
+		expect(d).toEqual({ x: 327 - 374, y: 0 });
+		expect(touchHits({ x: 327, y: 120, ...tear }, m)).toEqual({ cnt: false, ctl: false });
+		// 터치 영역이 컨트롤 아래(ctl.bottom 아래)면 그대로 — 오른쪽 끝이라도 컨트롤에 안 깔림
+		expect(clearPan({ x: 400, y: 148 + 57, ...tear }, m)).toEqual({ x: 0, y: 0 });
+		expect(clearPan({ x: 400, y: 148 + 56, ...tear }, m).x).toBe(327 - 400);
+		// 멱등
+		expect(clearPan({ x: 327, y: 120, ...tear }, m)).toEqual({ x: 0, y: 0 });
+	});
+	it('(a) 카운터 자리에 걸린 터치 영역은 카운터 오른쪽(+22)과 아래(map.top) 중 덜 움직이는 쪽으로', () => {
+		const m = { w: 565, h: 488, top: 76, ctl: { w: 60, bottom: 148 }, cnt: { right: 213 } };
+		const dot = { tear: false, pinH: 0 };
+		// 카운터 오른쪽 끝 근처(오른쪽 10 < 아래 54) → 오른쪽
+		expect(clearPan({ x: 201, y: 44, ...dot }, m)).toEqual({ x: 213 + 22 - 201, y: 0 });
+		// 카운터 한가운데(오른쪽 135 > 아래 54) → 아래
+		expect(clearPan({ x: 100, y: 44, ...dot }, m)).toEqual({ x: 0, y: 76 + 22 - 44 });
+		expect(touchHits({ x: 100, y: 98, ...dot }, m).cnt).toBe(false);
+		expect(touchHits({ x: 100, y: 97, ...dot }, m).cnt).toBe(true);
+	});
+	it('(a)·F4-1 앵커 카드 자동 팬 뒤: 터치 영역이 카운터·컨트롤 자리(+8)와 안 겹치고, 컨트롤 줄 중심은 F4-1 한도 안쪽 — 실제 PC 지도 3크기 전 구간', () => {
+		const mm = (m: M) => ({ ...m, top: 76, cnt: { right: 213 }, ctl: { w: 60, bottom: 148 } });
+		let movedX = 0;
+		let movedCnt = 0;
+		let cases = 0;
+		for (const [name, m0] of REAL) {
+			const m = mm(m0);
+			const ch = capped(399, m);
+			for (const q of grid(m)) {
+				const d = anchoredPan(q, { h: ch }, m);
+				const q2 = { ...q, x: q.x + d.x, y: q.y + d.y };
+				const hits = touchHits(q2, m);
+				const t = touchBox(q2);
+				const right = t.top < m.ctl.bottom && q2.x > ctlRowMaxX(q2, m);
+				if (hits.cnt || hits.ctl || right) expect.fail(JSON.stringify({ name, q, d, hits, right }));
+				cases++;
+				if (d.x < 0) movedX++;
+				if (touchHits(q, m).cnt) movedCnt++;
+			}
+		}
+		expect(cases).toBeGreaterThan(5000);
+		expect(movedX).toBeGreaterThan(100);
+		expect(movedCnt).toBeGreaterThan(100);
+	});
+	it('F4-1 이름표: 지도 안(여백 8)에 들어오게 가로로 옮기고, 카운터·컨트롤 줄이면 그 자리도 비키고, 구간보다 길면 줄여 맞춘다', () => {
+		const L = (top = 300) => ({ top, mapW: 415 });
+		expect(labelFit(200, 100, L())).toEqual({ dx: 0, maxW: null });
+		// 오른쪽 끝: 380 + 50 = 430 > 407 → −23
+		expect(labelFit(380, 100, L())).toEqual({ dx: -23, maxW: null });
+		// 왼쪽 끝: 20 − 138 = −118 → 8까지 +126
+		expect(labelFit(20, 276, L())).toEqual({ dx: 126, maxW: null });
+		// 지도보다 김: 398로 줄이고 8 … 407 안
+		const f = labelFit(300, 500, L());
+		expect(f.maxW).toBe(398);
+		expect(300 - 398 / 2 + f.dx).toBeGreaterThanOrEqual(8);
+		expect(300 + 398 / 2 + f.dx).toBeLessThanOrEqual(407);
+		// dock-1024x700-fx0.9-fy0.2: 컨트롤 줄(이름표 윗변 115 < ctl.bottom 148)이면 컨트롤 자리 왼쪽(415 − 60 = 355)까지만
+		const map = { w: 415, h: 468, top: 76, ctl: { w: 60, bottom: 148 }, cnt: { right: 213 } };
+		expect(labelFit(327, 276, { top: 115, mapW: 415, map })).toEqual({
+			dx: 355 - (327 + 138),
+			maxW: null
+		});
+		// 컨트롤 아래면 지도 끝(407)까지
+		expect(labelFit(327, 276, { top: 148, mapW: 415, map }).dx).toBe(407 - (327 + 138));
+		// 카운터 줄(윗변 < 76)이면 카운터 오른쪽(213)부터 — 213 … 355 구간(142)보다 길면 141로 줄임
+		const g = labelFit(260, 276, { top: 40, mapW: 415, map });
+		expect(g.maxW).toBe(141);
+		expect(260 - 141 / 2 + g.dx).toBeGreaterThanOrEqual(213);
+		expect(260 + 141 / 2 + g.dx).toBeLessThanOrEqual(355);
+		for (let cx = 0; cx <= 415; cx += 2.5)
+			for (const w of [60, 180.75, 276.3, 420])
+				for (const top of [20, 100, 200]) {
+					const lab = { top, mapW: 415, map };
+					const r = labelFit(cx, w, lab);
+					const lw = r.maxW ?? w;
+					const lo = top < 76 ? 213 : 8;
+					const hi = top < 148 ? 355 : 407;
+					expect(cx - lw / 2 + r.dx).toBeGreaterThanOrEqual(lo);
+					expect(cx + lw / 2 + r.dx).toBeLessThanOrEqual(hi);
+				}
+	});
+	it('F4-2: 앵커 카드는 본문이 넘치면서 보이는 본문 < 120 이거나 점수·가격 줄이 페이드 아래면 F3-4 머리로', () => {
+		expect(FADE_H).toBe(24);
+		const base = { chrome: 180, bodyH: 300, keyBottom: 150 };
+		// 보이는 본문 = 상한 − 고정 부분
+		expect(compactCard({ ...base, maxH: 180 + 119 })).toBe(true); // 119 < 120
+		expect(compactCard({ ...base, maxH: 180 + 174 })).toBe(false); // 174: 150 ≤ 174 − 24
+		expect(compactCard({ ...base, maxH: 180 + 173 })).toBe(true); // 가격 줄 아래 끝이 페이드 안
+		// 넘치지 않으면(다 보임) 그대로 — 짧은 본문
+		expect(compactCard({ chrome: 180, bodyH: 100, keyBottom: 90, maxH: 280 })).toBe(false);
+		expect(compactCard({ chrome: 180, bodyH: 101, keyBottom: 90, maxH: 280 })).toBe(false); // 1px 여유
+		expect(compactCard({ chrome: 180, bodyH: 102, keyBottom: 90, maxH: 280 })).toBe(true);
+	});
+	it('tip4 리뷰 L-1: 시트를 열면 선택 핀 이름표까지 시트 위(간격 4)에 — 자리가 없으면 가로로, 그래도 없으면 핀만', () => {
+		const g = { w: 415, h: 420, top: 76, cnt: { right: 213 }, ctl: { w: 60, bottom: 148 } };
+		const tear = { tear: true, pinH: 50, labH: 28 };
+		// 가운데 핀, 시트 160: 시트 윗변 420 − 34 − 160 = 226 → 이름표 아래 끝 y + 29 ≤ 222
+		const a = dockPanBy({ x: 300, y: 400, ...tear }, 160, g);
+		expect(400 + a.y + 1 + 28).toBeLessThanOrEqual(226 - DOCK_LAB_GAP);
+		expect(400 + a.y - 57).toBeGreaterThanOrEqual(8);
+		// 이름표가 없으면 터치 영역만 가운데(이름표 몫만큼 더 아래)
+		const b = dockPanBy({ x: 300, y: 400, tear: true, pinH: 50 }, 160, g);
+		expect(b.y).toBeGreaterThan(a.y);
+		// 카운터 자리 핀(위 76부터 226까지 150): 이름표 포함 57 + 33 = 90 → 제 자리에 들어감
+		const c = dockPanBy({ x: 100, y: 400, ...tear }, 160, g);
+		expect(c.x).toBe(0);
+		expect(400 + c.y - 57).toBeGreaterThanOrEqual(76);
+		expect(400 + c.y + 29).toBeLessThanOrEqual(222);
+		// 시트가 커서(윗변 150) 카운터 자리(76 … 150 = 74)엔 90이 안 들어감 → 카운터·컨트롤 사이(235 … 327)로 옮겨 위 8부터
+		const d = dockPanBy({ x: 100, y: 400, ...tear }, 420 - 34 - 150, g);
+		expect(100 + d.x).toBe(235);
+		expect(400 + d.y + 29).toBeLessThanOrEqual(150 - DOCK_LAB_GAP);
+		expect(400 + d.y - 57).toBeGreaterThanOrEqual(8);
+		// 어디에도 이름표까지는 안 들어가면(윗변 70: 8 … 70 = 62 < 90) 핀(57)만 넣는다 — 핀이 우선
+		const e = dockPanBy({ x: 280, y: 400, ...tear }, 420 - 34 - 70, g);
+		const ny = 400 + e.y;
+		expect(ny - 57).toBeGreaterThanOrEqual(8);
+		expect(ny).toBeLessThanOrEqual(70);
 	});
 	it('F3-1 페이드 기준: 아래에 1px 넘게 남았을 때만', () => {
 		expect(moreBelow({ scrollTop: 0, scrollHeight: 400, clientHeight: 300 })).toBe(true);

@@ -64,6 +64,8 @@ export interface PinGeom {
 	tear: boolean;
 	/** 물방울 핀 높이(최우선 50, 일반 43), 그 밖은 0 */
 	pinH: number;
+	/** 선택 핀 이름표 높이(핀 버튼 아래 1px에 붙음). 있으면 시트가 가리지 않게 시트 위 자리에 넣는다(tip4 리뷰 L-1) */
+	labH?: number;
 }
 
 export interface CardPlace {
@@ -232,49 +234,189 @@ export function dockMaxH(mapH: number, reserveTop = 0, chrome = 0): number {
 }
 /** 상한까지 올려도 본문이 DOCK_BODY_MIN보다 작은가 — 그러면 하단 링크 줄을 본문 안으로 옮긴다(L-1) */
 export const dockBodyShort = (maxH: number, chrome: number) => maxH - chrome < DOCK_BODY_MIN;
-/** 핀 몸통의 세로 범위(물방울: 끝 y에서 위로 pinH×1.14, 그 밖: 중심 ±16) */
-const pinSpan = (pin: PinGeom) =>
-	pin.tear
-		? { top: pin.y - pin.pinH * 1.14, bottom: pin.y }
-		: { top: pin.y - 16, bottom: pin.y + 16 };
+/** 핀 터치 영역(버튼 폭 44px) — 컨트롤·카운터와의 간격 기준(디자이너 §25 보충 4 (a)) */
+export const TOUCH = 44;
+/** 핀 터치 영역과 카운터·줌·전체 보기 사이 최소 간격. CtlZone·CounterBox·map.top이 이미 이 8px을 품고 있다 */
+export const TOUCH_CLEAR = 8;
 /**
- * 시트가 열리면 선택 핀을 미는 양(px, +는 오른쪽·아래로). 핀 몸통을 시트 위 남은 영역의 세로 가운데에 두되,
- * 위쪽 카운터('단지 n곳 표시 중')·줌 컨트롤 자리 밑으로는 넣지 않는다(F3-4 리뷰 L-1).
- * - 핀 가로 자리에 걸린 것(카운터: x < cnt.right, 아래 끝 map.top / 컨트롤: x > w − ctl.w, 아래 끝 ctl.bottom — 둘 다 +8 여백 포함)의
- *   아래 끝부터 시트 윗변(h − DOCK_GAP − 시트)까지 가운데로. 그 구간이 핀보다 낮으면
- * - 카운터와 컨트롤 사이 빈 가로 자리로 가장 가깝게 옮기고(dx) 그 자리의 위(8)부터 가운데로.
- * - 빈 가로 자리도 없으면 [max(위 예약), 시트 윗변]의 가운데(예전 동작 + 예약).
+ * 선택 핀의 터치 영역(지도 상자 기준). 가로는 버튼 폭 44, 세로는 물방울이면 끝에서 위로
+ * max(44, 선택 확대 몸통 pinH×1.14)(버튼 52·48보다 크거나 같다), 그 밖은 중심 ±22
+ */
+export function touchBox(pin: PinGeom): {
+	left: number;
+	right: number;
+	top: number;
+	bottom: number;
+} {
+	const h = TOUCH / 2;
+	if (pin.tear) {
+		const th = Math.max(TOUCH, pin.pinH * 1.14);
+		return { left: pin.x - h, right: pin.x + h, top: pin.y - th, bottom: pin.y };
+	}
+	return { left: pin.x - h, right: pin.x + h, top: pin.y - h, bottom: pin.y + h };
+}
+/** 터치 영역이 카운터 자리(폭 cnt.right·아래 map.top)·컨트롤 자리(ctl.w·ctl.bottom)에 걸리는가(둘 다 +8 여백 포함) */
+export function touchHits(pin: PinGeom, map: MapGeom): { cnt: boolean; ctl: boolean } {
+	const t = touchBox(pin);
+	return {
+		cnt: !!map.cnt && t.left < map.cnt.right && t.top < (map.top ?? 8),
+		ctl: !!map.ctl && t.right > map.w - map.ctl.w && t.top < map.ctl.bottom
+	};
+}
+/**
+ * F4-1: 컨트롤 줄의 오른쪽 끝 핀이 설 수 있는 가장 오른쪽 중심 x =
+ * 지도 폭 − (컨트롤 폭 = 지도 오른쪽 끝에서 컨트롤 왼쪽 끝까지, ctl.w − 8) − 핀 폭/2 − 16
+ */
+export function ctlRowMaxX(pin: PinGeom, map: MapGeom): number {
+	return map.w - ((map.ctl?.w ?? TOUCH_CLEAR) - TOUCH_CLEAR) - pinHalf(pin.tear) - 16;
+}
+/**
+ * 선택 핀이 카운터·줌·전체 보기 밑에 깔리지 않게 지도를 미는 양(핀의 화면 이동량, px).
+ * - 터치 영역이 컨트롤 줄(아래 끝 ctl.bottom 위)에 있고 중심이 ctlRowMaxX보다 오른쪽이면 가로로 그 x까지(F4-1).
+ * - 그다음 터치 영역이 카운터 자리에 걸리면 카운터 오른쪽(+22)과 카운터 아래(map.top) 중 덜 움직이는 쪽.
+ *   오른쪽으로 옮긴 자리가 컨트롤 줄 한도를 넘으면 아래로.
+ * 결과 자리에서 다시 부르면 0(멱등).
+ */
+export function clearPan(pin: PinGeom, map: MapGeom): { x: number; y: number } {
+	const top0 = map.top ?? 8;
+	let x = pin.x;
+	let y = pin.y;
+	const inCtlRows = () => !!map.ctl && touchBox({ ...pin, x, y }).top < map.ctl.bottom;
+	if (inCtlRows()) x = Math.min(x, ctlRowMaxX(pin, map));
+	if (touchHits({ ...pin, x, y }, map).cnt) {
+		const t = touchBox({ ...pin, x, y });
+		const right = map.cnt!.right + TOUCH / 2 - x;
+		const down = top0 - t.top;
+		const rx = x + right;
+		const rOk = !inCtlRows() || rx <= ctlRowMaxX(pin, map);
+		if (rOk && right <= down && rx + TOUCH / 2 <= map.w) x = rx;
+		else {
+			y += down;
+			if (inCtlRows()) x = Math.min(x, ctlRowMaxX(pin, map));
+		}
+	}
+	return { x: outward(x - pin.x), y: outward(y - pin.y) };
+}
+/** 비키는 이동량을 정수로: 0에서 먼 쪽으로 올림(반올림하면 0.5px 모자라 여백 8에 걸릴 수 있다) */
+const outward = (v: number) =>
+	v > 1e-6 ? Math.ceil(v - 1e-6) : v < -1e-6 ? -Math.ceil(-v - 1e-6) : 0;
+/**
+ * PC 앵커 카드를 열 때 지도를 미는 전체 양: 먼저 카운터·컨트롤을 비키고(clearPan), 그 자리에서 카드 자리용 세로 이동
+ * (autoPanDy: 4방향이 모두 안 되거나 옆 화살표 범위 밖), 그 결과가 다시 카운터·컨트롤에 걸리면 한 번 더 비킨다.
+ */
+export function anchoredPan(
+	pin: PinGeom,
+	card: { h: number },
+	map: MapGeom
+): { x: number; y: number } {
+	const c = clearPan(pin, map);
+	const q = { ...pin, x: pin.x + c.x, y: pin.y + c.y };
+	const dy = autoPanDy(q, card, map, true);
+	const q2 = { ...q, y: q.y + dy };
+	const c2 = clearPan(q2, map);
+	return { x: c.x + c2.x, y: c.y + dy + c2.y };
+}
+/**
+ * 시트가 열리면 선택 핀을 미는 양(px, +는 오른쪽·아래로). 핀 터치 영역을 시트 위 남은 영역의 세로 가운데에 두되,
+ * 위쪽 카운터('단지 n곳 표시 중')·줌 컨트롤 자리(+8 여백) 밑으로는 넣지 않는다(F3-4 리뷰 L-1, §25 보충 4 (a)).
+ * - 핀 가로 자리(터치 폭 44)에 걸린 것(카운터: x − 22 < cnt.right, 아래 끝 map.top / 컨트롤: x + 22 > w − ctl.w
+ *   또는 F4-1 한도 x > ctlRowMaxX, 아래 끝 ctl.bottom)의 아래 끝부터 시트 윗변(h − DOCK_GAP − 시트)까지 가운데로. 그 구간이 터치 영역보다 낮으면
+ * - 카운터와 컨트롤 사이 빈 가로 자리(오른쪽 한도는 F4-1 ctlRowMaxX)로 가장 가깝게 옮기고 그 자리의 위부터 가운데로.
+ * - 빈 가로 자리도 없으면 [max(위 예약), 시트 윗변]의 가운데(가릴 수밖에 없음).
+ * 이름표(pin.labH)가 있으면 먼저 그 아래 끝(+4)까지를 범위로 잡고, 어디에도 안 들어가면 터치 영역만으로 다시 한다.
  */
 export function dockPanBy(
 	pin: PinGeom,
 	sheetH: number,
 	map: { w: number; h: number; top?: number; ctl?: CtlZone; cnt?: CounterBox }
 ): { x: number; y: number } {
-	const half = pinHalf(pin.tear);
-	const span = pinSpan(pin);
-	const bodyH = span.bottom - span.top;
+	const half = TOUCH / 2;
+	const t = touchBox(pin);
+	// 이름표 아래 끝(핀 버튼 아래 + 1 + 높이) + 시트와 간격 4 — 이름표가 있으면 그것까지 시트 위에(tip4 리뷰 L-1)
+	const labBottom = pin.labH
+		? (pin.tear ? pin.y : pin.y + half) + 1 + pin.labH + DOCK_LAB_GAP
+		: -Infinity;
 	const bottom = map.h - DOCK_GAP - sheetH;
 	const cntTop = map.cnt ? (map.top ?? 8) : 8;
 	const topAt = (x: number) =>
 		Math.max(
 			8,
 			map.cnt && x - half < map.cnt.right ? cntTop : 0,
-			map.ctl && x + half > map.w - map.ctl.w ? map.ctl.bottom : 0
+			map.ctl && (x + half > map.w - map.ctl.w || x > ctlRowMaxX(pin, map)) ? map.ctl.bottom : 0
 		);
-	const centre = (x: number, top: number) => ({
-		x: Math.round(x - pin.x) || 0,
-		y: Math.round((top + bottom) / 2 - (span.top + span.bottom) / 2) || 0
-	});
-	const here = topAt(pin.x);
-	if (bottom - here >= bodyH) return centre(pin.x, here);
 	const lo = (map.cnt?.right ?? 8) + half;
-	const hi = map.w - (map.ctl?.w ?? 8) - half;
-	if (lo <= hi) {
-		const nx = Math.min(hi, Math.max(lo, pin.x));
-		const t = topAt(nx);
-		if (bottom - t >= bodyH) return centre(nx, t);
-	}
-	return centre(pin.x, Math.max(cntTop, map.ctl?.bottom ?? 8));
+	const hi = Math.min(map.w - (map.ctl?.w ?? 8) - half, ctlRowMaxX(pin, map));
+	/** 세로 범위 [top, bot](핀 y 기준 오프셋)을 남은 영역 가운데에 — 제 가로 자리, 안 되면 빈 가로 자리로 */
+	const fit = (top: number, bot: number) => {
+		const spanH = bot - top;
+		const centre = (x: number, t0: number) => ({
+			x: outward(x - pin.x),
+			y: Math.round((t0 + bottom) / 2 - (top + bot) / 2 - pin.y) || 0
+		});
+		const here = topAt(pin.x);
+		if (bottom - here >= spanH) return centre(pin.x, here);
+		if (lo <= hi) {
+			const nx = Math.min(hi, Math.max(lo, pin.x));
+			const tp = topAt(nx);
+			if (bottom - tp >= spanH) return centre(nx, tp);
+		}
+		return null;
+	};
+	// ① 터치 영역 + 이름표 ② (자리가 모자라면) 터치 영역만 — 핀 자체가 늘 우선 ③ 위 예약 아래 가운데(가릴 수밖에 없음)
+	const withLab = fit(t.top - pin.y, Math.max(t.bottom, labBottom) - pin.y);
+	if (withLab) return withLab;
+	const only = fit(t.top - pin.y, t.bottom - pin.y);
+	if (only) return only;
+	const t0 = Math.max(cntTop, map.ctl?.bottom ?? 8);
+	return { x: 0, y: Math.round((t0 + bottom) / 2 - (t.top + t.bottom) / 2) || 0 };
+}
+/** 시트 위로 올린 이름표와 시트 윗변 사이 간격 */
+export const DOCK_LAB_GAP = 4;
+/**
+ * 선택 핀 이름표(핀 아래 가운데)가 지도 밖으로 잘리거나 카운터·컨트롤 밑에 깔리지 않게 가로로 옮길 양
+ * (F4-1 '라벨도 지도 안에 온전히'). 들어갈 가로 구간 [lo, hi]는 지도 안 여백 8, 이름표가 카운터 줄(map.top 위)이면
+ * 카운터 오른쪽(cnt.right), 컨트롤 줄(ctl.bottom 위)이면 컨트롤 자리 왼쪽(w − ctl.w) — 둘 다 +8 여백 포함.
+ * 이름표가 구간보다 길면 그 폭으로 줄이고(말줄임) 구간에 맞춘다.
+ */
+export function labelFit(
+	cx: number,
+	w: number,
+	lab: { top: number; mapW: number; map?: MapGeom },
+	margin = 8
+): { dx: number; maxW: number | null } {
+	const m = lab.map;
+	const lo = Math.max(margin, m?.cnt && lab.top < (m.top ?? 8) ? m.cnt.right : 0);
+	const hi = Math.min(
+		lab.mapW - margin,
+		m?.ctl && lab.top < m.ctl.bottom ? lab.mapW - m.ctl.w : Infinity
+	);
+	const room = hi - lo;
+	// 정수 이동(0에서 먼 쪽 올림)이 반대쪽 끝을 넘지 않게 1px 덜
+	const maxW = w > room ? Math.max(0, Math.floor(room) - 1) : null;
+	const lw = maxW ?? w;
+	const left = cx - lw / 2;
+	let dx = 0;
+	if (left < lo) dx = lo - left;
+	else if (left + lw > hi) dx = hi - (left + lw);
+	return { dx: outward(dx), maxW };
+}
+/** 앵커 카드 본문 아래 페이드 높이(F3-1) */
+export const FADE_H = 24;
+/**
+ * F4-2: 앵커 카드를 F3-4 머리(제목 1줄 + 점수, 다음 줄 등급 칩 + 실거래 중앙값 — 시트와 같음)로 바꿀까.
+ * 보통 모양에서 잰 값으로 정한다(머리 모양에서는 다시 재지 않으므로 되풀이 없음):
+ * maxH 카드 상한, chrome 보통 모양의 고정 부분(카드 − 본문 칸), bodyH 본문 전체 높이, keyBottom 본문 안 점수·가격 줄의 아래 끝.
+ * 본문이 넘치고(아니면 다 보임) ① 보이는 본문이 DOCK_BODY_MIN(120) 미만이거나 ② 점수·가격 줄이 페이드 아래로 들어가면 바꾼다.
+ */
+export function compactCard(o: {
+	maxH: number;
+	chrome: number;
+	bodyH: number;
+	keyBottom: number;
+}): boolean {
+	const vis = o.maxH - o.chrome;
+	if (o.bodyH <= vis + 1) return false;
+	return vis < DOCK_BODY_MIN || o.keyBottom > vis - FADE_H;
 }
 /** 스크롤 영역 아래에 더 볼 내용이 남았는가(1px 반올림 여유) — 하단 페이드 표시 기준(F3-1) */
 export const moreBelow = (el: { scrollTop: number; scrollHeight: number; clientHeight: number }) =>
