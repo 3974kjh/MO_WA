@@ -142,6 +142,8 @@
 	let fullM: { chrome: number; bodyH: number; keyBottom: number } | null = null;
 	/** 놓은 카드가 핀을 가려 자동 팬을 다시 한 횟수(단지마다, L-3) */
 	let coverRetry = 0;
+	/** 마지막 자동 팬 시각 — 팬 직후에는 핀 DOM이 아직 옛 자리라(SDK가 다음 그리기에 옮김) 다시 재면 두 번 민다 */
+	let lastPanAt = -Infinity;
 	/** 머리 행에 점수·둘째 줄을 올린 모양(시트 또는 F4-2 앵커 카드) */
 	const headUp = $derived(docked || compact);
 	/** 카드 본문 스크롤 영역(F3-1): 넘치면 tabindex=0, 아래에 더 있으면 24px 페이드 */
@@ -834,7 +836,11 @@
 			coversPin(cardPos, iwEl.offsetHeight, g)
 		) {
 			coverRetry++;
-			replaceSoon();
+			// 막 민 직후면 핀이 새 자리에 그려진 뒤(팬 시간 + 여유) 다시 — 옛 자리로 다시 재 두 번 밀지 않게
+			const wait = lastPanAt + PAN_MS + 50 - performance.now();
+			const seq = focusSeq;
+			if (wait > 0) setTimeout(() => seq === focusSeq && replaceSoon(), wait);
+			else replaceSoon();
 		}
 		requestAnimationFrame(() => {
 			updMore();
@@ -903,7 +909,10 @@
 			if (!shouldDock(q, { h: iwEl.offsetHeight }, geom)) {
 				const d = anchoredPan(g, { h: iwEl.offsetHeight }, geom);
 				// 핀을 (d.x, d.y)만큼 옮기려면 지도 중심을 반대로 민다
-				if (d.x || d.y) map.panBy(new ns!.Point(-d.x || 0, -d.y || 0));
+				if (d.x || d.y) {
+					map.panBy(new ns!.Point(-d.x || 0, -d.y || 0));
+					lastPanAt = performance.now();
+				}
 				return;
 			}
 			keepFocus(); // 시트로 바꾸는 동안 카드가 잠깐 숨는다(pending) — 카드 안 포커스는 다시 보이면 돌려준다
