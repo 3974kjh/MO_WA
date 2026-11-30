@@ -93,18 +93,28 @@ export function titleWithoutNumber(title: string): string {
 
 /** B 덩어리에서 첫 절 제목 앞 글(‘# B. 상세 근거’ H1 아래 머리말)을 담는 절의 제목. H1 글자는 렌더러가 버리므로 고정(shape.ts와 공유) */
 export const SPLIT_B_PRE_TITLE = 'B. 상세 근거';
-/** 그 절의 키(= sectionKey(SPLIT_B_PRE_TITLE).key). 번호 절이 아니어도 '바뀜' 비교에 넣는다(후속 3 리뷰 Info-2) */
-export const SPLIT_B_PRE_KEY = SPLIT_B_PRE_TITLE;
+/**
+ * 그 절의 키. 제목에서 나온 키(sectionKey — 늘 앞뒤 공백을 뺌)와 겹치지 않게 앞에 공백을 둔 예약 키 —
+ * 분할 문서에 사용자가 `## B. 상세 근거` 절을 직접 써도 두 절이 같은 키가 되지 않는다(후속 3 리뷰 F3-4 Info-1).
+ * 번호 절이 아니어도 '바뀜' 비교에 넣는다(Info-2). shape.ts는 이 절에 이 키를 그대로 붙인다.
+ */
+export const SPLIT_B_PRE_KEY = ' b-pre';
 
-/** render.ts h1Part와 같은 규칙: `# A. …`/`# B) …` */
-const H1_PART_RE = /^# (?!#)\s*([AB])\s*[.)]/;
+/**
+ * B 부분을 여는 H1(렌더러의 A/B 분리와 같은 판정)의 원문 줄 범위 [start, end) — 0부터, `\r\n`은 `\n`으로 본 줄 번호.
+ * 판정은 렌더러와 같은 마크다운 토큰으로 서버(src/lib/server/principles/mdParts.ts)가 한다(줄 정규식 아님, F3-4 Nit-2).
+ */
+export type MdBHead = { start: number; end: number };
 
 /**
  * 코드 블록 밖의 `## ` 줄로 나눈다. pre = 첫 `## ` 앞.
- * `# A. …`와 `# B. …` H1이 둘 다 있으면(렌더러의 A/B 분리와 같은 조건) `# B.` 줄에서 SPLIT_B_PRE_TITLE 절을 연다 —
+ * bHead(A/B 분리 문서의 B H1 줄 범위)를 주면 그 줄에서 SPLIT_B_PRE_TITLE 절을 연다 —
  * B 머리말이 앞 A 절 본문에 섞여 그 절을 '바뀜'으로 잘못 표시하던 것을 막는다(후속 3 리뷰 Info-2).
  */
-export function splitMdSections(md: string): {
+export function splitMdSections(
+	md: string,
+	bHead: MdBHead | null = null
+): {
 	pre: string;
 	sections: Array<{ title: string; key: string; n: number | null; text: string }>;
 } {
@@ -112,24 +122,21 @@ export function splitMdSections(md: string): {
 	const pre: string[] = [];
 	const sections: Array<{ title: string; key: string; n: number | null; lines: string[] }> = [];
 	let fence = false;
-	const parts = new Set<string>();
-	for (const line of lines) {
-		if (/^\s{0,3}(```|~~~)/.test(line)) fence = !fence;
-		else if (!fence) parts.add(H1_PART_RE.exec(line)?.[1] ?? '');
-	}
-	const split = parts.has('A') && parts.has('B');
-	fence = false;
-	for (const line of lines) {
+	lines.forEach((line, i) => {
+		if (bHead && i >= bHead.start && i < bHead.end) {
+			// 제목 줄(setext면 밑줄까지)은 버리고 머리말 절을 연다
+			if (i === bHead.start)
+				sections.push({ title: SPLIT_B_PRE_TITLE, key: SPLIT_B_PRE_KEY, n: null, lines: [] });
+			return;
+		}
 		if (/^\s{0,3}(```|~~~)/.test(line)) fence = !fence;
 		const h = !fence && /^## (?!#)(.+?)\s*#*\s*$/.exec(line);
-		if (split && !fence && H1_PART_RE.exec(line)?.[1] === 'B') {
-			sections.push({ title: SPLIT_B_PRE_TITLE, key: SPLIT_B_PRE_KEY, n: null, lines: [] });
-		} else if (h) {
+		if (h) {
 			const { n, key } = sectionKey(h[1]);
 			sections.push({ title: h[1].trim(), key, n, lines: [] });
 		} else if (sections.length) sections[sections.length - 1].lines.push(line);
 		else pre.push(line);
-	}
+	});
 	return {
 		pre: pre.join('\n'),
 		sections: sections.map((s) => ({
@@ -146,12 +153,19 @@ const norm = (s: string) => s.replace(/\s+/g, ' ').trim();
 /**
  * 두 판에서 본문이 다른 절 키(§27-4 '바뀜'). `## n.` 단위로 나눠 공백만 정규화해 비교한다(가벼움).
  * `base`에 있고 `other`에 없거나 내용이 다른 `base`의 **번호 절**(`## n.`)과 B 머리말 절(SPLIT_B_PRE_KEY)을 돌려준다(base 순서).
- * 부록 등 그 밖의 번호 없는 절은 비교하지 않는다.
+ * 부록 등 그 밖의 번호 없는 절은 비교하지 않는다. bHeadOf: 원문 → B H1 줄 범위(서버 mdParts.bHeadOf, 없으면 B 머리말 절 없음).
  */
-export function changedSectionKeys(base: string, other: string): string[] {
-	const a = splitMdSections(base).sections;
+export function changedSectionKeys(
+	base: string,
+	other: string,
+	bHeadOf: (md: string) => MdBHead | null = () => null
+): string[] {
+	const a = splitMdSections(base, bHeadOf(base)).sections;
 	const b = new Map(
-		splitMdSections(other).sections.map((s) => [s.key, norm(`${s.title}\n${s.text}`)])
+		splitMdSections(other, bHeadOf(other)).sections.map((s) => [
+			s.key,
+			norm(`${s.title}\n${s.text}`)
+		])
 	);
 	return a
 		.filter(

@@ -14,6 +14,7 @@ import {
 } from '$lib/principles/doc';
 import type { PrincipleVersionItem, PrinciplesPageData } from '$lib/principles/types';
 import { pickPrincipleVersion, type PrincipleVersionMeta } from '$lib/principles/versions';
+import { bHeadOf } from './mdParts';
 import { profileAppendix, shapePrinciplesDoc } from './shape';
 
 /** 픽스처·테스트 편의용(목록 메타 + 원문). 운영은 메타 목록 + readBodies로 필요한 판만 읽는다 */
@@ -37,7 +38,7 @@ export const EMPTY_PRINCIPLES: PrinciplesPageData = {
 
 function safeChanged(a: string, b: string): string[] {
 	try {
-		return changedSectionKeys(a, b);
+		return changedSectionKeys(a, b, bHeadOf); // B 머리말 판정은 렌더러와 같은 토큰으로(F3-4 Nit-2)
 	} catch {
 		return []; // '바뀜' 계산 실패 → 칩 없이 조용히(§27-7)
 	}

@@ -48,27 +48,44 @@ describe('IP-1 원칙 본문 구조(순수 함수)', () => {
 		expect(changedSectionKeys(a, b)).toEqual(['2', '3']);
 		expect(changedSectionKeys(a, a)).toEqual([]);
 	});
-	it('후속 3 리뷰 Info-2: # A./# B. 분리 문서의 B 머리말은 따로 비교(앞 A 절에 섞이지 않음)', () => {
+	it('후속 3 리뷰 Info-2: B H1 줄 범위(bHead)를 주면 B 머리말은 따로 비교(앞 A 절에 섞이지 않음)', () => {
 		const md = (pre: string) =>
 			`# A. 요약\n머리\n## 1. 첫 절\n하나\n# B. 상세 근거\n${pre}\n## 2. 근거\n둘`;
-		const r = splitMdSections(md('B 머리말'));
+		const head = () => ({ start: 4, end: 5 });
+		const r = splitMdSections(md('B 머리말'), head());
 		expect(r.sections.map((s) => [s.key, s.n])).toEqual([
 			['1', 1],
 			[SPLIT_B_PRE_KEY, null],
 			['2', 2]
 		]);
 		expect(r.sections[0].text).not.toContain('B 머리말');
+		expect(r.sections[0].text).not.toContain('# B.');
 		expect(r.sections[1].title).toBe(SPLIT_B_PRE_TITLE);
-		expect(changedSectionKeys(md('B 머리말'), md('B 머리말 고침'))).toEqual([SPLIT_B_PRE_KEY]);
-		expect(changedSectionKeys(md('B  머리말'), md('B 머리말'))).toEqual([]);
-		// shape.ts 절 키와 같은 키
-		expect(sectionKey(SPLIT_B_PRE_TITLE).key).toBe(SPLIT_B_PRE_KEY);
-		// A H1 없이 # B.만 있으면(렌더러도 분리 안 함) 예전처럼 앞 절 본문
-		const only = '## 1. 첫 절\n하나\n# B. 상세 근거\nx\n## 2. 근거\n둘';
-		expect(splitMdSections(only).sections.map((s) => s.key)).toEqual(['1', '2']);
-		// 코드 블록 안 # B.는 무시
-		const fenced = '# A. 요약\n## 1. a\n```\n# B. x\n```\n## 2. b';
-		expect(splitMdSections(fenced).sections.map((s) => s.key)).toEqual(['1', '2']);
+		expect(changedSectionKeys(md('B 머리말'), md('B 머리말 고침'), head)).toEqual([
+			SPLIT_B_PRE_KEY
+		]);
+		expect(changedSectionKeys(md('B  머리말'), md('B 머리말'), head)).toEqual([]);
+		// bHead가 없으면(분리 아님) 예전처럼 앞 절 본문
+		expect(splitMdSections(md('x')).sections.map((s) => s.key)).toEqual(['1', '2']);
+		// setext(2줄) 제목: 두 줄 다 버림
+		const se = '# A. 요약\n## 1. a\nx\nB. 상세\n=====\n머리\n## 2. b';
+		const r2 = splitMdSections(se, { start: 3, end: 5 });
+		expect(r2.sections.map((s) => [s.key, s.text])).toEqual([
+			['1', 'x'],
+			[SPLIT_B_PRE_KEY, '머리'],
+			['2', '']
+		]);
+	});
+	it('F3-4 Info-1: 예약 키는 제목에서 나온 키와 겹치지 않는다(분리 문서에 `## B. 상세 근거`를 써도)', () => {
+		expect(SPLIT_B_PRE_KEY).not.toBe(SPLIT_B_PRE_KEY.trim());
+		expect(sectionKey(SPLIT_B_PRE_KEY).key).not.toBe(SPLIT_B_PRE_KEY);
+		const md = (body: string) =>
+			`# A. 요약\n## 1. x\na\n# B. 상세 근거\n머리\n## B. 상세 근거\n${body}`;
+		const head = () => ({ start: 3, end: 4 });
+		const keys = splitMdSections(md('본문1'), head).sections.map((s) => s.key);
+		expect(new Set(keys).size).toBe(keys.length);
+		// 사용자 절(번호 없음)만 바뀌면 머리말 절은 바뀜이 아니다
+		expect(changedSectionKeys(md('본문2'), md('본문1'), head)).toEqual([]);
 	});
 	it('개정 메모 요약(날짜·줄 수), 메모 없으면 null', () => {
 		expect(memoInfo('# T\n\n> **개정: 2026-10-12**\n> - a\n> - b\n## 1. x')).toEqual({

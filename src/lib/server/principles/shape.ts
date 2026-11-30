@@ -17,6 +17,7 @@ import type { RenderedReport } from '$lib/markdown/types';
 import { sanitizedTopLevelSlices } from '$lib/server/markdown/cacheSlices';
 import { sanitizeFragment } from '$lib/server/markdown/render';
 import {
+	SPLIT_B_PRE_KEY,
 	SPLIT_B_PRE_TITLE,
 	PROFILE_EXCLUDE_SUBTITLE,
 	PROFILE_SECTION_TITLE,
@@ -105,6 +106,8 @@ function group(
 /** 묶인 본문 한 덩어리: 조각 만들기 + (부록용) 하위 제목 앞까지 자르기 */
 type Part = {
 	title: string;
+	/** 절 키를 제목 대신 정할 때(B 머리말 절 = SPLIT_B_PRE_KEY, F3-4 Info-1) */
+	key?: string;
 	body(): HtmlChunk;
 	/** 제목이 prefix로 시작하는 첫 하위 제목(h3) **앞까지** (없으면 전체) */
 	bodyBeforeSub(prefix: string): HtmlChunk;
@@ -163,7 +166,14 @@ function groupRendered(report: RenderedReport, idPrefix?: string): Grouped {
 	if (!report.hasSplit) return ga;
 	const gb = groupRenderedHtml(report.b, idPrefix);
 	const bPre: Part[] = gb.pre
-		? [{ title: SPLIT_B_PRE_TITLE, body: () => gb.pre!, bodyBeforeSub: () => gb.pre! }]
+		? [
+				{
+					title: SPLIT_B_PRE_TITLE,
+					key: SPLIT_B_PRE_KEY,
+					body: () => gb.pre!,
+					bodyBeforeSub: () => gb.pre!
+				}
+			]
 		: [];
 	return { pre: ga.pre, parts: [...ga.parts, ...bPre, ...gb.parts] };
 }
@@ -213,7 +223,8 @@ export function shapePrinciplesDoc(
 	const changed = new Set(opts.changed ?? []);
 	const used = new Set<string>();
 	const sections: PrincipleSectionView[] = parts.map((g, i) => {
-		const { n, key } = sectionKey(g.title);
+		const { n, key: titleKey } = sectionKey(g.title);
+		const key = g.key ?? titleKey;
 		const isProfile = isProfileTitle(g.title);
 		let id = n !== null ? `sec-${n}` : isProfile ? 'appendix-profile' : `part-${i + 1}`;
 		if (used.has(id)) id = `part-${i + 1}`;

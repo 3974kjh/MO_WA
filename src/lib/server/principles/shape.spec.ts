@@ -11,6 +11,7 @@ import { renderPlainText } from '$lib/server/markdown/plainText';
 import { renderReport } from '$lib/server/markdown/render';
 import { sanitizedTopLevelSlices } from '$lib/server/markdown/cacheSlices';
 import { changedSectionKeys } from '$lib/principles/doc';
+import { bHeadOf } from './mdParts';
 import { SPLIT_B_PRE_TITLE, profileAppendix, shapePrinciplesDoc } from './shape';
 
 const tags = (h: string, t: string) => [
@@ -118,12 +119,32 @@ describe('IP-1 본문 절 나누기(렌더 캐시 조각, 새 태그 없음)', (
 	it('후속 3 리뷰 Info-2: B 머리말만 고치면 그 절만 바뀜 표시(원문 비교 키 = 절 키)', () => {
 		const md = (pre: string) =>
 			`# A. 요약\n\n머리\n\n## 1. 첫 절\n\n하나\n\n# B. 상세 근거\n\n${pre}\n\n## 2. 근거 절\n\n둘`;
-		const changed = changedSectionKeys(md('B 머리말'), md('B 머리말 고침'));
+		const changed = changedSectionKeys(md('B 머리말'), md('B 머리말 고침'), bHeadOf);
 		const doc = shapePrinciplesDoc(renderReport(md('B 머리말')), { changed });
 		expect(doc.sections.map((s) => [s.title, s.changed])).toEqual([
 			['첫 절', false],
 			[SPLIT_B_PRE_TITLE, true],
 			['근거 절', false]
+		]);
+	});
+	it('F3-4 Info-1: 분리 문서에 `## B. 상세 근거` 절을 직접 써도 그 절만 바꾸면 머리말 절은 바뀜이 아니다', () => {
+		const md = (body: string) =>
+			`# A. 요약\n\n## 1. x\n\na\n\n# B. 상세 근거\n\n머리\n\n## B. 상세 근거\n\n${body}\n`;
+		const changed = changedSectionKeys(md('본문2'), md('본문1'), bHeadOf);
+		const doc = shapePrinciplesDoc(renderReport(md('본문2')), { changed });
+		expect(doc.sections.map((s) => [s.id, s.changed])).toEqual([
+			['sec-1', false],
+			['part-2', false],
+			['part-3', false]
+		]);
+		const c2 = changedSectionKeys(md('본문1').replace('머리', '머리 고침'), md('본문1'), bHeadOf);
+		const d2 = shapePrinciplesDoc(renderReport(md('본문1').replace('머리', '머리 고침')), {
+			changed: c2
+		});
+		expect(d2.sections.map((s) => [s.id, s.changed])).toEqual([
+			['sec-1', false],
+			['part-2', true],
+			['part-3', false]
 		]);
 	});
 	it('Info-8: 분리 없는 문서는 예전과 같다(b 무시 경로 없음)', () => {
