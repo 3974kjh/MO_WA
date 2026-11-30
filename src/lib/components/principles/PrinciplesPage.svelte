@@ -194,11 +194,12 @@
 			<div class="pr-head">
 				<h2 class="doc-title">{sel.title}</h2>
 				<div class="meta">
-					<span class="pr-chip">{data.isCurrent ? '현행' : '지난 판'}</span><span class="num"
+					<span class="pr-chip">{data.isCurrent ? '현행' : '지난 판'}</span><span class="mi num"
 						>{withWd(sel.report_date)} 개정</span
-					>{#if rangeLabel}<span class="dot" aria-hidden="true">·</span><span>{rangeLabel}</span
-						>{/if}{#if sel.chars !== null}<span class="dot" aria-hidden="true">·</span><span
-							>본문 약 {readMinutes(sel.chars)}분</span
+					>{#if rangeLabel}<span class="mi"
+							><span class="dot" aria-hidden="true">·</span>{rangeLabel}</span
+						>{/if}{#if sel.chars !== null}<span class="mi"
+							><span class="dot" aria-hidden="true">·</span>본문 약 {readMinutes(sel.chars)}분</span
 						>{/if}
 				</div>
 				<p class="ro">
@@ -424,8 +425,13 @@
 		color: var(--color-muted);
 		font-size: var(--text-base);
 	}
+	/* 디자이너 Nit(390): 구분점은 뒤 항목에 붙어 함께 줄바꿈 — 줄 끝에 남거나 빠지지 않는다 */
+	.meta .mi {
+		white-space: nowrap;
+	}
 	.meta .dot {
 		color: var(--color-subtle);
+		margin-right: 8px;
 	}
 	.pr-chip,
 	.chg {
@@ -889,11 +895,8 @@
 			font-size: var(--text-xl);
 			line-height: 1.85rem;
 		}
-		.meta .dot {
-			display: none;
-		}
 		.meta {
-			gap: 6px 12px;
+			gap: 6px 8px;
 		}
 		.change {
 			padding: 14px 16px;

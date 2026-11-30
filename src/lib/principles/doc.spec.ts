@@ -6,6 +6,7 @@ import {
 	charCount,
 	memoInfo,
 	readMinutes,
+	sectionKey,
 	shortTitle,
 	splitMdSections,
 	stripEmoji,
@@ -61,6 +62,21 @@ describe('IP-1 원칙 본문 구조(순수 함수)', () => {
 			{ t: 'b', b: true },
 			{ t: ' c', b: false }
 		]);
+	});
+});
+
+describe('L-2·Info-6: 제목→키는 한 함수(sectionKey)', () => {
+	it('제목 앞 장식 이모지가 있어도 바뀐 절에 잡힘', () => {
+		expect(changedSectionKeys('## 📌 3. a\nx', '## 📌 3. a\ny')).toEqual(['3']);
+	});
+	it('앞의 의미 기호는 번호 찾기에서만 건너뛰고 제목에는 남김', () => {
+		expect(sectionKey('✅ 9. 분할매수')).toEqual({ n: 9, key: '9' });
+		expect(sectionKey('⚠️ 12. 손절')).toEqual({ n: 12, key: '12' });
+		expect(sectionKey('📌 ✅ 9. 분할매수')).toEqual({ n: 9, key: '9' });
+		expect(sectionKey('✅ 허용 목록')).toEqual({ n: null, key: '✅ 허용 목록' });
+		expect(titleWithoutNumber('✅ 9. 분할매수 (혼합식)')).toBe('✅ 분할매수 (혼합식)');
+		expect(shortTitle('✅ 9. 분할매수 (혼합식)')).toBe('✅ 분할매수');
+		expect(changedSectionKeys('## ✅ 9. a\nx', '## ✅ 9. a\ny')).toEqual(['9']);
 	});
 });
 

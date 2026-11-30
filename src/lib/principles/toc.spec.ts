@@ -21,6 +21,15 @@ const appx: PrincipleSectionView = {
 const SECS = Array.from({ length: 12 }, (_, i) => sec(i + 1));
 
 describe('IP-1 목차 모델', () => {
+	it('Info-7: 같은 번호 절이 둘이면 sec-N을 가진 절만 번호를 보임', () => {
+		const dup: PrincipleSectionView = { ...sec(1), id: 'part-2', short: '중복' };
+		const t = buildPrinciplesToc([sec(1), dup, sec(2)], { showPlan: false, appendix: null });
+		expect(t.slice(0, 3).map((x) => [x.id, x.tn])).toEqual([
+			['sec-1', '1'],
+			['part-2', ''],
+			['sec-2', '2']
+		]);
+	});
 	it('현행: 1~12 + 계획서 필수 항목 + 부록 + 개정 이력 = 15, 분모 = 목록 길이', () => {
 		const t = buildPrinciplesToc(SECS, { showPlan: true, appendix: appx });
 		expect(t.map((x) => x.id)).toEqual([

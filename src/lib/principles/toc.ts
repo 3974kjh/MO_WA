@@ -25,7 +25,8 @@ export function buildPrinciplesToc(
 	for (const x of sections.filter((s) => s.kind !== 'appendix')) {
 		items.push({
 			id: x.id,
-			tn: x.n !== null ? String(x.n) : '',
+			// Info-7: 번호가 겹치면 sec-N 앵커를 가진 절만 번호를 보인다(뒤의 것은 part-k)
+			tn: x.n !== null && x.id === `sec-${x.n}` ? String(x.n) : '',
 			label: x.short,
 			changed: x.changed
 		});

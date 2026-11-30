@@ -53,26 +53,42 @@ export function stripEmoji(s: string): string {
 	return out.replace(/^\s+/, '');
 }
 
-/** 절 키: 번호 절은 'n', 그 밖의 `## 제목`은 제목 그대로 */
+/** 제목 앞의 의미 기호 묶음(✅ ❌ ⚠ …, 이모지 표현 선택자·공백 포함) — 번호를 찾을 때만 건너뛴다(Info-6) */
+const LEADING_SYMBOLS_RE = new RegExp(
+	`^((?:(?:${[...MEANINGFUL_SYMBOLS].join('|')})\\uFE0F?\\s*)*)`,
+	'u'
+);
+const NUMBER_RE = /^(\d{1,2})\.\s/;
+
+/**
+ * 절 키 — **유일한** 제목→키 함수(원문 비교 changedSectionKeys·HTML 절 나누기 shape.ts가 같이 쓴다, review L-2).
+ * 장식 이모지를 빼고(stripEmoji), 앞의 의미 기호는 건너뛰고 `n. `을 찾는다('## ✅ 9. …' → 9, Info-6).
+ * 번호 절은 'n', 그 밖의 `## 제목`은 (장식 이모지를 뺀) 제목 그대로.
+ */
 export function sectionKey(title: string): { n: number | null; key: string } {
-	const m = /^(\d{1,2})\.\s/.exec(title.trim());
-	return m ? { n: Number(m[1]), key: m[1] } : { n: null, key: title.trim() };
+	const t = stripEmoji(title).trim();
+	const lead = LEADING_SYMBOLS_RE.exec(t)?.[1] ?? '';
+	const m = NUMBER_RE.exec(t.slice(lead.length));
+	return m ? { n: Number(m[1]), key: m[1] } : { n: null, key: t };
+}
+
+/** 번호를 뗀다(앞의 의미 기호는 남김: '✅ 9. 분할' → '✅ 분할') */
+function dropNumber(title: string): string {
+	const t = stripEmoji(title).trim();
+	const lead = LEADING_SYMBOLS_RE.exec(t)?.[1] ?? '';
+	return lead + t.slice(lead.length).replace(/^\d{1,2}\.\s*/, '');
 }
 
 /** 목차용 짧은 이름: 번호·끝 괄호 설명을 뺀다('1. 투자 철학 (기본 전제)' → '투자 철학') */
 export function shortTitle(title: string): string {
-	return stripEmoji(title)
-		.trim()
-		.replace(/^\d{1,2}\.\s*/, '')
+	return dropNumber(title)
 		.replace(/\s*\([^()]*\)\s*$/, '')
 		.trim();
 }
 
 /** 절 번호를 뗀 제목('1. 투자 철학 (기본 전제)' → '투자 철학 (기본 전제)') */
 export function titleWithoutNumber(title: string): string {
-	return stripEmoji(title)
-		.trim()
-		.replace(/^\d{1,2}\.\s*/, '');
+	return dropNumber(title);
 }
 
 /** 코드 블록 밖의 `## ` 줄로 나눈다. pre = 첫 `## ` 앞 */
