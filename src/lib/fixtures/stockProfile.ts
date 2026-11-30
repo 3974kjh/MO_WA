@@ -48,21 +48,79 @@ export function sampleKrProfile(asOf = '2026-11-30', n = 244): StockProfilePaylo
 		stance: { label: '유지', source: '2026-11-28 주간 리포트' },
 		memo: 'AI 서비스 수혜와 결합 가능성에 주목하며 장기 수량 축적을 지향한 기록입니다.\n재검토가 155,000원은 손절 확정값과 구별합니다.',
 		metrics: [
-			{ key: 'per', label: 'PER', value: 18.2, unit: 'x', sector_avg: 21.4, note: '주가수익비율(최근 4분기)' },
+			{
+				key: 'per',
+				label: 'PER',
+				value: 18.2,
+				unit: 'x',
+				sector_avg: 21.4,
+				note: '주가수익비율(최근 4분기)'
+			},
 			{ key: 'pbr', label: 'PBR', value: 1.1, unit: 'x', sector_avg: null, note: null },
-			{ key: 'dividend_yield', label: '배당수익률', value: 0.71, unit: '%', sector_avg: null, note: null },
-			{ key: 'market_cap', label: '시가총액', value: 26_056_100_000_000, unit: 'KRW', sector_avg: null, note: null },
-			{ key: 'foreign_rate', label: '외인소진율', value: 34.9, unit: '%', sector_avg: null, note: null },
+			{
+				key: 'dividend_yield',
+				label: '배당수익률',
+				value: 0.71,
+				unit: '%',
+				sector_avg: null,
+				note: null
+			},
+			{
+				key: 'market_cap',
+				label: '시가총액',
+				value: 26_056_100_000_000,
+				unit: 'KRW',
+				sector_avg: null,
+				note: null
+			},
+			{
+				key: 'foreign_rate',
+				label: '외인소진율',
+				value: 34.9,
+				unit: '%',
+				sector_avg: null,
+				note: null
+			},
 			{ key: 'beta', label: '베타', value: 1.05, unit: '', sector_avg: null, note: null }
 		],
 		ohlcv: { rows },
 		bench: [{ key: 'KOSPI', close: kospi }],
 		flows: [
-			{ date: '2026-11-24', foreign_net: -12_000, inst_net: 30_100, indiv_net: -18_100, foreign_hold_pct: 36.1 },
-			{ date: '2026-11-25', foreign_net: 8_500, inst_net: -4_200, indiv_net: -4_300, foreign_hold_pct: 36.2 },
-			{ date: '2026-11-26', foreign_net: -70_835, inst_net: 184_390, indiv_net: -105_698, foreign_hold_pct: 36.33 },
-			{ date: '2026-11-27', foreign_net: 92_384, inst_net: -8_910, indiv_net: -35_907, foreign_hold_pct: 34.9 },
-			{ date: '2026-11-30', foreign_net: 15_000, inst_net: 2_000, indiv_net: -17_000, foreign_hold_pct: 35.0 }
+			{
+				date: '2026-11-24',
+				foreign_net: -12_000,
+				inst_net: 30_100,
+				indiv_net: -18_100,
+				foreign_hold_pct: 36.1
+			},
+			{
+				date: '2026-11-25',
+				foreign_net: 8_500,
+				inst_net: -4_200,
+				indiv_net: -4_300,
+				foreign_hold_pct: 36.2
+			},
+			{
+				date: '2026-11-26',
+				foreign_net: -70_835,
+				inst_net: 184_390,
+				indiv_net: -105_698,
+				foreign_hold_pct: 36.33
+			},
+			{
+				date: '2026-11-27',
+				foreign_net: 92_384,
+				inst_net: -8_910,
+				indiv_net: -35_907,
+				foreign_hold_pct: 34.9
+			},
+			{
+				date: '2026-11-30',
+				foreign_net: 15_000,
+				inst_net: 2_000,
+				indiv_net: -17_000,
+				foreign_hold_pct: 35.0
+			}
 		],
 		financials: {
 			quarter: {
@@ -75,8 +133,18 @@ export function sampleKrProfile(asOf = '2026-11-30', n = 244): StockProfilePaylo
 					{ key: '202612', label: '26.12(E)', estimate: true }
 				],
 				rows: [
-					{ key: 'revenue', label: '매출액', unit: '억원', values: [31381, 31951, 32411, 33888, 34724, 35792] },
-					{ key: 'op_income', label: '영업이익', unit: '억원', values: [5706, 6010, 5418, 5203, 4513, -120] }
+					{
+						key: 'revenue',
+						label: '매출액',
+						unit: '억원',
+						values: [31381, 31951, 32411, 33888, 34724, 35792]
+					},
+					{
+						key: 'op_income',
+						label: '영업이익',
+						unit: '억원',
+						values: [5706, 6010, 5418, 5203, 4513, -120]
+					}
 				]
 			},
 			annual: null
@@ -87,13 +155,48 @@ export function sampleKrProfile(asOf = '2026-11-30', n = 244): StockProfilePaylo
 			{ date: '2027-02-05', label: '4분기 실적 발표(예정)', kind: 'earnings' }
 		],
 		research: [
-			{ date: '2026-11-16', broker: '신한투자증권', title: 'AI에 의한 위협, AI를 통한 기회', target_price: null, opinion: null, url: null },
-			{ date: '2026-11-13', broker: '하나증권', title: 'AI 수요를 믿는다면 흔들릴 필요 없다', target_price: 290_000, opinion: '매수', url: 'https://finance.naver.com/research/company_read.naver?nid=98176' }
+			{
+				date: '2026-11-16',
+				broker: '신한투자증권',
+				title: 'AI에 의한 위협, AI를 통한 기회',
+				target_price: null,
+				opinion: null,
+				url: null
+			},
+			{
+				date: '2026-11-13',
+				broker: '하나증권',
+				title: 'AI 수요를 믿는다면 흔들릴 필요 없다',
+				target_price: 290_000,
+				opinion: '매수',
+				url: 'https://finance.naver.com/research/company_read.naver?nid=98176'
+			}
 		],
 		views: [
-			{ lens: 'social', label: '사회', mine: 'AI 지속 관점', text: '플랫폼 상대강도. 주간은 인프라 매도·서비스 매수 회전으로 정리.', status: '부분일치', source: '2026-11-08 주간 2·3절' },
-			{ lens: 'corporate', label: '기업', mine: null, text: '투자금 납입·지분 확정 기록.', status: '부분일치', source: '2026-11-08 주간 2절' },
-			{ lens: 'policy', label: '정책', mine: null, text: '결합 심의 일정. 승인 결론은 확인되지 않음.', status: '판단보류', source: '2026-11-08 주간 6-2' }
+			{
+				lens: 'social',
+				label: '사회',
+				mine: 'AI 지속 관점',
+				text: '플랫폼 상대강도. 주간은 인프라 매도·서비스 매수 회전으로 정리.',
+				status: '부분일치',
+				source: '2026-11-08 주간 2·3절'
+			},
+			{
+				lens: 'corporate',
+				label: '기업',
+				mine: null,
+				text: '투자금 납입·지분 확정 기록.',
+				status: '부분일치',
+				source: '2026-11-08 주간 2절'
+			},
+			{
+				lens: 'policy',
+				label: '정책',
+				mine: null,
+				text: '결합 심의 일정. 승인 결론은 확인되지 않음.',
+				status: '판단보류',
+				source: '2026-11-08 주간 6-2'
+			}
 		],
 		plan: {
 			status: '보유 · 추가 계획 미확정',
@@ -111,11 +214,24 @@ export function sampleKrProfile(asOf = '2026-11-30', n = 244): StockProfilePaylo
 			triggers: [{ price: 155_000, direction: 'below', label: '재검토가' }]
 		},
 		rationale: [
-			{ heading: '왜 보유하나', paragraphs: ['AI 서비스 수혜 관점.', '결합 가능성은 판단 보류(PER < 20 구간 유지).'] }
+			{
+				heading: '왜 보유하나',
+				paragraphs: ['AI 서비스 수혜 관점.', '결합 가능성은 판단 보류(PER < 20 구간 유지).']
+			}
 		],
 		sources: [
-			{ label: '네이버 증권 종목 정보', publisher: '네이버', accessed_at: `${asOf}T17:40:00+09:00`, url: 'https://finance.naver.com/item/main.naver?code=035420' },
-			{ label: '주간 리포트 2026-11-28', publisher: 'finance-manager', accessed_at: null, url: null }
+			{
+				label: '네이버 증권 종목 정보',
+				publisher: '네이버',
+				accessed_at: `${asOf}T17:40:00+09:00`,
+				url: 'https://finance.naver.com/item/main.naver?code=035420'
+			},
+			{
+				label: '주간 리포트 2026-11-28',
+				publisher: 'finance-manager',
+				accessed_at: null,
+				url: null
+			}
 		],
 		disclaimer: '투자 권유 아님 · 참고 자료'
 	};
@@ -143,7 +259,14 @@ export function sampleSgovProfile(asOf = '2026-11-28', n = 244): StockProfilePay
 		memo: '달러 현금성 대기 자금.',
 		metrics: [
 			{ key: 'yield', label: '분배수익률', value: 3.64, unit: '%', sector_avg: null, note: null },
-			{ key: 'expense_ratio', label: '총보수', value: 0.09, unit: '%', sector_avg: null, note: null }
+			{
+				key: 'expense_ratio',
+				label: '총보수',
+				value: 0.09,
+				unit: '%',
+				sector_avg: null,
+				note: null
+			}
 		],
 		ohlcv: { rows },
 		bench: [{ key: 'SP500', close: sp }],
@@ -163,7 +286,14 @@ export function sampleSgovProfile(asOf = '2026-11-28', n = 244): StockProfilePay
 		views: [],
 		plan: null,
 		rationale: [],
-		sources: [{ label: 'Yahoo Finance quote', publisher: 'Yahoo', accessed_at: null, url: 'https://finance.yahoo.com/quote/SGOV' }],
+		sources: [
+			{
+				label: 'Yahoo Finance quote',
+				publisher: 'Yahoo',
+				accessed_at: null,
+				url: 'https://finance.yahoo.com/quote/SGOV'
+			}
+		],
 		disclaimer: null
 	};
 }

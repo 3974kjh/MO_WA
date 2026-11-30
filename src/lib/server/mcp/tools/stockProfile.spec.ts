@@ -30,12 +30,20 @@ vi.mock('$lib/server/repo', async (importOriginal) => {
 		}),
 		getStockProfileHead: async () =>
 			db.missing
-				? { data: null, error: { code: 'PGRST205', message: 'Could not find the table' }, missing: true }
+				? {
+						data: null,
+						error: { code: 'PGRST205', message: 'Could not find the table' },
+						missing: true
+					}
 				: { data: db.profile, error: null, missing: false },
 		insertStockProfile: async (_r: unknown, row: Row) => {
 			if (db.uniqueOnInsert) return { data: null, error: { code: '23505', message: 'dup' } };
 			db.inserts.push(row);
-			db.profile = { id: 1, as_of: row.as_of as string, payload_sha256: row.payload_sha256 as string };
+			db.profile = {
+				id: 1,
+				as_of: row.as_of as string,
+				payload_sha256: row.payload_sha256 as string
+			};
 			return { data: { id: 1 }, error: null };
 		},
 		updateStockProfile: async (_r: unknown, id: number, expect: string, row: Row) => {
@@ -49,7 +57,10 @@ vi.mock('$lib/server/repo', async (importOriginal) => {
 
 type ToolCb = (args: unknown, extra?: unknown) => Promise<McpToolResult>;
 
-async function harness(scopes: string[] = ['read', 'stocks:profile'], sink?: AuditSink & { rows?: unknown[] }) {
+async function harness(
+	scopes: string[] = ['read', 'stocks:profile'],
+	sink?: AuditSink & { rows?: unknown[] }
+) {
 	const { registerStockProfileTools } = await import('./stockProfile');
 	const ctx = createStubMcpContext({ scopes });
 	const tools = new Map<string, ToolCb>();
@@ -105,7 +116,13 @@ beforeEach(() => {
 	db.instruments = [
 		{ id: 'inst-naver', ticker: '035420', market: 'KRX', asset_type: 'stock', archived_at: null },
 		{ id: 'inst-sgov', ticker: 'SGOV', market: 'NYSEARCA', asset_type: 'etf', archived_at: null },
-		{ id: 'inst-old', ticker: '005930', market: 'KRX', asset_type: 'stock', archived_at: '2026-01-01T00:00:00Z' },
+		{
+			id: 'inst-old',
+			ticker: '005930',
+			market: 'KRX',
+			asset_type: 'stock',
+			archived_at: '2026-01-01T00:00:00Z'
+		},
 		{ id: 'inst-bond', ticker: 'UST_30Y', market: 'BOND', asset_type: 'bond', archived_at: null }
 	];
 	db.profile = null;
@@ -122,12 +139,18 @@ describe('upsert_stock_profile — scope', () => {
 	it('stocks:profile is a known (issuable) scope and is the only key that opens the tool', async () => {
 		expect(isKnownScope('stocks:profile')).toBe(true);
 		expect((await harness(['read'])).tools.has('upsert_stock_profile')).toBe(false);
-		expect((await harness(['read', 'stocks:profile'])).tools.has('upsert_stock_profile')).toBe(true);
+		expect((await harness(['read', 'stocks:profile'])).tools.has('upsert_stock_profile')).toBe(
+			true
+		);
 	});
 
 	it('import:all and other write scopes do not unlock it (FORBIDDEN_SCOPE)', () => {
 		expect(importAllUnlocksTool('upsert_stock_profile')).toBe(false);
-		for (const scopes of [['import:all'], ['market:feed'], ['prices:write', 'reports:equity_analysis', 'instruments:write']]) {
+		for (const scopes of [
+			['import:all'],
+			['market:feed'],
+			['prices:write', 'reports:equity_analysis', 'instruments:write']
+		]) {
 			const denied = assertToolScope({ scopes }, 'upsert_stock_profile');
 			expect(denied?.structuredContent.code).toBe('FORBIDDEN_SCOPE');
 		}
@@ -139,7 +162,12 @@ describe('upsert_stock_profile — writes and idempotency', () => {
 	it('creates, then same as_of + same content is unchanged (no write), then changed content updates', async () => {
 		const h = await harness();
 		const a = ok(await h.call(args()));
-		expect(a).toMatchObject({ status: 'created', dry_run: false, ticker: '035420', as_of: '2026-11-30' });
+		expect(a).toMatchObject({
+			status: 'created',
+			dry_run: false,
+			ticker: '035420',
+			as_of: '2026-11-30'
+		});
 		expect(a.sha256).toMatch(/^[0-9a-f]{64}$/);
 		expect(db.inserts).toHaveLength(1);
 		expect(db.inserts[0]).toMatchObject({ instrument_id: 'inst-naver', schema_version: 1 });
@@ -160,7 +188,9 @@ describe('upsert_stock_profile — writes and idempotency', () => {
 	});
 
 	it('key order does not change the hash (canonical JSON)', () => {
-		expect(canonicalJson({ b: 1, a: { d: [2, 1], c: null } })).toBe('{"a":{"c":null,"d":[2,1]},"b":1}');
+		expect(canonicalJson({ b: 1, a: { d: [2, 1], c: null } })).toBe(
+			'{"a":{"c":null,"d":[2,1]},"b":1}'
+		);
 	});
 
 	it('newer as_of updates; older as_of than stored is rejected (CONFLICT R-SP-06), nothing written', async () => {
@@ -168,7 +198,9 @@ describe('upsert_stock_profile — writes and idempotency', () => {
 		ok(await h.call(args({ as_of: '2026-11-27', generated_at: '2026-11-27T18:45:00+09:00' })));
 		ok(await h.call(args()));
 		expect(db.updates).toHaveLength(1);
-		const r = err(await h.call(args({ as_of: '2026-11-27', generated_at: '2026-11-27T18:45:00+09:00' })));
+		const r = err(
+			await h.call(args({ as_of: '2026-11-27', generated_at: '2026-11-27T18:45:00+09:00' }))
+		);
 		expect(r.code).toBe('CONFLICT');
 		expect(r.errors[0].rule).toBe('R-SP-06');
 		expect(db.updates).toHaveLength(1);
@@ -185,11 +217,18 @@ describe('upsert_stock_profile — writes and idempotency', () => {
 	it('writes an intent audit row before the data write', async () => {
 		const h = await harness();
 		ok(await h.call(args()));
-		expect(h.sink.rows.map((x) => x.tool)).toEqual(['upsert_stock_profile:intent', 'upsert_stock_profile']);
+		expect(h.sink.rows.map((x) => x.tool)).toEqual([
+			'upsert_stock_profile:intent',
+			'upsert_stock_profile'
+		]);
 	});
 
 	it('pre-write audit failure ⇒ nothing written (INTERNAL)', async () => {
-		const failing: AuditSink = { insert: async () => { throw new Error('audit down'); } };
+		const failing: AuditSink = {
+			insert: async () => {
+				throw new Error('audit down');
+			}
+		};
 		const h = await harness(['stocks:profile'], failing);
 		const r = err(await h.call(args()));
 		expect(r.code).toBe('INTERNAL');
@@ -212,7 +251,10 @@ describe('upsert_stock_profile — writes and idempotency', () => {
 		const h = await harness();
 		const r = ok(
 			await h.call(
-				args({ ticker: 'SGOV', as_of: '2026-11-28', generated_at: '2026-11-28T18:45:00+09:00' }, sampleSgovProfile())
+				args(
+					{ ticker: 'SGOV', as_of: '2026-11-28', generated_at: '2026-11-28T18:45:00+09:00' },
+					sampleSgovProfile()
+				)
 			)
 		);
 		expect(r.status).toBe('created');
@@ -248,7 +290,10 @@ describe('upsert_stock_profile — validation (XSS / size / shape)', () => {
 		const h = await harness();
 		const p1 = sampleKrProfile();
 		p1.research[0].title = '<b>굵게</b>';
-		expect(err(await h.call(args({}, p1))).errors[0]).toMatchObject({ rule: 'R-SP-03', field: 'profile.research.0.title' });
+		expect(err(await h.call(args({}, p1))).errors[0]).toMatchObject({
+			rule: 'R-SP-03',
+			field: 'profile.research.0.title'
+		});
 		const p2 = sampleKrProfile();
 		p2.rationale[0].paragraphs[0] = 'x<iframe src=//e>';
 		expect(err(await h.call(args({}, p2))).errors[0].rule).toBe('R-SP-03');
@@ -316,8 +361,12 @@ describe('upsert_stock_profile — validation (XSS / size / shape)', () => {
 		const h = await harness();
 		expect(err(await h.call(args({ as_of: '2026-12-01' }))).errors[0].rule).toBe('R-SP-05');
 		expect(err(await h.call(args({ as_of: '2026-11-19' }))).errors[0].rule).toBe('R-SP-05');
-		expect(err(await h.call(args({ generated_at: '2026-11-30T23:00:00+09:00' }))).errors[0].rule).toBe('R-SP-05');
-		expect(err(await h.call(args({ generated_at: '2026-11-30T18:45:00' }))).code).toBe('VALIDATION');
+		expect(
+			err(await h.call(args({ generated_at: '2026-11-30T23:00:00+09:00' }))).errors[0].rule
+		).toBe('R-SP-05');
+		expect(err(await h.call(args({ generated_at: '2026-11-30T18:45:00' }))).code).toBe(
+			'VALIDATION'
+		);
 	});
 
 	it('ticker must be an active stock/etf of this owner; currency must match market', async () => {

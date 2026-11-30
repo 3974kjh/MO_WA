@@ -50,8 +50,12 @@ function text(max: number, opts: { min?: number; multiline?: boolean } = {}) {
 				.min(opts.min ?? 1)
 				.max(max)
 				.refine((s) => !ctrl.test(s), { message: 'control characters are not allowed' })
-				.refine((s) => !MARKUP_RE.test(s), { message: `${SP_RULES.markup}: markup/tag-like text is not allowed` })
-				.refine((s) => !SCHEME_RE.test(s), { message: `${SP_RULES.markup}: script/data scheme text is not allowed` })
+				.refine((s) => !MARKUP_RE.test(s), {
+					message: `${SP_RULES.markup}: markup/tag-like text is not allowed`
+				})
+				.refine((s) => !SCHEME_RE.test(s), {
+					message: `${SP_RULES.markup}: script/data scheme text is not allowed`
+				})
 		);
 }
 
@@ -83,35 +87,44 @@ const pos = () => z.number().finite().gt(0).max(1e15);
 const pct = () => z.number().finite().min(-100_000).max(100_000);
 
 const ohlcvRow = z
-	.tuple([isoDate, pos(), pos(), pos(), pos(), z.number().int().min(0).max(Number.MAX_SAFE_INTEGER)])
+	.tuple([
+		isoDate,
+		pos(),
+		pos(),
+		pos(),
+		pos(),
+		z.number().int().min(0).max(Number.MAX_SAFE_INTEGER)
+	])
 	.refine(([, o, h, l, c]) => h >= l && h >= Math.max(o, c) - 1e-9 && l <= Math.min(o, c) + 1e-9, {
 		message: 'ohlcv row: high/low must bound open/close'
 	});
 
-const financialTable = z.strictObject({
-	periods: z
-		.array(
-			z.strictObject({
-				key: z.string().regex(/^\d{6}$/, 'period key YYYYMM'),
-				label: text(12),
-				estimate: z.boolean()
-			})
-		)
-		.min(1)
-		.max(8),
-	rows: z
-		.array(
-			z.strictObject({
-				key: z.string().regex(/^[a-z0-9_]{1,40}$/),
-				label: text(20),
-				unit: text(12, { min: 0 }),
-				values: z.array(num().nullable()).max(8)
-			})
-		)
-		.max(20)
-}).refine((t) => t.rows.every((r) => r.values.length === t.periods.length), {
-	message: 'financials: every row.values must match periods length'
-});
+const financialTable = z
+	.strictObject({
+		periods: z
+			.array(
+				z.strictObject({
+					key: z.string().regex(/^\d{6}$/, 'period key YYYYMM'),
+					label: text(12),
+					estimate: z.boolean()
+				})
+			)
+			.min(1)
+			.max(8),
+		rows: z
+			.array(
+				z.strictObject({
+					key: z.string().regex(/^[a-z0-9_]{1,40}$/),
+					label: text(20),
+					unit: text(12, { min: 0 }),
+					values: z.array(num().nullable()).max(8)
+				})
+			)
+			.max(20)
+	})
+	.refine((t) => t.rows.every((r) => r.values.length === t.periods.length), {
+		message: 'financials: every row.values must match periods length'
+	});
 
 const labelValue = z.strictObject({ label: text(30), value: text(120) });
 
@@ -219,7 +232,10 @@ export const stockProfilePayloadSchema = z
 			.array(
 				z.strictObject({
 					heading: text(60),
-					paragraphs: z.array(text(800, { multiline: true })).min(1).max(6)
+					paragraphs: z
+						.array(text(800, { multiline: true }))
+						.min(1)
+						.max(6)
 				})
 			)
 			.max(8),

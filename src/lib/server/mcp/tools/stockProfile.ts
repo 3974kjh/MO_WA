@@ -18,7 +18,11 @@ import {
 	updateStockProfile,
 	type RepoClient
 } from '$lib/server/repo';
-import { STOCK_PROFILE_MAX_BYTES, summarizeProfile, type StockProfilePayload } from '$lib/stocks/profile';
+import {
+	STOCK_PROFILE_MAX_BYTES,
+	summarizeProfile,
+	type StockProfilePayload
+} from '$lib/stocks/profile';
 import { sha256Hex } from '../crypto';
 import { McpToolError } from '../errors';
 import { addDays, kstDate } from '../marketCalendar';
@@ -79,10 +83,16 @@ function isUniqueViolation(err: unknown): boolean {
 
 type Status = 'created' | 'updated' | 'unchanged';
 
-export async function upsertStockProfileHandler(input: ToolHandlerInput): Promise<ToolHandlerOutcome> {
+export async function upsertStockProfileHandler(
+	input: ToolHandlerInput
+): Promise<ToolHandlerOutcome> {
 	if (input.ruleIds.includes(SP_RULES.identity)) {
 		throw new McpToolError('VALIDATION', [
-			issue(SP_RULES.identity, 'identity fields are server-owned; the owner comes from the key', 'owner_id')
+			issue(
+				SP_RULES.identity,
+				'identity fields are server-owned; the owner comes from the key',
+				'owner_id'
+			)
 		]);
 	}
 	// 1) 크기 선검사(파싱 전)
@@ -94,7 +104,11 @@ export async function upsertStockProfileHandler(input: ToolHandlerInput): Promis
 	}
 	if (rawBytes > STOCK_PROFILE_MAX_REQUEST_BYTES) {
 		throw new McpToolError('PAYLOAD_TOO_LARGE', [
-			issue(SP_RULES.tooLarge, `request is ${rawBytes} bytes; max ${STOCK_PROFILE_MAX_REQUEST_BYTES}`, 'profile')
+			issue(
+				SP_RULES.tooLarge,
+				`request is ${rawBytes} bytes; max ${STOCK_PROFILE_MAX_REQUEST_BYTES}`,
+				'profile'
+			)
 		]);
 	}
 	// 2) 스키마(strict)
@@ -108,7 +122,11 @@ export async function upsertStockProfileHandler(input: ToolHandlerInput): Promis
 	const bytes = enc.encode(canonical).length;
 	if (bytes > STOCK_PROFILE_MAX_BYTES) {
 		throw new McpToolError('PAYLOAD_TOO_LARGE', [
-			issue(SP_RULES.tooLarge, `profile is ${bytes} bytes after normalization; max ${STOCK_PROFILE_MAX_BYTES}`, 'profile')
+			issue(
+				SP_RULES.tooLarge,
+				`profile is ${bytes} bytes after normalization; max ${STOCK_PROFILE_MAX_BYTES}`,
+				'profile'
+			)
 		]);
 	}
 
@@ -117,7 +135,11 @@ export async function upsertStockProfileHandler(input: ToolHandlerInput): Promis
 	const today = kstDate(now);
 	if (args.as_of > today || args.as_of < addDays(today, -STOCK_PROFILE_MAX_AGE_DAYS)) {
 		throw new McpToolError('VALIDATION', [
-			issue(SP_RULES.asOf, `as_of must be between ${addDays(today, -STOCK_PROFILE_MAX_AGE_DAYS)} and ${today} (KST)`, 'as_of')
+			issue(
+				SP_RULES.asOf,
+				`as_of must be between ${addDays(today, -STOCK_PROFILE_MAX_AGE_DAYS)} and ${today} (KST)`,
+				'as_of'
+			)
 		]);
 	}
 	if (Date.parse(args.generated_at) > now + 10 * 60_000) {
@@ -147,7 +169,11 @@ export async function upsertStockProfileHandler(input: ToolHandlerInput): Promis
 	const expectCcy = inst.market === 'KRX' ? 'KRW' : 'USD';
 	if (profile.header.currency !== expectCcy) {
 		throw new McpToolError('VALIDATION', [
-			issue(SP_RULES.currency, `header.currency must be ${expectCcy} for market ${inst.market}`, 'profile.header.currency')
+			issue(
+				SP_RULES.currency,
+				`header.currency must be ${expectCcy} for market ${inst.market}`,
+				'profile.header.currency'
+			)
 		]);
 	}
 
@@ -163,7 +189,11 @@ export async function upsertStockProfileHandler(input: ToolHandlerInput): Promis
 	const cur = head.data;
 	if (cur && cur.as_of > args.as_of) {
 		throw new McpToolError('CONFLICT', [
-			issue(SP_RULES.stale, `stored profile is newer (as_of ${cur.as_of}); older as_of is rejected`, 'as_of')
+			issue(
+				SP_RULES.stale,
+				`stored profile is newer (as_of ${cur.as_of}); older as_of is rejected`,
+				'as_of'
+			)
 		]);
 	}
 	const status: Status = !cur
@@ -186,7 +216,10 @@ export async function upsertStockProfileHandler(input: ToolHandlerInput): Promis
 
 	// 7) 쓰기(감사 기록 먼저)
 	await input.auditIntent([
-		{ rule: 'R-SP-00', message: `pre-write intent: ${status} ${ticker} as_of=${args.as_of} prev_as_of=${cur?.as_of ?? '-'}` }
+		{
+			rule: 'R-SP-00',
+			message: `pre-write intent: ${status} ${ticker} as_of=${args.as_of} prev_as_of=${cur?.as_of ?? '-'}`
+		}
 	]);
 	const summary = summarizeProfile(profile);
 	const row = {
@@ -203,7 +236,10 @@ export async function upsertStockProfileHandler(input: ToolHandlerInput): Promis
 	if (written.error) {
 		if (isUniqueViolation(written.error)) {
 			throw new McpToolError('CONFLICT', [
-				issue(SP_RULES.concurrent, 'another write for this ticker happened at the same time; resend (idempotent)')
+				issue(
+					SP_RULES.concurrent,
+					'another write for this ticker happened at the same time; resend (idempotent)'
+				)
 			]);
 		}
 		unwrapDb({ data: null, error: written.error });

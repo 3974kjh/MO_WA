@@ -16,7 +16,10 @@ export function isMissingRelationError(err: unknown): boolean {
 	if (!err || typeof err !== 'object') return false;
 	const e = err as { code?: unknown; message?: unknown };
 	if (e.code === '42P01' || e.code === 'PGRST205') return true;
-	return typeof e.message === 'string' && /could not find the table|relation .* does not exist/i.test(e.message);
+	return (
+		typeof e.message === 'string' &&
+		/could not find the table|relation .* does not exist/i.test(e.message)
+	);
 }
 
 export type StockProfileHead = {
@@ -26,7 +29,10 @@ export type StockProfileHead = {
 };
 
 /** 봇 쓰기 전 비교용: 현재 행의 기준일·해시만(본문은 읽지 않는다). */
-export async function getStockProfileHead(repo: RepoClient, instrumentId: string): Res<StockProfileHead | null> {
+export async function getStockProfileHead(
+	repo: RepoClient,
+	instrumentId: string
+): Res<StockProfileHead | null> {
 	let q = fromRepo(repo, 'stock_profiles')
 		.select('id, as_of, payload_sha256')
 		.eq('instrument_id', instrumentId);
@@ -49,7 +55,10 @@ export type StockProfileWrite = {
 	payload_sha256: string;
 };
 
-export async function insertStockProfile(repo: RepoClient, row: StockProfileWrite): Res<{ id: number } | null> {
+export async function insertStockProfile(
+	repo: RepoClient,
+	row: StockProfileWrite
+): Res<{ id: number } | null> {
 	const stamps = serverCreateStamps(repo.actor);
 	const { data, error } = await fromRepo(repo, 'stock_profiles')
 		.insert({ ...row, source: 'fm:stock-profile', ...stamps })
@@ -84,7 +93,10 @@ export type StockProfileRow = {
 };
 
 /** 종목 상세(웹): 한 종목의 최신본. */
-export async function getStockProfile(repo: RepoClient, instrumentId: string): Res<StockProfileRow | null> {
+export async function getStockProfile(
+	repo: RepoClient,
+	instrumentId: string
+): Res<StockProfileRow | null> {
 	let q = fromRepo(repo, 'stock_profiles')
 		.select('as_of, generated_at, schema_version, payload')
 		.eq('instrument_id', instrumentId);
