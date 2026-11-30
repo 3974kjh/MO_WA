@@ -126,6 +126,7 @@ describe('renderPlainText: 형태', () => {
 		const far = 'a'.repeat(PLAIN_MAX_BYTES - 3000) + '\n' + 'b'.repeat(5000);
 		expect(plainCutIndex(far)).toBe(PLAIN_MAX_BYTES);
 	});
+	// 40건 × 약 100KB 렌더+파싱이라 부하가 크면 5초를 넘길 수 있다(시간 단언 아님 — 한도만 넉넉히, Info-2)
 	it('잘린 결과도 p·br·글자뿐이고(속성 0) 안내 문구는 HTML에 없다 — truncated만 실린다', () => {
 		for (const [, payload] of CORPUS.slice(0, 40)) {
 			const src = (payload + '\n').repeat(
@@ -136,22 +137,5 @@ describe('renderPlainText: 형태', () => {
 			expect(r.truncated).toBe(true);
 			expect(r.a).not.toContain(PLAIN_TRUNCATED_NOTE);
 		}
-	});
-	it('64KB 최악 입력(꺾쇠·빈 줄·혼합·1MB 입력)도 선형: 20ms 안', () => {
-		const worst = [
-			'<'.repeat(PLAIN_MAX_BYTES),
-			'\n'.repeat(PLAIN_MAX_BYTES),
-			'&"\'<>\n'.repeat(11_000),
-			'<'.repeat(1024 * 1024)
-		];
-		for (const w of worst) {
-			let best = Infinity;
-			for (let k = 0; k < 3; k++) {
-				const t0 = performance.now();
-				renderPlainText(w);
-				best = Math.min(best, performance.now() - t0);
-			}
-			expect(best).toBeLessThan(20);
-		}
-	});
+	}, 30_000);
 });

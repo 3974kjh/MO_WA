@@ -28,10 +28,7 @@ describe('Low-1 입력 길이 상한', () => {
 	it('1MB 입력은 파서를 돌리지 않고 바로 고정 문구', () => {
 		const src = '## 제목\n\n' + '가나다 <script>x</script> '.repeat(40_000);
 		expect(new TextEncoder().encode(src).length).toBeGreaterThan(1024 * 1024);
-		const t0 = performance.now();
-		const r = renderReport(src);
-		const ms = performance.now() - t0;
-		expect(ms).toBeLessThan(20);
+		const r = renderReport(src); // 시간(< 20ms)은 hardening.perf.spec.ts(리뷰 Info-2)
 		expect(r.fallback).toBe('too-large');
 		expect(r.a).toBe(`<p>${TOO_LARGE_MESSAGE}</p>`);
 		expect(r.b).toBe('');

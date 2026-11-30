@@ -61,7 +61,7 @@ Open http://localhost:5173 — unauthenticated users redirect to `/login`.
 | `pnpm dev`       | Dev server                          |
 | `pnpm check`     | TypeScript + Svelte check           |
 | `pnpm test:unit` | Vitest unit tests                   |
-| `pnpm test:perf` | 렌더 성능 경보(40KB, 부하에 민감해 기본 스위트 밖 · 게이트 때 한 번) |
+| `pnpm test:perf` | 시간 경보(`*.perf.spec.ts`: 40KB 렌더·리치 최악 입력·평문 대체·상한 — 부하에 민감해 기본 스위트 밖 · 게이트 때 한 번) |
 | `pnpm test:e2e`  | Playwright E2E                      |
 | `pnpm db:types`  | Generate Supabase types (local CLI) |
 | `pnpm db:reset`  | Reset local Supabase DB             |
