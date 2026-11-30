@@ -31,6 +31,11 @@ export interface RenderedReport {
 	 * 'plain-text'는 읽기 경로에서 캐시가 아예 없을 때 body_md를 이스케이프한 평문(plainText.ts, I-6)
 	 */
 	fallback?: 'too-large' | 'render-error' | 'plain-text';
+	/**
+	 * 평문 대체가 본문 앞부분만 보였는지(I-8, 64KB 초과). 안내 문구는 HTML에 넣지 않고 ReportView가 본문 밖에 그린다(Nit-15).
+	 * 잘리지 않았으면 없음.
+	 */
+	truncated?: true;
 }
 
 export type ReportMode = 'summary' | 'detail';

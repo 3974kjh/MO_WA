@@ -6,6 +6,7 @@
 	 * - 용어 풀이(.gloss): PC는 title 툴팁, 탭·Enter·Space면 하단 시트로 설명을 연다.
 	 */
 	import Sheet from '$lib/components/ui/Sheet.svelte';
+	import { PLAIN_TRUNCATED_NOTE } from '$lib/markdown/plainNote';
 	import type { ReportMode, SanitizedHtml } from '$lib/markdown/types';
 
 	let {
@@ -14,7 +15,7 @@
 		class: className = ''
 	}: {
 		/** 서버 renderReport() 결과(sanitize 완료). a·b는 SanitizedHtml 브랜드 타입이라 일반 string을 넣을 수 없다 */
-		report: { a: SanitizedHtml; b: SanitizedHtml; hasSplit: boolean };
+		report: { a: SanitizedHtml; b: SanitizedHtml; hasSplit: boolean; truncated?: boolean };
 		mode?: ReportMode;
 		class?: string;
 	} = $props();
@@ -57,6 +58,10 @@
 			</div>
 		{/if}
 	</div>
+	{#if report.truncated}
+		<!-- 평문 대체가 앞부분만 보일 때(Nit-15): 본문({@html}) 밖의 고정 문구라 본문 마지막 줄과 섞이지 않는다 -->
+		<p class="trunc-note" role="note">{PLAIN_TRUNCATED_NOTE}</p>
+	{/if}
 </article>
 
 <Sheet open={gloss !== null} onclose={() => (gloss = null)} title={gloss?.term ?? '용어 풀이'}>
@@ -71,6 +76,14 @@
 		color: var(--color-text);
 		word-break: keep-all;
 		overflow-wrap: break-word;
+	}
+	.trunc-note {
+		margin: 8px 0 0;
+		padding-top: 12px;
+		border-top: 1px solid var(--color-line);
+		color: var(--color-muted);
+		font-size: var(--text-sm);
+		line-height: 1.25rem;
 	}
 	.part :global(h2) {
 		font-size: var(--text-xl);

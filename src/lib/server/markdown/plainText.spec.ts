@@ -82,14 +82,18 @@ describe('renderPlainText: 형태', () => {
 	it('빈 본문 → 빈 문자열, 목차·A/B 구분 없음', () => {
 		expect(renderPlainText('')).toMatchObject({ a: '', b: '', hasSplit: false, toc: [] });
 	});
-	it('상한은 UTF-8 65,536바이트: 정확히 65,536이면 전부, 65,537이면 잘리고 안내 문단', () => {
+	it('상한은 UTF-8 65,536바이트: 정확히 65,536이면 전부, 65,537이면 잘리고 truncated(안내는 HTML 밖, Nit-15)', () => {
 		expect(PLAIN_MAX_BYTES).toBe(65_536);
-		const full = renderPlainText('a'.repeat(65_536)).a;
-		expect(full).toBe(`<p>${'a'.repeat(65_536)}</p>`);
-		const over = renderPlainText('a'.repeat(65_537)).a;
-		expect(over).toBe(`<p>${'a'.repeat(65_536)}</p>\n<p>${PLAIN_TRUNCATED_NOTE}</p>`);
+		const full = renderPlainText('a'.repeat(65_536));
+		expect(full.a).toBe(`<p>${'a'.repeat(65_536)}</p>`);
+		expect(full).not.toHaveProperty('truncated');
+		const over = renderPlainText('a'.repeat(65_537));
+		expect(over.a).toBe(`<p>${'a'.repeat(65_536)}</p>`);
+		expect(over.truncated).toBe(true);
+		expect(over.a).not.toContain(PLAIN_TRUNCATED_NOTE);
 		// 한글 3바이트: 21,845자 = 65,535바이트(들어감), 21,846자 = 65,538바이트(넘음 → 21,845자까지)
-		expect(renderPlainText('가'.repeat(21_845)).a).not.toContain(PLAIN_TRUNCATED_NOTE);
+		expect(renderPlainText('가'.repeat(21_845)).truncated).toBeUndefined();
+		expect(renderPlainText('가'.repeat(21_846)).truncated).toBe(true);
 		expect(plainCutIndex('가'.repeat(21_846))).toBe(21_845);
 	});
 	it.each([
@@ -118,20 +122,19 @@ describe('renderPlainText: 형태', () => {
 	it(`끝에서 ${TRUNCATE_LINE_WINDOW}바이트 안에 줄바꿈이 있으면 줄바꿈에서 자른다, 멀면 바이트 경계`, () => {
 		const near = 'a'.repeat(PLAIN_MAX_BYTES - 1000) + '\n' + 'b'.repeat(5000);
 		expect(plainCutIndex(near)).toBe(PLAIN_MAX_BYTES - 1000);
-		expect(renderPlainText(near).a).toBe(
-			`<p>${'a'.repeat(PLAIN_MAX_BYTES - 1000)}</p>\n<p>${PLAIN_TRUNCATED_NOTE}</p>`
-		);
+		expect(renderPlainText(near).a).toBe(`<p>${'a'.repeat(PLAIN_MAX_BYTES - 1000)}</p>`);
 		const far = 'a'.repeat(PLAIN_MAX_BYTES - 3000) + '\n' + 'b'.repeat(5000);
 		expect(plainCutIndex(far)).toBe(PLAIN_MAX_BYTES);
 	});
-	it('잘린 결과도 p·br·글자뿐이고 안내 문단이 마지막', () => {
+	it('잘린 결과도 p·br·글자뿐이고(속성 0) 안내 문구는 HTML에 없다 — truncated만 실린다', () => {
 		for (const [, payload] of CORPUS.slice(0, 40)) {
 			const src = (payload + '\n').repeat(
 				Math.ceil((PLAIN_MAX_BYTES * 1.5) / (payload.length + 1))
 			);
-			const a = renderPlainText(src).a;
-			assertInert(a);
-			expect(a.endsWith(`<p>${PLAIN_TRUNCATED_NOTE}</p>`)).toBe(true);
+			const r = renderPlainText(src);
+			assertInert(r.a);
+			expect(r.truncated).toBe(true);
+			expect(r.a).not.toContain(PLAIN_TRUNCATED_NOTE);
 		}
 	});
 	it('64KB 최악 입력(꺾쇠·빈 줄·혼합·1MB 입력)도 선형: 20ms 안', () => {
