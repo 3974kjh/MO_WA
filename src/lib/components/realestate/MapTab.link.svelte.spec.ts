@@ -11,6 +11,11 @@ import type { ComplexItem } from '$lib/maps/points';
 import MapTab from './MapTab.svelte';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** 계산된 transform의 x 배율(none이면 1) */
+const scaleOf = (el: Element) => {
+	const t = getComputedStyle(el).transform;
+	return t === 'none' ? 1 : new DOMMatrixReadOnly(t).a;
+};
 
 const mk = (id: string, name: string, o: Partial<ComplexItem> = {}): ComplexItem => ({
 	id,
@@ -358,12 +363,22 @@ describe('지도 쪽 선택 동기화·미리보기(§25-B·C)', () => {
 		await page.viewport(1280, 900);
 		installFakeSdk(10);
 		const { r, onsel } = mount();
-		await sleep(300);
-		flushSync();
+		// 고정 sleep 대신 조건을 기다린다(부하에서도 안정): 핀이 그려질 때까지 → 클릭 → onsel까지
+		await vi.waitFor(
+			() => {
+				flushSync();
+				expect(pin('a')).toBeTruthy();
+			},
+			{ timeout: 5000, interval: 20 }
+		);
 		pin('a')!.click();
-		await sleep(30);
-		flushSync();
-		expect(onsel).toHaveBeenLastCalledWith('a');
+		await vi.waitFor(
+			() => {
+				flushSync();
+				expect(onsel).toHaveBeenLastCalledWith('a');
+			},
+			{ timeout: 3000, interval: 20 }
+		);
 		expect(document.querySelector('.rm-row[data-id="a"]')?.getAttribute('aria-pressed')).toBe(
 			'true'
 		);
@@ -372,8 +387,8 @@ describe('지도 쪽 선택 동기화·미리보기(§25-B·C)', () => {
 		flushSync();
 		expect(pin('b')!.classList.contains('pv')).toBe(true);
 		const sh = pin('b')!.querySelector('svg.sh') as SVGElement;
-		await sleep(200);
-		expect(getComputedStyle(sh).transform).toMatch(/matrix\(1\.08/);
+		// 전환(0.12s)이 끝나 scale이 1.08에 닿을 때까지 기다린다(확대가 없으면 시간 초과로 실패)
+		await expect.poll(() => scaleOf(sh), { timeout: 5000, interval: 20 }).toBeCloseTo(1.08, 2);
 		row.dispatchEvent(new PointerEvent('pointerleave', { pointerType: 'mouse' }));
 		expect(pin('b')!.classList.contains('pv')).toBe(false);
 		r.unmount();

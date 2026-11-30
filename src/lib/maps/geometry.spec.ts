@@ -118,11 +118,13 @@ describe('카드 자리·자동 이동(PC)', () => {
 		expect(placeCard({ x: 320, y: 150, ...tear }, { h: 260 }, m).cls).toBe('l');
 		expect(placeCard({ x: 270, y: 150, ...tear }, { h: 260 }, m).cls).toBe('r');
 	});
-	it('Info-1: autoPan이 "밀 필요 없음"이면 카드는 컨트롤 자리·핀·카운터를 가리지 않는다(무작위 2,000건)', () => {
+	// 고정 시드. 기본 500건(공유 스위트 부담 최소), MOWA_FUZZ_N=2000 등으로 늘려 돌릴 수 있다
+	const FUZZ_N = Number(process.env.MOWA_FUZZ_N) || 500;
+	it(`Info-1: autoPan이 "밀 필요 없음"이면 카드는 컨트롤 자리·핀·카운터를 가리지 않는다(고정 시드 ${FUZZ_N}건)`, () => {
 		let seed = 7;
 		const rnd = () => (seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31;
 		let checked = 0;
-		for (let i = 0; i < 2000; i++) {
+		for (let i = 0; i < FUZZ_N; i++) {
 			const w = 560 + Math.round(rnd() * 400);
 			const h = 420 + Math.round(rnd() * 300);
 			const m = { w, h, top: 64, ctl };
@@ -145,6 +147,6 @@ describe('카드 자리·자동 이동(PC)', () => {
 			const covers = pin.x > r.l && pin.x < r.r && py > r.t && py < r.b;
 			expect(covers, JSON.stringify({ pin, p, ch })).toBe(false);
 		}
-		expect(checked).toBeGreaterThan(500);
+		expect(checked).toBeGreaterThan(FUZZ_N / 4);
 	});
 });
