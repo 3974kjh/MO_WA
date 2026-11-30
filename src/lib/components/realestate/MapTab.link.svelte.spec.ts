@@ -516,4 +516,23 @@ describe('리뷰 L-1·L-2·Nit 1', () => {
 		expect(onsel).toHaveBeenCalledWith(null);
 		r.unmount();
 	});
+
+	it('Nit-B: 위치 없는 단지로 온 도착(?sel=<id>&go=1)은 이동 없이 onsel(id)로 주소의 go만 정리', async () => {
+		await page.viewport(1280, 900);
+		const rec = installFakeSdk(10);
+		const items = [...ITEMS, mk('n', '라단지', { lat: null, lng: null })];
+		const { r, onsel } = mount({ arrive: true, initialId: 'n', items });
+		await vi.waitFor(
+			() => {
+				flushSync();
+				expect(rec.ready).toBe(true);
+				expect(onsel).toHaveBeenCalledWith('n');
+			},
+			{ timeout: 3000, interval: 25 }
+		);
+		// 선택은 남고(sel=n) 지도는 움직이지 않는다
+		expect(onsel).not.toHaveBeenCalledWith(null);
+		expect(rec.zooms).not.toContain(16);
+		r.unmount();
+	});
 });

@@ -216,7 +216,9 @@
 	/** 카드 → 지도 도착: 정보 열기 → (모바일) 시트 높이만큼 가림 보정 → 지도 이동·링 */
 	async function arriveOnMap(id: string) {
 		const it = items.find((i) => i.id === id);
-		if (!it || !isLocated(it) || !mapApi) return;
+		// 위치 없는 단지로 온 도착: 이동할 곳이 없으니 선택만 두고 주소의 go를 지운다(리뷰 Nit-B)
+		if (it && !isLocated(it)) return onsel?.(id);
+		if (!it || !mapApi) return;
 		if (hidden.includes(it.tier)) hidden = hidden.filter((t) => t !== it.tier);
 		stack = null;
 		picked = id;
