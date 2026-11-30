@@ -306,9 +306,15 @@
 		font-weight: 400;
 		color: var(--color-muted);
 	}
+	@media (max-width: 639px) {
+		.headline.excerpt {
+			-webkit-line-clamp: 3;
+			line-clamp: 3;
+		}
+	}
 	.from-summary {
 		font-size: var(--text-sm);
-		color: var(--color-subtle);
+		color: var(--color-muted);
 		margin-bottom: -4px;
 	}
 	.kind-row {

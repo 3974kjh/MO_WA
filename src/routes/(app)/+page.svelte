@@ -783,7 +783,7 @@
 	.from-summary {
 		display: block;
 		font-size: var(--text-sm);
-		color: var(--color-subtle);
+		color: var(--color-muted);
 	}
 	.lead-date {
 		font-size: var(--text-sm);
@@ -791,7 +791,7 @@
 	}
 	.m-asof {
 		font-size: var(--text-sm);
-		color: var(--color-subtle);
+		color: var(--color-muted);
 	}
 	.kind-row {
 		display: flex;
@@ -1154,10 +1154,20 @@
 		font-weight: 400;
 	}
 	.r-head.excerpt {
-		display: block;
+		display: -webkit-box;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
+		overflow: hidden;
 		font-size: var(--text-base);
 		font-weight: 400;
 		color: var(--color-muted);
+	}
+	@media (max-width: 639px) {
+		.r-head.excerpt {
+			-webkit-line-clamp: 3;
+			line-clamp: 3;
+		}
 	}
 	.r-item .tags {
 		margin-top: 4px;
