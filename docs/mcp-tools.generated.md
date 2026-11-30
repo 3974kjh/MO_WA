@@ -92,7 +92,7 @@ Notable gate rule IDs from `errors.ts` / `tool-gate.ts` / `scopes.ts`:
 
 ## Tools
 
-Registered tools: **32** (must match `ALL_MCP_TOOL_NAMES`).
+Registered tools: **33** (must match `ALL_MCP_TOOL_NAMES`).
 
 ### `add_journal_entry`
 
@@ -2219,6 +2219,66 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
 #### Notable rule IDs (from description + implementing module)
 
 `R-FMT-02`, `R-FMT-14`, `R-PERM-16`, `R-SYS-01`
+
+### `upsert_stock_profile`
+
+- **Title:** Upsert stock profile (latest per ticker)
+- **Source:** `src/lib/server/mcp/tools/stockProfile.ts`
+- **Required scope:** `stocks:profile`
+- **Annotations:** idempotentHint=true, destructiveHint=false
+
+종목 리포트 최신본 1건(scope stocks:profile 전용, 1회 1종목, 요청 ≤96KB). 종목당 1행을 덮어쓴다. dry_run 필수: true면 검증과 결과 상태(created/updated/unchanged)만 돌려주고 쓰지 않는다. strict 입력(모르는 키 거부)·평문/숫자만(HTML·태그꼴 "<x" 거부, URL은 https만)·배열 길이 상한. 같은 as_of + 같은 내용은 unchanged(no-op), 저장된 것보다 과거 as_of는 CONFLICT(R-SP-06). as_of는 오늘(KST)~10일 전, header.currency는 KRX=KRW·그 외 USD. 종목은 먼저 instruments에 있어야 한다(NOT_FOUND). 송신 창 18:40–19:30 KST, 실패 시 21:00까지 순차 재시도(병렬 금지). 소유자는 키에서만 정한다(R-PERM-03).
+
+#### Input JSON Schema
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "ticker": {
+      "type": "string",
+      "maxLength": 12
+    },
+    "as_of": {
+      "type": "string",
+      "maxLength": 10
+    },
+    "generated_at": {
+      "type": "string",
+      "maxLength": 40,
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+    },
+    "schema_version": {
+      "type": "number",
+      "const": 1
+    },
+    "dry_run": {
+      "type": "boolean"
+    },
+    "profile": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {}
+    }
+  },
+  "required": [
+    "ticker",
+    "as_of",
+    "generated_at",
+    "schema_version",
+    "dry_run",
+    "profile"
+  ],
+  "additionalProperties": false
+}
+```
+
+#### Notable rule IDs (from description + implementing module)
+
+`R-PERM-03`, `R-SP-00`, `R-SP-01`, `R-SP-02`, `R-SP-03`, `R-SP-04`, `R-SP-05`, `R-SP-06`, `R-SP-07`, `R-SP-08`, `R-SP-09`, `R-SP-10`
 
 ### `whoami`
 

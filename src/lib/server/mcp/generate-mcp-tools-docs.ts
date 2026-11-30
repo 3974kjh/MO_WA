@@ -64,7 +64,8 @@ const TOOL_MODULE_FILES = [
 	'reports.ts',
 	'journal.ts',
 	'market.ts',
-	'feed.ts'
+	'feed.ts',
+	'stockProfile.ts'
 ] as const;
 
 export type CapturedTool = {

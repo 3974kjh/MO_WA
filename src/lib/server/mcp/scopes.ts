@@ -57,7 +57,8 @@ export const TOOL_REQUIRED_SCOPE: Readonly<Record<string, string>> = {
 	upsert_decision: 'decisions:write',
 	archive_decision: 'decisions:write',
 	upsert_event: EVENT_WRITE_SENTINEL,
-	archive_event: EVENT_WRITE_SENTINEL
+	archive_event: EVENT_WRITE_SENTINEL,
+	upsert_stock_profile: 'stocks:profile'
 };
 
 /**
@@ -118,6 +119,12 @@ export const PROPOSAL_TOOLS = new Set([
  */
 export const FEED_TOOLS = new Set(['submit_daily_market_feed']);
 
+/**
+ * 묶음5b stock profile tool. Opened only by `stocks:profile` (granted by the PM on the existing
+ * finance-manager key); `import:all` must NOT unlock it (latest-only overwrite, narrow key).
+ */
+export const STOCK_PROFILE_TOOLS = new Set(['upsert_stock_profile']);
+
 /** @deprecated alias — prefer PROPOSAL_TOOLS (principles subset of proposal tools). */
 export const PRINCIPLES_WRITE_TOOLS = new Set([
 	'propose_principle_change',
@@ -138,7 +145,7 @@ export function hasScope(ctx: Pick<McpContext, 'scopes'>, scope: string): boolea
  * Not a wildcard: proposal tools (positions + principles) and the daily feed stay excluded.
  */
 export function importAllUnlocksTool(tool: string): boolean {
-	return !PROPOSAL_TOOLS.has(tool) && !FEED_TOOLS.has(tool);
+	return !PROPOSAL_TOOLS.has(tool) && !FEED_TOOLS.has(tool) && !STOCK_PROFILE_TOOLS.has(tool);
 }
 
 /** Scopes that allow at least one report kind write (principles are never writable). */
