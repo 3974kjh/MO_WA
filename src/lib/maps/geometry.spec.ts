@@ -29,6 +29,7 @@ import {
 	panDelta,
 	placeCard,
 	shouldDock,
+	stackShouldDock,
 	touchBox,
 	touchHits,
 	TOUCH_CLEAR,
@@ -836,5 +837,78 @@ describe('§25 보충 6 (A) — 이름표 대체 자리: 아래 → 핀 위 → 
 				}
 		expect(n).toBeGreaterThan(1000);
 		expect([...sides].sort()).toEqual(['above', 'below', 'left', 'right']);
+	});
+});
+
+describe('후속 4 — 묶음 가림: 목록 카드 시트·고른 단지 카드가 남은 묶음 원을 비킴', () => {
+	const m = { w: 415, h: 432, top: 76, ctl: { w: 60, bottom: 148 }, cnt: { right: 213 } };
+	const R = 20;
+	const disc = (x: number, y: number) => ({ left: x - R, top: y - R, right: x + R, bottom: y + R });
+	it('stackShouldDock: 시트로 안 가면 자동 팬 뒤 목록 카드는 묶음 원·줌 버튼과 겹침 0 (PC 지도 4크기 × 전 구간)', () => {
+		let anchored = 0;
+		let docked = 0;
+		for (const mm of [
+			m,
+			{ ...m, w: 565, h: 452 },
+			{ ...m, w: 565, h: 732 },
+			{ ...m, w: 425, h: 640 }
+		])
+			for (let x = 8; x <= mm.w - 8; x += 6)
+				for (let y = 8; y <= mm.h - 8; y += 8)
+					for (const h of [191, 267, 343]) {
+						const q = { x, y, tear: false, pinH: 0 };
+						if (stackShouldDock(q, { h }, mm, R)) {
+							docked++;
+							continue;
+						}
+						const y2 = y + autoPanDy(q, { h }, mm, true);
+						const p = placeCard({ ...q, y: y2 }, { h }, mm);
+						const card = { left: p.left, top: p.top, right: p.left + CARD_W, bottom: p.top + h };
+						anchored++;
+						if (rectsOverlap(card, disc(x, y2)) || cardHitsCtl(p, h, mm))
+							expect.fail(JSON.stringify({ mm, x, y, h, p }));
+					}
+		expect(anchored).toBeGreaterThan(3000);
+		expect(docked).toBeGreaterThan(1000);
+	});
+	it('stackShouldDock: 1024×700 실측(지도 415×432, 목록 343) 가운데 묶음은 시트, 1280×1000 지도 위쪽 묶음은 앵커', () => {
+		expect(stackShouldDock({ x: 207, y: 216, tear: false, pinH: 0 }, { h: 343 }, m, R)).toBe(true);
+		expect(
+			stackShouldDock(
+				{ x: 280, y: 200, tear: false, pinH: 0 },
+				{ h: 343 },
+				{ ...m, w: 565, h: 732 },
+				R
+			)
+		).toBe(false);
+		// 지도 폭 판정 ①: 320 + (20 + 16) × 2 = 392 미만이면 늘 시트
+		expect(
+			stackShouldDock({ x: 195, y: 300, tear: false, pinH: 0 }, { h: 100 }, { w: 391, h: 900 }, R)
+		).toBe(true);
+	});
+	it('below: 고른 단지 핀 끝 아래 묶음 원(끝 + 20)까지 아래 카드가 비키고, 없으면 예전 자리 그대로', () => {
+		const mm = { w: 565, h: 732, top: 76, ctl: { w: 60, bottom: 148 }, cnt: { right: 213 } };
+		const pin = { x: 280, y: 140, tear: true, pinH: 50 };
+		const p0 = placeCard(pin, { h: 403 }, mm);
+		const p1 = placeCard({ ...pin, below: 20 }, { h: 403 }, mm);
+		expect(p0.cls).toBe('down');
+		expect(p0.top).toBe(140 + 2 + 12);
+		expect(p1.cls).toBe('down');
+		expect(p1.top).toBe(140 + 20 + 12);
+		expect(
+			rectsOverlap(
+				{ left: p1.left, top: p1.top, right: p1.left + CARD_W, bottom: p1.top + 403 },
+				disc(280, 140)
+			)
+		).toBe(false);
+		// 위 자리·옆 자리는 그대로(원은 핀 끝 둘레)
+		const up = { ...pin, y: 600 };
+		expect(placeCard({ ...up, below: 20 }, { h: 403 }, mm)).toEqual(placeCard(up, { h: 403 }, mm));
+		// autoPanDy 아래 판정도 같은 여유: 아래 끝에 딱 맞던 자리(14)는 below 20이면 아래가 안 된다
+		const yEdge = mm.h - 30 - 403 - 12 - 14;
+		const q = { x: 280, y: yEdge, tear: true, pinH: 50 };
+		expect(placeCard(q, { h: 403 }, mm).cls).toBe('down');
+		expect(autoPanDy(q, { h: 403 }, mm, true)).toBe(0);
+		expect(placeCard({ ...q, below: 20 }, { h: 403 }, mm).cls).not.toBe('down');
 	});
 });

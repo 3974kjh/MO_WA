@@ -66,6 +66,11 @@ export interface PinGeom {
 	pinH: number;
 	/** 선택 핀 이름표 높이(핀 버튼 아래 1px에 붙음). 있으면 시트가 가리지 않게 시트 위 자리에 넣는다(tip4 리뷰 L-1) */
 	labH?: number;
+	/**
+	 * 핀 끝 아래로 더 비울 높이(px, 끝 y 기준). 선택 핀이 같은 자리에 남은 묶음 원(겹친 단지에서 고른 단지) 위에 있으면
+	 * 그 원의 아래 끝까지 — 아래 자리 카드가 원을 가리지 않게(후속 4 묶음 가림 스윕). 없으면 핀 모양 기본값
+	 */
+	below?: number;
 }
 
 export interface CardPlace {
@@ -115,7 +120,7 @@ export function placeCard(pin: PinGeom, card: { h: number }, map: MapGeom): Card
 	const { x, y, tear, pinH } = pin;
 	const half = tear ? 20 : 16;
 	const tipTop = y - (tear ? pinH * 1.14 + 4 : 16);
-	const tipBot = y + (tear ? 2 : 14);
+	const tipBot = y + Math.max(tear ? 2 : 14, pin.below ?? 0);
 	const h = card.h;
 	if (tipTop - 12 - h >= top0) {
 		const top = tipTop - 12 - h;
@@ -174,7 +179,7 @@ export function autoPanDy(pin: PinGeom, card: { h: number }, map: MapGeom, pc: b
 		// 위쪽 판정은 placeCard와 같은 핀 끝(tipTop) 기준: 동그라미·마름모 핀은 중심 −16, 카드 간격 12
 		const offTop = tear ? pinH * 1.14 + 18 : 28;
 		const up = y - offTop - h >= top0;
-		const down = y + 14 + 12 + h <= map.h - 30;
+		const down = y + Math.max(14, pin.below ?? 0) + 12 + h <= map.h - 30;
 		// 오른쪽 판정은 43545acf와 같다(여백 8). 컨트롤 자리에 걸리면 placeCard가 왼쪽·컨트롤 아래·예전 자리 순으로
 		// 핀을 가리지 않는 자리를 고르므로 지도를 밀 필요가 없다(리뷰 Nit-G: 미는 바람에 핀을 가리던 경우 제거)
 		const sideR = x + 34 + CARD_W <= map.w - 8;
@@ -220,6 +225,23 @@ export function shouldDock(pin: PinGeom, card: { h: number }, map: MapGeom): boo
 	// 판정 ③(§25 보충 5 (5)): 어느 자리든 카드가 줌·전체 보기 컨트롤에 걸리면(placeCard 마지막 대안) 시트로
 	return (
 		((p.cls === 'l' || p.cls === 'r') && coversPin(p, card.h, q)) || cardHitsCtl(p, card.h, map)
+	);
+}
+
+/**
+ * 겹친 단지 목록 카드(묶음 원 앵커)를 시트로 보낼까(후속 4 묶음 가림 스윕). 좁은·낮은 PC 지도에서는 목록 카드가 어느 자리에도
+ * 들어가지 않아 옆 자리로 밀려 묶음 원을 덮거나(1024×700 30/49) 줌·전체 보기 버튼에 걸렸다(6/49). 단지 카드와 같은 규칙:
+ * 판정 ①(지도 폭) · 자동 팬 뒤 자리 카드가 묶음 원(반지름 r)을 덮거나 · 컨트롤에 걸리면 시트.
+ */
+export function stackShouldDock(pin: PinGeom, card: { h: number }, map: MapGeom, r = 20): boolean {
+	if (map.w < DOCK_CARD_W + (r + 16) * 2) return true;
+	const y = pin.y + autoPanDy(pin, card, map, true);
+	const p = placeCard({ ...pin, y }, card, map);
+	return (
+		rectsOverlap(
+			{ left: p.left, top: p.top, right: p.left + CARD_W, bottom: p.top + card.h },
+			{ left: pin.x - r, top: y - r, right: pin.x + r, bottom: y + r }
+		) || cardHitsCtl(p, card.h, map)
 	);
 }
 

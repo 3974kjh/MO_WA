@@ -34,6 +34,7 @@
 	import {
 		anchoredPan,
 		autoPanDy,
+		CARD_W,
 		cardHitsCtl,
 		prePan,
 		compactCard,
@@ -48,6 +49,8 @@
 		panDelta,
 		placeCard,
 		shouldDock,
+		stackShouldDock,
+		rectsOverlap,
 		type CardPlace,
 		type PinGeom
 	} from '$lib/maps/geometry';
@@ -647,12 +650,24 @@
 		const b = box.getBoundingClientRect();
 		const z = PIN_SIZE[it.tier];
 		const lab = e.el.querySelector<HTMLElement>('.rm-lab');
+		const x = r.left + r.width / 2 - b.left;
+		const y = (z.tear ? r.bottom : r.top + r.height / 2) - b.top;
+		// 겹친 단지에서 고른 단지: 같은 자리에 남은 묶음 원이 핀 끝 아래로 나오면 그 아래 끝까지 비운다(후속 4 묶음 가림 스윕)
+		let below = 0;
+		for (const d of box.querySelectorAll<HTMLElement>('.rm-cl .d')) {
+			const q = d.getBoundingClientRect();
+			const qx = x + b.left;
+			const qy = y + b.top;
+			if (q.width && qx > q.left && qx < q.right && qy >= q.top && qy < q.bottom)
+				below = Math.max(below, Math.ceil(q.bottom - qy));
+		}
 		return {
-			x: r.left + r.width / 2 - b.left,
-			y: (z.tear ? r.bottom : r.top + r.height / 2) - b.top,
+			x,
+			y,
 			tear: z.tear,
 			pinH: z.tear ? z.sh : 0,
-			labH: lab?.offsetHeight || undefined
+			labH: lab?.offsetHeight || undefined,
+			below: below || undefined
 		};
 	}
 
@@ -670,6 +685,15 @@
 		};
 	}
 
+	/** 묶음 원 반지름(.rm-cl .d 40px의 절반) */
+	const STACK_R = 20;
+	/** 목록 카드 자리가 묶음 원을 덮는가 */
+	const stackCovers = (p: CardPlace, h: number, g: PinGeom) =>
+		p.cls !== 'dock' &&
+		rectsOverlap(
+			{ left: p.left, top: p.top, right: p.left + CARD_W, bottom: p.top + h },
+			{ left: g.x - STACK_R, top: g.y - STACK_R, right: g.x + STACK_R, bottom: g.y + STACK_R }
+		);
 	const anchorGeom = () => (cardItem ? pinGeom(cardItem.id) : stackGeom());
 
 	let countEl = $state<HTMLElement | null>(null);
@@ -834,7 +858,7 @@
 			return;
 		}
 		const geom = { w: b.width, h: b.height, top: cardTop(b), ctl: ctlZone(b), cnt: counterBox(b) };
-		if (isPc.current && docked && cardItem) {
+		if (isPc.current && docked) {
 			dockMax = dockMaxH(b.height, Math.max(cardTop(b), ctlZone(b)?.bottom ?? 0), dockChrome());
 			cardPos = { cls: 'dock', left: 0, top: 0 };
 		} else {
@@ -842,7 +866,12 @@
 				? placeCard(g, { h: iwEl.offsetHeight }, geom)
 				: { cls: 'down', left: 0, top: 0 };
 			// 놓은 뒤에도 카드가 줌·전체 보기에 걸리면(판정 뒤 높이 변화 등) 시트로(§25 보충 5 (5)) — 걸친 카드는 보이지 않게
-			if (isPc.current && cardItem && cardHitsCtl(p, iwEl.offsetHeight, geom)) {
+			// 겹친 단지 목록 카드는 묶음 원을 덮어도 시트로(후속 4)
+			if (
+				isPc.current &&
+				(cardHitsCtl(p, iwEl.offsetHeight, geom) ||
+					(!cardItem && stackCovers(p, iwEl.offsetHeight, g)))
+			) {
 				cardPos = null;
 				goDock();
 				return;
@@ -969,6 +998,14 @@
 			}
 			goDock();
 			return;
+		}
+		// 겹친 단지 목록 카드: 어느 자리도 묶음 원·줌 버튼을 비키지 못하면(좁은·낮은 지도) 단지 카드처럼 하단 시트로(후속 4)
+		if (isPc.current) {
+			if (docked) return;
+			if (stackShouldDock(g, { h: iwEl.offsetHeight }, geom, STACK_R)) {
+				goDock();
+				return;
+			}
 		}
 		const dy = autoPanDy(g, { h: iwEl.offsetHeight }, geom, isPc.current);
 		// 핀을 dy만큼 내리려면 지도 중심을 반대로 민다
@@ -1445,13 +1482,14 @@
 		{:else if stackCard}
 			<div
 				class="iw stack {cardPos?.cls ?? ''}"
-				class:pending={!cardPos}
+				class:pending={!cardPos || (cardPos.cls === 'dock') !== docked}
 				role="dialog"
 				aria-labelledby="rm-iw-t"
 				data-testid="stack-card"
 				style:--sl-max="{Math.max(96, Math.min(248, boxH - 170))}px"
+				style:--dock-max={docked && dockMax ? `${dockMax}px` : undefined}
 				bind:this={iwEl}
-				style={cardPos && isPc.current
+				style={cardPos && isPc.current && cardPos.cls !== 'dock'
 					? `left:${cardPos.left}px;top:${cardPos.top}px;--ax:${cardPos.ax ?? 50}px;--ay:${cardPos.ay ?? 50}px`
 					: undefined}
 			>
@@ -2025,6 +2063,21 @@
 		}
 		.iw.dock::after {
 			display: none;
+		}
+		/* 겹친 단지 목록 시트(후속 4): 머리·안내는 그대로, 목록만 시트 높이 안에서 스크롤 */
+		.iw.stack.dock {
+			box-sizing: border-box;
+			display: flex;
+			flex-direction: column;
+		}
+		.iw.stack.dock > .hd,
+		.iw.stack.dock > .sd {
+			flex: none;
+		}
+		.iw.stack.dock > .sl {
+			flex: 1 1 auto;
+			min-height: 0;
+			max-height: none;
 		}
 		/* F3-4: 시트 제목 행 = 1줄 말줄임 제목 · 점수 · 닫기(맨 오른쪽), 둘째 줄 = 등급 칩 + 실거래 중앙값.
 		   낮은 지도의 앵커 카드도 같은 머리(.cmp, §25 보충 4 F4-2) */
