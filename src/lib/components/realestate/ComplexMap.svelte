@@ -608,6 +608,14 @@
 	const anchorGeom = () => (cardItem ? pinGeom(cardItem.id) : stackGeom());
 
 	let countEl = $state<HTMLElement | null>(null);
+	let ctlsEl = $state<HTMLElement | null>(null);
+	/** PC 카드가 비켜 갈 오른쪽 위 컨트롤 자리: 컨트롤 왼쪽 끝 − 8px부터 지도 오른쪽 끝까지, 컨트롤 아래 + 8px까지(Info-1) */
+	function ctlZone(b: DOMRect) {
+		if (!ctlsEl?.isConnected) return undefined;
+		const r = ctlsEl.getBoundingClientRect();
+		if (!r.width) return undefined;
+		return { w: Math.round(b.right - r.left + 8), bottom: Math.round(r.bottom - b.top + 8) };
+	}
 	/** PC 카드 윗변 최소값: 왼쪽 위 '단지 n곳 표시 중' 카운터 아래(+8). 카운터가 없으면 8 */
 	function cardTop(b: DOMRect) {
 		if (!countEl?.isConnected) return 8;
@@ -628,7 +636,11 @@
 			return;
 		}
 		cardPos = isPc.current
-			? placeCard(g, { h: iwEl.offsetHeight }, { w: b.width, h: b.height, top: cardTop(b) })
+			? placeCard(
+					g,
+					{ h: iwEl.offsetHeight },
+					{ w: b.width, h: b.height, top: cardTop(b), ctl: ctlZone(b) }
+				)
 			: { cls: 'down', left: 0, top: 0 };
 	}
 
@@ -645,7 +657,7 @@
 		const dy = autoPanDy(
 			g,
 			{ h: iwEl.offsetHeight },
-			{ w: b.width, h: b.height, top: cardTop(b) },
+			{ w: b.width, h: b.height, top: cardTop(b), ctl: ctlZone(b) },
 			isPc.current
 		);
 		// 핀을 dy만큼 내리려면 지도 중심을 반대로 민다
@@ -923,7 +935,7 @@
 				<b>{countText}</b>{mapState === 'ready' ? (visible.length ? ' 표시 중' : '') : ' 준비 중'}
 				{#if sub && mapState === 'ready'}<small>{sub}</small>{/if}
 			</div>
-			<div class="ctls" class:dim={mapState !== 'ready'}>
+			<div class="ctls" class:dim={mapState !== 'ready'} bind:this={ctlsEl}>
 				<div class="zoom" role="group" aria-label="지도 확대·축소">
 					<button
 						type="button"

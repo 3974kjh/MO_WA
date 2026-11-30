@@ -89,4 +89,62 @@ describe('카드 자리·자동 이동(PC)', () => {
 		expect(dy).toBeLessThan(0);
 		expect(autoPanDy({ x: 300, y: 200, ...tear }, { h: 150 }, map, false)).toBe(0);
 	});
+
+	// 1040 PC: 컨트롤(오른쪽 12 + 폭 40 + 여백 8 = 60, 아래 끝 12 + 129 + 8 = 149)
+	const ctl = { w: 60, bottom: 149 };
+	it('Info-1: 컨트롤 높이에 걸친 위·아래 카드는 컨트롤 자리(폭 + 8px)를 비켜 왼쪽으로, 화살표는 핀 쪽', () => {
+		const m = { w: 640, h: 600, top: 64, ctl };
+		const pin = { x: 600, y: 330, ...tear };
+		const before = placeCard(pin, { h: 200 }, { w: 640, h: 600, top: 64 });
+		expect(before.left + CARD_W).toBe(640 - 12); // 이전: 컨트롤(580–628)과 겹침
+		const p = placeCard(pin, { h: 200 }, m);
+		expect(p.cls).toBe('up');
+		expect(p.top).toBeLessThan(ctl.bottom);
+		expect(p.left + CARD_W).toBeLessThanOrEqual(640 - ctl.w);
+		expect(p.top + 200).toBeLessThanOrEqual(pin.y - 43); // 핀 위 — 핀을 가리지 않음
+		expect(p.ax).toBe(CARD_W - 22);
+	});
+	it('Info-1: 컨트롤 아래쪽 높이의 카드는 그대로(오른쪽 여백 12)', () => {
+		const pin = { x: 600, y: 150, ...tear };
+		const p = placeCard(pin, { h: 200 }, { w: 640, h: 600, top: 64, ctl });
+		expect(p.cls).toBe('down');
+		expect(p.top).toBeGreaterThanOrEqual(ctl.bottom);
+		expect(p.left + CARD_W).toBe(640 - 12);
+	});
+	it('Info-1: 옆 자리도 컨트롤 높이에 걸치면 컨트롤 자리 밖에서만 오른쪽', () => {
+		const m = { w: 700, h: 300, ctl };
+		// 오른쪽 끝이 700−8 안이지만 컨트롤 자리(700−60)에 걸친다 → 왼쪽
+		expect(placeCard({ x: 320, y: 150, ...tear }, { h: 260 }, { w: 700, h: 300 }).cls).toBe('r');
+		expect(placeCard({ x: 320, y: 150, ...tear }, { h: 260 }, m).cls).toBe('l');
+		expect(placeCard({ x: 270, y: 150, ...tear }, { h: 260 }, m).cls).toBe('r');
+	});
+	it('Info-1: autoPan이 "밀 필요 없음"이면 카드는 컨트롤 자리·핀·카운터를 가리지 않는다(무작위 2,000건)', () => {
+		let seed = 7;
+		const rnd = () => (seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31;
+		let checked = 0;
+		for (let i = 0; i < 2000; i++) {
+			const w = 560 + Math.round(rnd() * 400);
+			const h = 420 + Math.round(rnd() * 300);
+			const m = { w, h, top: 64, ctl };
+			const isTear = rnd() < 0.6;
+			const pin = {
+				x: 20 + rnd() * (w - ctl.w - 60),
+				y: 70 + rnd() * (h - 100),
+				tear: isTear,
+				pinH: isTear ? 43 : 0
+			};
+			const ch = 160 + Math.round(rnd() * 200);
+			if (autoPanDy(pin, { h: ch }, m, true) !== 0) continue;
+			checked++;
+			const p = placeCard(pin, { h: ch }, m);
+			const r = { l: p.left, t: p.top, r: p.left + CARD_W, b: p.top + ch };
+			const hitsCtl = r.r > w - ctl.w && r.t < ctl.bottom;
+			expect(hitsCtl, JSON.stringify({ w, h, pin, ch, p })).toBe(false);
+			expect(r.t).toBeGreaterThanOrEqual(64); // 카운터 아래
+			const py = pin.tear ? pin.y - pin.pinH / 2 : pin.y;
+			const covers = pin.x > r.l && pin.x < r.r && py > r.t && py < r.b;
+			expect(covers, JSON.stringify({ pin, p, ch })).toBe(false);
+		}
+		expect(checked).toBeGreaterThan(500);
+	});
 });

@@ -79,11 +79,22 @@ const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v
 /**
  * 데스크톱(≥1024) 카드 자리: 위 → 아래 → 오른쪽 → 왼쪽 순으로 들어가는 곳에 화살표와 함께 놓는다.
  * map.top: 카드 윗변 최소값(기본 8). 지도 왼쪽 위 '단지 n곳 표시 중' 카운터를 가리지 않게 그 높이를 더해 넘긴다.
+ * map.ctl: 오른쪽 위 확대·축소·전체 보기 컨트롤 자리(컨트롤 폭 + 8px 여백, 지도 오른쪽 끝에서 잰 폭 w와 아래 끝 bottom).
+ *   카드가 그 높이에 걸치면 그 폭만큼 왼쪽으로 비켜 놓는다(디자이너 규칙, 리뷰 Info-1). 위·아래 자리는 핀과 겹치지 않으므로
+ *   가로로만 비켜도 핀·카운터를 가리지 않는다(§25).
  */
+export interface CtlZone {
+	w: number;
+	bottom: number;
+}
+/** 카드 세로 범위 [top, top+h]가 컨트롤 자리 높이에 걸치면 오른쪽에서 비울 폭, 아니면 12(기본 여백) */
+const rightGap = (top: number, h: number, ctl?: CtlZone) =>
+	ctl && top < ctl.bottom && top + h > 0 ? Math.max(12, ctl.w) : 12;
+
 export function placeCard(
 	pin: PinGeom,
 	card: { h: number },
-	map: { w: number; h: number; top?: number }
+	map: { w: number; h: number; top?: number; ctl?: CtlZone }
 ): CardPlace {
 	const top0 = map.top ?? 8;
 	const w = CARD_W;
@@ -93,17 +104,20 @@ export function placeCard(
 	const tipBot = y + (tear ? 2 : 14);
 	const h = card.h;
 	if (tipTop - 12 - h >= top0) {
-		const left = clamp(x - w / 2, 12, Math.max(12, map.w - w - 12));
-		return { cls: 'up', left, top: tipTop - 12 - h, ax: clamp(x - left, 22, w - 22) };
+		const top = tipTop - 12 - h;
+		const left = clamp(x - w / 2, 12, Math.max(12, map.w - w - rightGap(top, h, map.ctl)));
+		return { cls: 'up', left, top, ax: clamp(x - left, 22, w - 22) };
 	}
 	if (tipBot + 12 + h <= map.h - 30) {
-		const left = clamp(x - w / 2, 12, Math.max(12, map.w - w - 12));
-		return { cls: 'down', left, top: tipBot + 12, ax: clamp(x - left, 22, w - 22) };
+		const top = tipBot + 12;
+		const left = clamp(x - w / 2, 12, Math.max(12, map.w - w - rightGap(top, h, map.ctl)));
+		return { cls: 'down', left, top, ax: clamp(x - left, 22, w - 22) };
 	}
 	const cy = y - (tear ? pinH / 2 : 0);
 	const top = clamp(cy - h / 2, top0, Math.max(top0, map.h - h - 34));
 	const ay = clamp(cy - top, 22, h - 22);
-	if (x + half + 14 + w <= map.w - 8) return { cls: 'r', left: x + half + 14, top, ay };
+	const rEdge = map.w - (rightGap(top, h, map.ctl) > 12 ? map.ctl!.w : 8);
+	if (x + half + 14 + w <= rEdge) return { cls: 'r', left: x + half + 14, top, ay };
 	return { cls: 'l', left: Math.max(8, x - half - 14 - w), top, ay };
 }
 
@@ -114,7 +128,7 @@ export function placeCard(
 export function autoPanDy(
 	pin: PinGeom,
 	card: { h: number },
-	map: { w: number; h: number; top?: number },
+	map: { w: number; h: number; top?: number; ctl?: CtlZone },
 	pc: boolean
 ): number {
 	const { x, y, pinH, tear } = pin;
@@ -125,7 +139,8 @@ export function autoPanDy(
 		const offTop = tear ? pinH * 1.14 + 18 : 28;
 		const up = y - offTop - h >= top0;
 		const down = y + 14 + 12 + h <= map.h - 30;
-		const sideR = x + 34 + CARD_W <= map.w - 8;
+		// 오른쪽 자리는 컨트롤 자리를 늘 피한다고 보고 판정(보수적): 여기서 '들어감'이면 placeCard의 오른쪽 자리도 들어간다
+		const sideR = x + 34 + CARD_W <= map.w - Math.max(8, map.ctl?.w ?? 8);
 		const sideL = x - 34 - CARD_W >= 8;
 		if (up || down || sideR || sideL) return 0;
 		return Math.min(map.h - 40, top0 - 8 + offTop + h + 12) - y;
