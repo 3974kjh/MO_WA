@@ -9,7 +9,8 @@ const ok = <T>(data: T) => ({ data, error: null });
 
 const repoMock = vi.hoisted(() => ({
 	forUser: vi.fn(() => ({ actor: { kind: 'user', ownerId: 'u1', botClientId: null } })),
-	listPrincipleVersions: vi.fn()
+	listPrincipleVersions: vi.fn(),
+	getPrincipleBodies: vi.fn()
 }));
 vi.mock('$lib/server/repo', () => repoMock);
 const bodyMock = vi.hoisted(() => ({
@@ -38,13 +39,25 @@ const thrown = async (p: Promise<unknown>) => {
 };
 // DB 정렬과 반대로 넣어도 날짜로 다시 정렬하는지 본다
 const ROWS = () => [...fixturePrincipleRows()].reverse();
-type Item = { report_date: string; isCurrent: boolean; chars: number; summary: string | null };
+type Item = {
+	report_date: string;
+	isCurrent: boolean;
+	chars: number | null;
+	summary: string | null;
+};
 type Doc = { sections: Array<{ id: string; changed: boolean }>; memo: { date: string } | null };
 
 beforeEach(() => {
 	vi.clearAllMocks();
 	vi.spyOn(console, 'error').mockImplementation(() => {});
 	repoMock.listPrincipleVersions.mockResolvedValue(ok(ROWS()));
+	repoMock.getPrincipleBodies.mockImplementation(async (_r: unknown, ids: string[]) =>
+		ok(
+			ROWS()
+				.filter((r) => ids.includes(r.id))
+				.map((r) => ({ id: r.id, body_md: r.body_md }))
+		)
+	);
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -74,6 +87,16 @@ describe('IP-1 /principles load', () => {
 		});
 		// 현행 본문 + 부록 출처 판, 저장 캐시 경로로만 2회
 		expect(bodyMock.readBriefingBody).toHaveBeenCalledTimes(2);
+		// 원문은 필요한 판만 한 번에(Info-1)
+		expect(repoMock.getPrincipleBodies).toHaveBeenCalledTimes(1);
+	});
+	it('원문 읽기 실패해도 화면은 열림(글자 수·바뀐 절·부록만 빠짐)', async () => {
+		repoMock.getPrincipleBodies.mockResolvedValue({ data: [], error: new Error('db') });
+		const d = await run();
+		expect(d.state).toBe('ok');
+		expect((d.current as Item).chars).toBeNull();
+		expect(d.changedFromPrev).toEqual([]);
+		expect(d.appendix).toBeNull();
 	});
 	it('화면 데이터에 원문(body_md)·행 id가 실리지 않음', async () => {
 		const s = JSON.stringify(await run());

@@ -65,11 +65,14 @@ describe('IP-1 본문 절 나누기(렌더 캐시 조각, 새 태그 없음)', (
 			renderReport(FIXTURE_PRINCIPLES_OLD),
 			renderPlainText(FIXTURE_PRINCIPLES_OLD)
 		]) {
-			const a = profileAppendix(shapePrinciplesDoc(r));
+			const a = profileAppendix(r)?.section;
 			expect(a?.id).toBe('appendix-profile');
 			expect(a?.body.a).toContain('성향');
 			expect(a?.body.a).not.toContain('매매일지 템플릿');
 			expect(a?.body.a).not.toContain('부록에서는 빠지는');
+			// 같은 절을 전체 분할로 얻은 것과 매매일지 앞까지 같다
+			const full = shapePrinciplesDoc(r).sections.find((s) => s.kind === 'appendix')!;
+			expect(String(full.body.a).startsWith(String(a?.body.a).slice(0, 200))).toBe(true);
 		}
 	});
 	it('번호 절 중복 → 뒤의 것은 part-k(앵커 중복 없음)', () => {

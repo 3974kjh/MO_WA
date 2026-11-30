@@ -98,9 +98,8 @@ export async function buildPrinciplesView(
 		const src = appendixCandidates.find((h) => has(h) && hasProfile(md(h)));
 		if (src) {
 			const r = await readBody(src);
-			const d = r ? shapePrinciplesDoc(r) : null;
-			const section = d ? profileAppendix(d) : null;
-			if (d && section) appendix = { fromDate: src.report_date, section, plain: d.plain };
+			const a = r ? profileAppendix(r) : null;
+			if (a) appendix = { fromDate: src.report_date, section: a.section, plain: a.plain };
 		}
 	}
 

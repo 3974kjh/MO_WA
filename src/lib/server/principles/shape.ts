@@ -148,13 +148,34 @@ export function shapePrinciplesDoc(
 	};
 }
 
-/** 부록용: 투자 성향 분석 절에서 매매일지 템플릿(하위 제목부터 그 절 끝까지)을 뺀다 */
-export function profileAppendix(doc: PrincipleDocView): PrincipleSectionView | null {
-	const sec = doc.sections.find((s) => s.kind === 'appendix');
-	if (!sec) return null;
-	const root = fromHtml(String(sec.body.a), { fragment: true });
-	const cut = root.children.findIndex((n) =>
-		headingOf(n, doc.plain, 3)?.title.startsWith(PROFILE_EXCLUDE_SUBTITLE)
+/**
+ * 부록용(Q-P1): 출처 판의 렌더 결과에서 투자 성향 분석 절**만** 꺼낸다 — 한 번 파싱, 그 절만 재sanitize
+ * (다른 절은 조각으로 만들지 않음, review Info-1 CPU). 매매일지 템플릿(하위 제목부터 그 절 끝까지)은 뺀다.
+ */
+export function profileAppendix(
+	report: RenderedReport
+): { section: PrincipleSectionView; plain: boolean } | null {
+	const plain = report.fallback === 'plain-text';
+	const { groups } = group(fromHtml(String(report.a), { fragment: true }).children, plain, 2);
+	const g = groups.find(
+		(x) =>
+			sectionKey(stripEmoji(x.title)).n === null &&
+			stripEmoji(x.title).trim() === PROFILE_SECTION_TITLE
 	);
-	return { ...sec, changed: false, body: cut < 0 ? sec.body : chunk(root.children.slice(0, cut)) };
+	if (!g) return null;
+	const cut = g.nodes.findIndex((n) =>
+		headingOf(n, plain, 3)?.title.startsWith(PROFILE_EXCLUDE_SUBTITLE)
+	);
+	return {
+		plain,
+		section: {
+			id: 'appendix-profile',
+			kind: 'appendix',
+			n: null,
+			title: titleWithoutNumber(g.title),
+			short: shortTitle(g.title),
+			body: chunk(cut < 0 ? g.nodes : g.nodes.slice(0, cut)),
+			changed: false
+		}
+	};
 }
