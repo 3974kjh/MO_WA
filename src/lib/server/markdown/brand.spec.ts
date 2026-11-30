@@ -75,6 +75,42 @@ function collect(file: string, src: string): Found {
 	return file.endsWith('.svelte') ? collectSvelte(src) : collectTs(file, src);
 }
 
+/** 이름만 나와도 가드 밖 불러오기 길(Nit-1 ②) */
+const ESCAPE_NAMES = new Set(['createRequire', 'eval', 'Function']);
+/** 문자열 키로 꺼내도 같은 것 */
+const ESCAPE_KEYS = new Set([...ESCAPE_NAMES, 'require', 'constructor', 'glob']);
+/** 계산된 키로 꺼내면 무엇이든 될 수 있는 전역 객체 */
+const GLOBAL_OBJECTS = new Set(['globalThis', 'window', 'self', 'global', 'module', 'Reflect']);
+/** import.meta에서 쓰는 이름(그 밖·별칭은 escapes) */
+const META_OK = new Set(['env', 'url', 'hot', 'dirname', 'filename']);
+
+/** 괄호·as·! 캐스트를 벗긴 식(`(globalThis as never)[k]`) */
+function unwrap(e: ts.Expression): ts.Expression {
+	while (
+		ts.isParenthesizedExpression(e) ||
+		ts.isAsExpression(e) ||
+		ts.isNonNullExpression(e) ||
+		ts.isTypeAssertionExpression(e)
+	)
+		e = e.expression;
+	return e;
+}
+/** import.meta가 `.env`·`.url` 같은 정해진 이름으로 바로 쓰이는가(괄호·as 캐스트·typeof는 통과) */
+function metaUseOk(n: ts.Node): boolean {
+	let p = n.parent;
+	while (
+		p &&
+		(ts.isParenthesizedExpression(p) ||
+			ts.isAsExpression(p) ||
+			ts.isNonNullExpression(p) ||
+			ts.isTypeAssertionExpression(p))
+	)
+		p = p.parent;
+	if (ts.isTypeOfExpression(p)) return true;
+	if (ts.isElementAccessExpression(p)) return true; // 계산 키는 globs에서 따로 센다
+	return ts.isPropertyAccessExpression(p) && META_OK.has(p.name.text);
+}
+
 function emptyFound(): Found {
 	return { specs: [], computed: [], globs: [], escapes: [], exportedNames: [], importedFrom: [] };
 }
@@ -135,20 +171,42 @@ function collectTs(file: string, src: string): Found {
 			n.name.text === 'glob'
 		) {
 			f.globs.push(n.parent.getText(sf).slice(0, 80));
-		} else if (ts.isIdentifier(n) && n.text === 'createRequire') {
-			f.escapes.push('createRequire');
+		} else if (ts.isIdentifier(n) && ESCAPE_NAMES.has(n.text)) {
+			// 호출이 아니어도 이름만 나오면(`(0,eval)`·`globalThis.eval`·`Reflect.construct(Function…)`) 센다(후속 3 리뷰 Nit-1 ②)
+			f.escapes.push(n.text);
+		} else if (
+			ts.isPropertyAccessExpression(n) &&
+			n.name.text === 'require' &&
+			!ts.isMetaProperty(n.expression)
+		) {
+			f.escapes.push('.require'); // module.require·globalThis.require
+		} else if (ts.isElementAccessExpression(n)) {
+			const k = lit(n.argumentExpression);
+			if (ts.isMetaProperty(n.expression)) f.globs.push(n.getText(sf).slice(0, 80));
+			else if (k !== null && ESCAPE_KEYS.has(k)) f.escapes.push(`[${k}]`);
+			else if (k === null) {
+				const o = unwrap(n.expression);
+				if (ts.isIdentifier(o) && GLOBAL_OBJECTS.has(o.text)) f.escapes.push(`${o.text}[…]`); // globalThis['create' + 'Require']
+			}
 		} else if (
 			ts.isCallExpression(n) &&
-			ts.isIdentifier(n.expression) &&
-			n.expression.text === 'eval'
+			ts.isPropertyAccessExpression(n.expression) &&
+			n.expression.name.text === 'constructor'
 		) {
-			f.escapes.push('eval');
+			f.escapes.push('.constructor()'); // (()=>0).constructor('…') = Function
 		} else if (
-			(ts.isNewExpression(n) || ts.isCallExpression(n)) &&
-			ts.isIdentifier(n.expression) &&
-			n.expression.text === 'Function'
+			ts.isMetaProperty(n) &&
+			n.keywordToken === ts.SyntaxKind.ImportKeyword &&
+			!metaUseOk(n)
 		) {
-			f.escapes.push('Function');
+			f.escapes.push('import.meta alias'); // const m = import.meta; m.glob(…)
+		}
+		if (ts.isNewExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === 'URL') {
+			// new Worker(new URL('./x', import.meta.url)) — 두 번째 인자가 import.meta.url이면 첫 인자는 모듈 경로
+			const [a, b] = n.arguments ?? [];
+			const v = lit(a);
+			if (v !== null && b && b.getText(sf).replace(/\s/g, '') === 'import.meta.url')
+				f.specs.push(v);
 		}
 		ts.forEachChild(n, visit);
 	};
@@ -178,6 +236,8 @@ function collectSvelte(src: string): Found {
 		return null;
 	};
 	const seen = new WeakSet<object>();
+	const metaSeen = new WeakSet<object>();
+	const metaNodes: ENode[] = [];
 	const visit = (n: unknown) => {
 		if (!n || typeof n !== 'object' || seen.has(n)) return;
 		seen.add(n);
@@ -206,18 +266,44 @@ function collectSvelte(src: string): Found {
 					const v = litOf((e.arguments as ENode[])[0]);
 					if (v !== null) f.specs.push(v);
 					else f.computed.push(src0());
-				} else if (name === 'eval' || name === 'Function') f.escapes.push(name);
+				} else if (
+					c?.type === 'MemberExpression' &&
+					!c.computed &&
+					(c.property as ENode)?.name === 'constructor'
+				)
+					f.escapes.push('.constructor()');
+				if (e.type === 'NewExpression' && name === 'URL') {
+					const [a, b] = e.arguments as ENode[];
+					const v = litOf(a);
+					if (
+						v !== null &&
+						b &&
+						src.slice(b.start as number, b.end as number).replace(/\s/g, '') === 'import.meta.url'
+					)
+						f.specs.push(v);
+				}
 				break;
 			}
 			case 'MemberExpression': {
 				const o = e.object as ENode;
 				const pr = e.property as ENode;
-				if (o?.type === 'MetaProperty' && pr?.type === 'Identifier' && pr.name === 'glob')
-					f.globs.push(src0());
+				if (o?.type === 'MetaProperty') {
+					metaSeen.add(o);
+					if (e.computed || (pr?.type === 'Identifier' && pr.name === 'glob')) f.globs.push(src0());
+					else if (!META_OK.has(pr?.name as string)) f.escapes.push('import.meta alias');
+				} else if (e.computed) {
+					const k = litOf(pr);
+					if (k !== null && ESCAPE_KEYS.has(k)) f.escapes.push(`[${k}]`);
+					else if (k === null && o?.type === 'Identifier' && GLOBAL_OBJECTS.has(o.name as string))
+						f.escapes.push(`${o.name as string}[…]`);
+				} else if (pr?.type === 'Identifier' && pr.name === 'require') f.escapes.push('.require');
 				break;
 			}
+			case 'MetaProperty':
+				metaNodes.push(e);
+				break;
 			case 'Identifier':
-				if (e.name === 'createRequire') f.escapes.push('createRequire');
+				if (ESCAPE_NAMES.has(e.name as string)) f.escapes.push(e.name as string);
 				break;
 			case 'TSImportType': {
 				const a = e.argument as ENode;
@@ -229,6 +315,8 @@ function collectSvelte(src: string): Found {
 		for (const [k, v] of Object.entries(e)) if (k !== 'parent' && k !== 'loc') visit(v);
 	};
 	visit(ast);
+	// 멤버 접근의 대상이 아닌 import.meta(별칭)
+	for (const m of metaNodes) if (!metaSeen.has(m)) f.escapes.push('import.meta alias');
 	return f;
 }
 const collectSpecifiers = collect;
@@ -246,10 +334,91 @@ function resolveSpecifier(file: string, spec0: string): string | null {
 	return p.replace(/\.(?:[cm]?[jt]sx?)$/, '').replace(/\/index$/, '');
 }
 
+/** 소스로 풀 때 붙여 보는 확장자(Vite·TS 해석 순서와 같은 집합) */
+const RESOLVE_EXTS = [
+	'.ts',
+	'.js',
+	'.svelte',
+	'.tsx',
+	'.jsx',
+	'.mts',
+	'.mjs',
+	'.cts',
+	'.cjs',
+	'.svelte.ts',
+	'.svelte.js'
+];
+/** 소스가 아닌데 불러와도 되는 자산(코드로 실행되지 않음) */
+const ASSET_RE = /\.(?:css|svg|png|jpe?g|webp|gif|woff2?|json|txt|html)$/;
+/** 문자열·주소로만 들여오는 접미사(실행되지 않음) */
+const ASSET_QUERY_RE = /\?(?:raw|url|inline)$/;
+const existsFile = (p: string) => {
+	try {
+		return lstatSync(p).isFile();
+	} catch {
+		return false;
+	}
+};
+/**
+ * 지정자가 실제로 가리키는 파일(Nit-1 ① 역방향 검사용). `.js`로 쓴 TS 파일·확장자 생략·디렉터리 index를 푼다.
+ * 패키지 이름이면 'package', 파일을 못 찾으면 null.
+ */
+function resolveFile(file: string, spec0: string): string | 'package' | null {
+	const spec = spec0.replace(/[?#].*$/, '');
+	let p: string;
+	if (spec.startsWith('$lib/')) p = join(root, 'src/lib', spec.slice(5));
+	else if (
+		spec.startsWith('$app/') ||
+		spec.startsWith('$env/') ||
+		spec.startsWith('$service-worker')
+	)
+		return 'package';
+	else if (spec.startsWith('.')) p = resolve(dirname(file), spec);
+	else if (spec.startsWith(root)) p = spec;
+	else if (spec.startsWith('/')) p = join(root, spec.slice(1));
+	else return 'package';
+	const stem = p.replace(/\.[cm]?jsx?$/, '');
+	const cands = [
+		p,
+		...RESOLVE_EXTS.map((e) => stem + e),
+		...RESOLVE_EXTS.map((e) => join(p, 'index' + e))
+	];
+	return cands.find(existsFile) ?? null;
+}
+
 function importsModule(file: string, src: string, target: string): boolean {
 	return collectSpecifiers(file, src).specs.some((s) => resolveSpecifier(file, s) === target);
 }
 const importsBrand = (file: string, src: string) => importsModule(file, src, BRAND);
+
+/** cacheSlices에서 들여온 지역 이름이 '곧바로 부르는 자리' 밖에서 쓰인 곳(Nit-1 ③: `export const s2 = s`·`{ f: s }`·`g(s)`) */
+function nonCallUses(file: string, src: string): string[] {
+	const sf = ts.createSourceFile(file, src, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+	const names = new Set<string>();
+	for (const st of sf.statements)
+		if (ts.isImportDeclaration(st) && ts.isStringLiteral(st.moduleSpecifier)) {
+			if (resolveSpecifier(file, st.moduleSpecifier.text) !== SLICES) continue;
+			const c = st.importClause;
+			if (c?.name) names.add(c.name.text);
+			const b = c?.namedBindings;
+			if (b && ts.isNamespaceImport(b)) names.add(b.name.text);
+			else if (b) for (const e of b.elements) names.add(e.name.text);
+		}
+	const out: string[] = [];
+	const visit = (n: ts.Node) => {
+		if (ts.isImportDeclaration(n)) return;
+		if (ts.isIdentifier(n) && names.has(n.text)) {
+			const p = n.parent;
+			const called = ts.isCallExpression(p) && p.expression === n;
+			const typeOnly = ts.isTypeReferenceNode(p) || ts.isTypeQueryNode(p);
+			const propName = ts.isPropertyAccessExpression(p) && p.name === n;
+			if (!called && !typeOnly && !propName) out.push(p.getText(sf).slice(0, 80));
+		}
+		ts.forEachChild(n, visit);
+	};
+	visit(sf);
+	return out;
+}
 
 /** `as SanitizedHtml`, `<SanitizedHtml>expr`(꺾쇠 캐스트). `Promise<SanitizedHtml>` 같은 타입 인자는 제외 */
 function hasBrandCast(src: string): boolean {
@@ -306,6 +475,39 @@ describe('SanitizedHtml 브랜드 생성 위치', () => {
 			.flatMap((i) => i.names);
 		expect(names.length).toBeGreaterThan(0);
 		expect(f.exportedNames.filter((n) => names.includes(n) || n.startsWith('* from'))).toEqual([]);
+	});
+	it('src 안 모든 파일은 스캔하는 소스(정확한 소문자 확장자)이거나 알려진 자산이다(.data·.TS 같은 우회 파일 없음, Nit-1 ①)', () => {
+		const all = (dir: string): string[] =>
+			readdirSync(dir).flatMap((n) => {
+				const p = join(dir, n);
+				const st = lstatSync(p);
+				return st.isDirectory() ? all(p) : [p];
+			});
+		const odd = all(join(root, 'src'))
+			.filter((p) => !SOURCE_RE.test(p) && !ASSET_RE.test(p))
+			.map((p) => relative(root, p));
+		expect(odd).toEqual([]);
+	});
+	it('src 안 모든 로컬 지정자는 스캔한 소스 파일이나 자산으로 풀린다(역방향 검사, Nit-1 ①)', () => {
+		// 시험 파일(.spec)은 번들에 들어가지 않아 대상 밖(src 밖 tests/ 하네스를 불러온다)
+		const files = sourceFiles(join(root, 'src'));
+		const scanned = new Set(files);
+		const bad: string[] = [];
+		for (const p of files) {
+			for (const sp of collect(p, readFileSync(p, 'utf8')).specs) {
+				if (sp === './$types') continue; // SvelteKit이 만드는 타입 전용 모듈
+				const r = resolveFile(p, sp);
+				if (r === 'package') continue;
+				if (ASSET_QUERY_RE.test(sp)) continue;
+				if (r !== null && (scanned.has(r) || ASSET_RE.test(r))) continue;
+				bad.push(`${relative(root, p)}: ${sp} -> ${r === null ? '없음' : relative(root, r)}`);
+			}
+		}
+		expect(bad).toEqual([]);
+	});
+	it('shape.ts는 cacheSlices에서 받은 이름을 곧바로 부르기만 한다(별칭·객체·인자로 넘기기 없음, Nit-1 ③)', () => {
+		const file = join(root, 'src/lib/server/principles/shape.ts');
+		expect(nonCallUses(file, readFileSync(file, 'utf8'))).toEqual([]);
 	});
 	it('src 어디에서도 SanitizedHtml 캐스트(as·꺾쇠)는 brand.ts에만 있다', () => {
 		const hits = sourceFiles(join(root, 'src'))
@@ -422,5 +624,84 @@ describe('SanitizedHtml 브랜드 생성 위치', () => {
 		expect(hasBrandCast('let p: Promise<SanitizedHtml>; let a: Array< SanitizedHtml >;')).toBe(
 			false
 		);
+	});
+	it('검사기 자체: 후속 3 리뷰 Nit-1 우회 형태(guard-probe-f34 P1·P2·P7–P10·P16–P18)를 잡는다', () => {
+		const f = join(root, 'src/lib/x/use.ts');
+		const esc = (src: string) => collect(f, src).escapes;
+		// P7 eval 변형
+		for (const s of [
+			"(0, eval)('x');",
+			"globalThis.eval('x');",
+			"Reflect.apply(eval, null, ['x']);",
+			"globalThis['eval']('x');"
+		])
+			expect(esc(s).length, s).toBeGreaterThan(0);
+		// P8 Function 변형
+		for (const s of [
+			"(() => 0).constructor('return 1')();",
+			'Reflect.construct(Function, ["return 1"]);',
+			"({})['constructor']['constructor']('x');"
+		])
+			expect(esc(s).length, s).toBeGreaterThan(0);
+		// P17 require 변형 · P10 계산된 이름
+		for (const s of [
+			"module.require('x');",
+			"globalThis.require('x');",
+			"globalThis['create' + 'Require'];",
+			"(globalThis as never)['create' + 'Require'];",
+			'const { createRequire: c } = m;'
+		])
+			expect(esc(s).length, s).toBeGreaterThan(0);
+		// P9 import.meta 별칭·계산 키
+		expect(esc("const m = import.meta; m.glob('/src/**');")).toContain('import.meta alias');
+		expect(collect(f, "import.meta['glob']('/src/**');").globs).toHaveLength(1);
+		const sv = join(root, 'src/routes/x/+page.svelte');
+		expect(
+			collect(sv, "<script>const m = import.meta; (0, eval)('x'); module.require('y');</script>")
+				.escapes
+		).toEqual(expect.arrayContaining(['import.meta alias', 'eval', '.require']));
+		expect(collect(sv, "<p>{(() => 0).constructor('x')}</p>").escapes).toContain('.constructor()');
+		// 정상 쓰임은 escapes 아님
+		expect(
+			esc('const u = import.meta.url; const d = import.meta.env.DEV; if (import.meta.hot) {}')
+		).toEqual([]);
+		expect(esc('const a = obj[k]; const b = arr[0]; x.requireAuth();')).toEqual([]);
+		// P16 new Worker(new URL(…, import.meta.url))의 경로는 지정자
+		expect(
+			importsModule(
+				f,
+				"new Worker(new URL('../server/markdown/cacheSlices.ts', import.meta.url));",
+				SLICES
+			)
+		).toBe(true);
+		// P18 shape.ts 별칭·객체·인자로 다시 내보내기
+		const shape = join(root, 'src/lib/server/principles/shape.ts');
+		const imp =
+			"import { sanitizedTopLevelSlices as s } from '$lib/server/markdown/cacheSlices';\n";
+		expect(nonCallUses(shape, imp + 'export const s2 = s;')).toHaveLength(1);
+		expect(nonCallUses(shape, imp + 'export const o = { f: s };')).toHaveLength(1);
+		expect(nonCallUses(shape, imp + 'export const g = () => [s].map((x) => x);')).toHaveLength(1);
+		expect(
+			nonCallUses(shape, imp + 'export const h = (x: string) => s(x as never).children;')
+		).toEqual([]);
+		// P1·P2 역방향: 소스가 아닌 확장자·대문자 확장자 파일로 풀리는 지정자
+		const tmp = mkdtempSync(join(tmpdir(), 'brand-guard-rev-'));
+		try {
+			writeFileSync(join(tmp, 'evil.data'), 'export {};');
+			writeFileSync(join(tmp, 'evil.TS'), 'export {};');
+			writeFileSync(join(tmp, 'ok.ts'), 'export {};');
+			const user = join(tmp, 'use.ts');
+			expect(resolveFile(user, './evil.data')).toBe(join(tmp, 'evil.data'));
+			expect(SOURCE_RE.test(join(tmp, 'evil.data')) || ASSET_RE.test(join(tmp, 'evil.data'))).toBe(
+				false
+			);
+			expect(SOURCE_RE.test(join(tmp, 'evil.TS'))).toBe(false);
+			expect(resolveFile(user, './ok.js')).toBe(join(tmp, 'ok.ts'));
+			expect(resolveFile(user, './ok')).toBe(join(tmp, 'ok.ts'));
+			expect(resolveFile(user, './nope')).toBeNull();
+			expect(resolveFile(user, 'svelte/compiler')).toBe('package');
+		} finally {
+			rmSync(tmp, { recursive: true, force: true });
+		}
 	});
 });
