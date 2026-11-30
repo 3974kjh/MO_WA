@@ -582,7 +582,7 @@ async function mountSized(
 	h: number,
 	sdk = fakeSdk(),
 	lng = 126.567,
-	o: { lat?: number; extra?: Partial<LocatedItem> } = {}
+	o: { lat?: number; extra?: Partial<LocatedItem>; others?: LocatedItem[] } = {}
 ) {
 	await page.viewport(1280, 900);
 	// 가짜 마커: 왼쪽 = (경도 − 126.5) × 3000px, 위 = (38 − 위도) × 3000px
@@ -595,7 +595,8 @@ async function mountSized(
 			tier: 'target',
 			score: 80.4,
 			...o.extra
-		})
+		}),
+		...(o.others ?? [])
 	];
 	const m = await mount(
 		{ items, selectedId: 'east', watchHref: (id: string) => `/w?c=${id}` },
@@ -894,6 +895,87 @@ describe('ComplexMap 카드 본문·하단·도킹(디자이너 F3)', () => {
 			expect(q.right, `${x} right`).toBeLessThanOrEqual(b.right - 7.5);
 			// 가운데 핀은 옮기지 않는다
 			if (x === 480) expect(lab.style.getPropertyValue('--lab-dx')).toBe('0px');
+			r.unmount();
+		}
+	});
+	it('§25 보충 5 (1): 카드가 선택 핀 이름표와 1px이라도 겹치면 이름표를 통째로 숨긴다 — 안 겹치면 보임', async () => {
+		// 지도 위쪽 핀(끝 y≈110): 위 자리가 없어 아래 카드 → 핀 바로 아래 이름표와 겹침 · 가운데 핀(y≈600): 위 카드 → 안 겹침
+		for (const [y, hidden] of [
+			[110, true],
+			[600, false]
+		] as const) {
+			const { r, host, card } = await mountSized(960, 900, fakeSdk(), 126.5 + 480 / 3000, {
+				lat: 38 - y / 3000,
+				extra: { name: LONG_NAME }
+			});
+			await frames();
+			const lab = host.querySelector('.rm-pin[aria-pressed="true"] .rm-lab') as HTMLElement;
+			const q = lab.getBoundingClientRect();
+			const c = card.getBoundingClientRect();
+			const overlaps = q.left < c.right && q.right > c.left && q.top < c.bottom && q.bottom > c.top;
+			expect(overlaps, `${y} overlap`).toBe(hidden);
+			expect(lab.classList.contains('hid'), `${y} hid`).toBe(hidden);
+			expect(getComputedStyle(lab).visibility).toBe(hidden ? 'hidden' : 'visible');
+			// 핀과 점수 숫자는 그대로 다 보인다
+			const pin = host.querySelector('.rm-pin[aria-pressed="true"]') as HTMLElement;
+			expect(getComputedStyle(pin.querySelector('svg .nm') as Element).visibility).toBe('visible');
+			r.unmount();
+		}
+	});
+	it('§25 보충 5 (2): 이름표가 다른 핀의 점수 숫자를 덮으면 숨기고, 떨어져 있으면 보인다', async () => {
+		for (const [dy, hidden] of [
+			[30, true],
+			[160, false]
+		] as const) {
+			const other = item({
+				id: 'nb',
+				name: '이웃',
+				lat: 38 - (600 + dy) / 3000,
+				lng: 126.5 + 480 / 3000,
+				tier: 'top',
+				score: 79
+			});
+			const { r, host } = await mountSized(960, 900, fakeSdk(), 126.5 + 480 / 3000, {
+				lat: 38 - 600 / 3000,
+				others: [other]
+			});
+			await frames();
+			const lab = host.querySelector('.rm-pin[aria-pressed="true"] .rm-lab') as HTMLElement;
+			const nm = host.querySelector('.rm-pin[data-id="nb"] svg .nm') as Element;
+			const q = lab.getBoundingClientRect();
+			const n = nm.getBoundingClientRect();
+			const overlaps = q.left < n.right && q.right > n.left && q.top < n.bottom && q.bottom > n.top;
+			expect(overlaps, `${dy} overlap`).toBe(hidden);
+			expect(lab.classList.contains('hid'), `${dy} hid`).toBe(hidden);
+			r.unmount();
+		}
+	});
+	it('§25 보충 5 (5): 줌·전체 보기는 카드보다 위(z-index) · 놓인 앵커 카드는 컨트롤 버튼과 겹치지 않는다(겹치면 시트)', async () => {
+		for (const [x, y] of [
+			[8, 48],
+			[8, 120],
+			[30, 90],
+			[200, 60],
+			[380, 100]
+		]) {
+			const sdk = fakeSdk();
+			const { r, host, card } = await mountSized(415, 468, sdk, 126.5 + x / 3000, {
+				lat: 38 - y / 3000
+			});
+			await frames();
+			flushSync();
+			const ctls = host.querySelector('.ctls') as HTMLElement;
+			expect(Number(getComputedStyle(ctls).zIndex)).toBeGreaterThan(
+				Number(getComputedStyle(card).zIndex)
+			);
+			if (!card.classList.contains('dock') && !card.classList.contains('pending')) {
+				const c = card.getBoundingClientRect();
+				for (const b of ctls.querySelectorAll('button')) {
+					const q = b.getBoundingClientRect();
+					const hit = q.left < c.right && q.right > c.left && q.top < c.bottom && q.bottom > c.top;
+					expect(hit, `${x},${y} ${b.getAttribute('aria-label')}`).toBe(false);
+				}
+			}
 			r.unmount();
 		}
 	});

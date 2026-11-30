@@ -3,6 +3,7 @@ import {
 	anchoredPan,
 	ARROW_INSET,
 	autoPanDy,
+	cardHitsCtl,
 	CARD_W,
 	clearPan,
 	compactCard,
@@ -17,6 +18,7 @@ import {
 	dockPanBy,
 	FADE_H,
 	labelFit,
+	labelShown,
 	moreBelow,
 	nearestInDirection,
 	panDelta,
@@ -377,7 +379,7 @@ describe('카드 자리·자동 이동(PC)', () => {
 		expect(shouldDock({ x: 190, y: 600, ...dot }, { h: 200 }, mk(383))).toBe(true);
 		expect(shouldDock({ x: 190, y: 600, ...dot }, { h: 200 }, mk(384))).toBe(false);
 	});
-	it('F3-3 판정 ②: 자동 팬 뒤 옆 카드가 핀을 가리는 자리만 도킹 — 실제 PC 지도 3크기에서 예전 핀 가림 자리와 정확히 같다', () => {
+	it('F3-3 판정 ②·③: 자동 팬 뒤 옆 카드가 핀을 가리거나 카드가 줌·전체 보기에 걸리는 자리만 도킹 — 실제 PC 지도 3크기', () => {
 		const got: Record<string, { dock: number; covered: number }> = {};
 		let labCases = 0;
 		let labCovered = 0;
@@ -387,7 +389,14 @@ describe('카드 자리·자동 이동(PC)', () => {
 			for (const q of grid(m)) {
 				const n = settle(q, ch, m);
 				const d = shouldDock(q, { h: ch }, m);
-				if (d !== n.coversPin) expect.fail(JSON.stringify({ name, q, d, n }));
+				// §25 보충 5 (5): 판정 ③ 카드가 줌·전체 보기 버튼(여백 뺀 실제 범위)에 걸치는 자리도 도킹
+				const btn = { l: m.w - ctl.w + 8, r: m.w, t: 0, b: ctl.bottom - 8 };
+				const hitsBtn = overlap(
+					{ l: n.p.left, t: n.p.top, r: n.p.left + CARD_W, b: n.p.top + ch },
+					btn
+				);
+				expect(cardHitsCtl(n.p, ch, m)).toBe(hitsBtn);
+				if (d !== (n.coversPin || hitsBtn)) expect.fail(JSON.stringify({ name, q, d, n }));
 				expect(coversPin(n.p, ch, n.q2)).toBe(n.coversPin);
 				c.dock += +d;
 				c.covered += +n.coversPin;
@@ -429,7 +438,8 @@ describe('카드 자리·자동 이동(PC)', () => {
 		}
 		expect(got['1024×700'].dock).toBeGreaterThan(0);
 		expect(got['1280×720'].dock).toBeGreaterThan(0);
-		expect(got['1040×900'].dock).toBe(0);
+		// 1040×900: 핀 가림 도킹 0 — 도킹은 판정 ③(버튼 겹침, 이 모형은 clearPan 전 자리라 카운터 줄 핀 포함)뿐
+		expect(got['1040×900'].covered).toBe(0);
 		// 이름표 가림: 55% 시트·한도까지 올린 시트 모두에서 0(468·488 높이 지도엔 이름표까지 들어갈 자리가 있다)
 		expect(labCases).toBeGreaterThan(1000);
 		expect(labCovered).toBe(0);
@@ -623,5 +633,82 @@ describe('카드 자리·자동 이동(PC)', () => {
 		expect(moreBelow({ scrollTop: 99, scrollHeight: 400, clientHeight: 300 })).toBe(false);
 		expect(moreBelow({ scrollTop: 98, scrollHeight: 400, clientHeight: 300 })).toBe(true);
 		expect(moreBelow({ scrollTop: 0, scrollHeight: 300, clientHeight: 300 })).toBe(false);
+	});
+});
+
+describe('§25 보충 5 — 라벨 통째 숨김·카드–컨트롤 겹침 0', () => {
+	const m = { w: 415, h: 468, top: 76, ctl: { w: 60, bottom: 148 }, cnt: { right: 213 } };
+	it('(5) cardHitsCtl: 버튼 실제 범위(CtlZone − 8 여백)에 1px이라도 걸치면 true, 맞닿기·시트·컨트롤 없음은 false', () => {
+		const r = (left: number, top: number) => ({ cls: 'r' as const, left, top });
+		expect(cardHitsCtl(r(38, 64), 300, m)).toBe(true); // 오른쪽 끝 366 > 363
+		expect(cardHitsCtl(r(35, 64), 300, m)).toBe(false); // 363 = 버튼 왼쪽 끝(맞닿음)
+		expect(cardHitsCtl(r(38, 140), 300, m)).toBe(false); // 윗변 = 버튼 아래 끝 140
+		expect(cardHitsCtl(r(38, 139), 300, m)).toBe(true);
+		expect(cardHitsCtl({ cls: 'dock', left: 0, top: 0 }, 300, m)).toBe(false);
+		expect(cardHitsCtl(r(38, 64), 300, { w: 415, h: 468 })).toBe(false);
+		// 예전 겹침 자리(왼쪽 끝 핀이 카운터를 비켜 내려간 뒤 'r' 카드 대안 ③): 이제 도킹
+		expect(
+			shouldDock(
+				{ x: 8, y: 48, tear: false, pinH: 0 },
+				{ h: 368 },
+				{ ...m, top: 64, ctl: { w: 60, bottom: 149 }, cnt: { right: 150 } }
+			)
+		).toBe(true);
+	});
+	it('(5) 실제 PC 지도 3크기 × 핀 전 구간: 도킹하지 않은 앵커 카드는 버튼과 겹침 0', () => {
+		let anchored = 0;
+		for (const mm of [{ ...m }, { ...m, w: 565, h: 488 }, { ...m, w: 425, h: 640 }])
+			for (let x = 8; x <= mm.w - 8; x += 4)
+				for (let y = 8; y <= mm.h - 8; y += 8)
+					for (const tear of [true, false]) {
+						const q = { x, y, tear, pinH: tear ? 43 : 0 };
+						const ch = Math.min(399, Math.max(160, mm.h - mm.top - 36));
+						// 앱 autoPan과 같은 순서: 카운터·컨트롤 비키기(clearPan) → 그 자리에서 도킹 판정 → anchoredPan
+						const c = clearPan(q, mm);
+						if (shouldDock({ ...q, x: q.x + c.x, y: q.y + c.y }, { h: ch }, mm)) continue;
+						const d = anchoredPan(q, { h: ch }, mm);
+						const q2 = { ...q, x: q.x + d.x, y: q.y + d.y };
+						const p = placeCard(q2, { h: ch }, mm);
+						anchored++;
+						if (cardHitsCtl(p, ch, mm)) expect.fail(JSON.stringify({ mm, q, p }));
+					}
+		expect(anchored).toBeGreaterThan(3000);
+	});
+	it('(1)(2) labelShown: 핀 중심 x가 라벨 안 · 카드/시트와 1px도 안 겹침 · 다른 핀 점수 안 덮음 — 하나라도 어기면 숨김', () => {
+		const lab = { left: 100, right: 300, top: 200, bottom: 228 };
+		expect(labelShown(lab, 200, { scores: [] })).toBe(true);
+		expect(labelShown(lab, 100, { scores: [] })).toBe(true); // 끝 포함
+		expect(labelShown(lab, 99, { scores: [] })).toBe(false); // (2) 민 뒤 핀이 라벨 밖
+		expect(labelShown(lab, 301, { scores: [] })).toBe(false);
+		// (1) 카드가 라벨 박스와 1px 겹침 → 숨김(…크뷰 2차 아파트처럼 일부만 보이는 일 없음), 맞닿기만 하면 보임
+		const card = (left: number) => ({ left, top: 0, right: left + 328, bottom: 400 });
+		expect(labelShown(lab, 200, { card: card(299), scores: [] })).toBe(false);
+		expect(labelShown(lab, 200, { card: card(300), scores: [] })).toBe(true);
+		expect(labelShown(lab, 200, { card: null, scores: [] })).toBe(true);
+		// (2) 다른 핀 점수 숫자(예: 79)를 덮으면 숨김, 옆에만 있으면 보임
+		const score = (top: number) => ({ left: 250, right: 270, top, bottom: top + 16 });
+		expect(labelShown(lab, 200, { scores: [score(220)] })).toBe(false);
+		expect(labelShown(lab, 200, { scores: [score(228)] })).toBe(true);
+	});
+	it('(2) labelFit으로 민 라벨: 핀이 지도 안(여백 8 + 터치 22)이면 핀 중심은 늘 라벨 안 — 숨김은 겹침 때만', () => {
+		let n = 0;
+		for (const w of [60, 120, 276, 500])
+			for (let cx = 30; cx <= 415 - 30; cx += 1)
+				for (const top of [20, 100, 300]) {
+					n++;
+					const f = labelFit(cx, w, { top, mapW: 415, map: m });
+					const lw = f.maxW ?? w;
+					const l = cx - lw / 2 + f.dx;
+					// 앱이 지키는 핀 자리(clearPan): 카운터 줄이면 카운터 오른쪽 + 터치 22, 컨트롤 줄이면 F4-1 한도(ctlRowMaxX = 415 − 52 − 20 − 16) 안
+					const inRow =
+						(top >= m.top || cx >= m.cnt.right + 22) &&
+						(top >= m.ctl.bottom || cx <= 415 - 52 - 20 - 16);
+					if (
+						inRow &&
+						!labelShown({ left: l, right: l + lw, top, bottom: top + 28 }, cx, { scores: [] })
+					)
+						expect.fail(JSON.stringify({ w, cx, top, f }));
+				}
+		expect(n).toBeGreaterThan(4000);
 	});
 });

@@ -217,7 +217,33 @@ export function shouldDock(pin: PinGeom, card: { h: number }, map: MapGeom): boo
 	if (map.w < DOCK_CARD_W + (pinHalf(pin.tear) + 16) * 2) return true;
 	const q = { ...pin, y: pin.y + autoPanDy(pin, card, map, true) };
 	const p = placeCard(q, card, map);
-	return (p.cls === 'l' || p.cls === 'r') && coversPin(p, card.h, q);
+	// 판정 ③(§25 보충 5 (5)): 어느 자리든 카드가 줌·전체 보기 컨트롤에 걸리면(placeCard 마지막 대안) 시트로
+	return (
+		((p.cls === 'l' || p.cls === 'r') && coversPin(p, card.h, q)) || cardHitsCtl(p, card.h, map)
+	);
+}
+
+/** 지도 상자 기준 사각형 */
+export interface Rect {
+	left: number;
+	top: number;
+	right: number;
+	bottom: number;
+}
+/** 두 사각형이 1px이라도 겹치는가(맞닿기만 하면 아님) */
+export const rectsOverlap = (a: Rect, b: Rect) =>
+	a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+/**
+ * 앵커 카드가 오른쪽 위 줌·전체 보기 버튼 자리(CtlZone에서 +8 여백을 뺀 실제 버튼 범위)에 걸치는가(§25 보충 5 (5)).
+ * 시트(dock)는 컨트롤 아래에 놓이므로(dockMaxH reserveTop) 해당 없음
+ */
+export function cardHitsCtl(p: CardPlace, h: number, map: MapGeom): boolean {
+	if (p.cls === 'dock' || !map.ctl) return false;
+	const zone = { left: map.w - map.ctl.w + 8, top: 0, right: map.w, bottom: map.ctl.bottom - 8 };
+	return rectsOverlap(
+		{ left: p.left, top: p.top, right: p.left + CARD_W, bottom: p.top + h },
+		zone
+	);
 }
 /** 시트 아래 여백: 지도 하단 로고·저작권 표기를 가리지 않게 태블릿 카드와 같은 34px(디자이너 §25 보충 2 (d)) */
 export const DOCK_GAP = 34;
@@ -353,8 +379,10 @@ export function dockPanBy(
 			x: outward(x - pin.x),
 			y: Math.round((t0 + bottom) / 2 - (top + bot) / 2 - pin.y) || 0
 		});
-		const here = topAt(pin.x);
-		if (bottom - here >= spanH) return centre(pin.x, here);
+		// 제 가로 자리 — 지도 끝에 걸친 핀은 터치 영역이 지도 안에 들어오게만 안쪽으로(핀은 늘 다 보임, §25 보충 5)
+		const px = Math.min(map.w - half, Math.max(half, pin.x));
+		const here = topAt(px);
+		if (bottom - here >= spanH) return centre(px, here);
 		if (lo <= hi) {
 			const nx = Math.min(hi, Math.max(lo, pin.x));
 			const tp = topAt(nx);
@@ -399,6 +427,20 @@ export function labelFit(
 	if (left < lo) dx = lo - left;
 	else if (left + lw > hi) dx = hi - (left + lw);
 	return { dx: outward(dx), maxW };
+}
+/**
+ * 선택 핀 이름표를 보일까(§25 보충 5 (1)·(2)). 하나라도 어기면 통째로 숨긴다 — 일부만 보이거나 엉뚱한 핀에 붙어 보이는 일 없이.
+ * ① 핀 중심 x가 (안쪽으로 민 뒤) 이름표 가로 범위 안 ② 카드·시트와 1px도 겹치지 않음 ③ 다른 핀·묶음의 점수 숫자와 겹치지 않음.
+ * 숨겨도 정보는 그대로다: 선택 핀에는 늘 카드나 시트가 떠 있고 그 제목이 같은 이름이다.
+ */
+export function labelShown(
+	lab: Rect,
+	cx: number,
+	block: { card?: Rect | null; scores: readonly Rect[] }
+) {
+	if (cx < lab.left || cx > lab.right) return false;
+	if (block.card && rectsOverlap(lab, block.card)) return false;
+	return !block.scores.some((s) => rectsOverlap(lab, s));
 }
 /** 앵커 카드 본문 아래 페이드 높이(F3-1) */
 export const FADE_H = 24;

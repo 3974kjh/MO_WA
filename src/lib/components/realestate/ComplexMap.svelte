@@ -34,6 +34,7 @@
 	import {
 		anchoredPan,
 		autoPanDy,
+		cardHitsCtl,
 		clearPan,
 		compactCard,
 		coversPin,
@@ -42,6 +43,7 @@
 		dockPanBy,
 		isDir,
 		labelFit,
+		labelShown,
 		moreBelow,
 		nearestInDirection,
 		panDelta,
@@ -813,17 +815,22 @@
 			);
 			return;
 		}
+		const geom = { w: b.width, h: b.height, top: cardTop(b), ctl: ctlZone(b), cnt: counterBox(b) };
 		if (isPc.current && docked && cardItem) {
 			dockMax = dockMaxH(b.height, Math.max(cardTop(b), ctlZone(b)?.bottom ?? 0), dockChrome());
 			cardPos = { cls: 'dock', left: 0, top: 0 };
-		} else
-			cardPos = isPc.current
-				? placeCard(
-						g,
-						{ h: iwEl.offsetHeight },
-						{ w: b.width, h: b.height, top: cardTop(b), ctl: ctlZone(b), cnt: counterBox(b) }
-					)
+		} else {
+			const p: CardPlace = isPc.current
+				? placeCard(g, { h: iwEl.offsetHeight }, geom)
 				: { cls: 'down', left: 0, top: 0 };
+			// 놓은 뒤에도 카드가 줌·전체 보기에 걸리면(판정 뒤 높이 변화 등) 시트로(§25 보충 5 (5)) — 걸친 카드는 보이지 않게
+			if (isPc.current && cardItem && cardHitsCtl(p, iwEl.offsetHeight, geom)) {
+				cardPos = null;
+				goDock();
+				return;
+			}
+			cardPos = p;
+		}
 		// 판정 뒤 카드 높이가 달라져(내용·글꼴이 늦게 그려짐) 옆 자리 카드가 핀을 가리면 자동 팬·도킹 판정을 한 번 더
 		// (tip4 리뷰 L-3: reduced-motion 1280×1000에서 시트 → 다른 단지 'l' 카드가 핀을 가린 채 남던 것). 단지마다 최대 2번
 		if (
@@ -887,6 +894,27 @@
 		});
 		lab.style.setProperty('--lab-dx', `${f.dx}px`);
 		if (f.maxW != null) lab.style.maxWidth = `${f.maxW}px`;
+		// 일부만 보이거나 핀에서 떨어지거나 다른 핀 점수를 덮으면 통째로 숨긴다(§25 보충 5 (1)·(2), labelShown)
+		const rel = (q: DOMRect) => ({
+			left: q.left - b.left,
+			top: q.top - b.top,
+			right: q.right - b.left,
+			bottom: q.bottom - b.top
+		});
+		const cx = r.left + r.width / 2 - b.left;
+		const lw = f.maxW ?? lab.offsetWidth;
+		const lt = r.bottom + 1 - b.top;
+		const labR = {
+			left: cx - lw / 2 + f.dx,
+			right: cx + lw / 2 + f.dx,
+			top: lt,
+			bottom: lt + lab.offsetHeight
+		};
+		const scores = [...box.querySelectorAll<Element>('.rm-pin:not(.sel) svg .nm, .rm-cl .d')].map(
+			(e) => rel(e.getBoundingClientRect())
+		);
+		const card = cardPos && iwEl ? rel(iwEl.getBoundingClientRect()) : null;
+		lab.classList.toggle('hid', !labelShown(labR, cx, { card, scores }));
 	}
 
 	function placeCardSoon() {
@@ -915,23 +943,7 @@
 				}
 				return;
 			}
-			keepFocus(); // 시트로 바꾸는 동안 카드가 잠깐 숨는다(pending) — 카드 안 포커스는 다시 보이면 돌려준다
-			docked = true;
-			compact = false; // 시트는 원래 F3-4 머리
-			// 시트가 그려진 높이로: 핀을 시트 위 남은 영역의 세로 가운데로(panBy는 즉시 이동 — reduced-motion도 그대로)
-			void tick().then(() =>
-				requestAnimationFrame(async () => {
-					placeCardNow();
-					// 한도까지 올려도 본문이 120 미만이면 링크 줄을 본문으로 옮기고 그 높이로 다시(한 방향 — 되풀이 없음, L-1)
-					if (docked && !dockLinkIn && hasMapLink && dockBodyShort(dockMax, dockChrome())) {
-						dockLinkIn = true;
-						await tick();
-						placeCardNow();
-					}
-					dockPan();
-					revealDock();
-				})
-			);
+			goDock();
 			return;
 		}
 		const dy = autoPanDy(g, { h: iwEl.offsetHeight }, geom, isPc.current);
@@ -939,6 +951,27 @@
 		if (dy) map.panBy(new ns!.Point(0, -dy));
 	}
 
+	/** 앵커 카드 → 하단 도킹 시트(F3-3). autoPan 판정과 배치 뒤 컨트롤 겹침(§25 보충 5 (5))이 함께 쓴다 */
+	function goDock() {
+		if (docked) return;
+		keepFocus(); // 시트로 바꾸는 동안 카드가 잠깐 숨는다(pending) — 카드 안 포커스는 다시 보이면 돌려준다
+		docked = true;
+		compact = false; // 시트는 원래 F3-4 머리
+		// 시트가 그려진 높이로: 핀을 시트 위 남은 영역의 세로 가운데로(panBy는 즉시 이동 — reduced-motion도 그대로)
+		void tick().then(() =>
+			requestAnimationFrame(async () => {
+				placeCardNow();
+				// 한도까지 올려도 본문이 120 미만이면 링크 줄을 본문으로 옮기고 그 높이로 다시(한 방향 — 되풀이 없음, L-1)
+				if (docked && !dockLinkIn && hasMapLink && dockBodyShort(dockMax, dockChrome())) {
+					dockLinkIn = true;
+					await tick();
+					placeCardNow();
+				}
+				dockPan();
+				revealDock();
+			})
+		);
+	}
 	/** 시트의 고정 부분 높이(머리·둘째 줄·하단·여백·테두리) = 시트 높이 − 본문 칸 높이(L-1) */
 	function dockChrome() {
 		const w = bdEl?.parentElement;
@@ -1677,6 +1710,9 @@
 		pointer-events: none;
 		z-index: 2;
 	}
+	.rm-map :global(.rm-lab.hid) {
+		visibility: hidden;
+	}
 	.rm-map :global(.rm-cl) {
 		width: 48px;
 		height: 48px;
@@ -1723,7 +1759,8 @@
 		position: absolute;
 		right: 12px;
 		top: 12px;
-		z-index: 5;
+		/* 카드(.iw 10)·시트보다 위 — 컨트롤은 늘 눌린다(§25 보충 5 (5)) */
+		z-index: 11;
 		display: flex;
 		flex-direction: column;
 		gap: 8px;
