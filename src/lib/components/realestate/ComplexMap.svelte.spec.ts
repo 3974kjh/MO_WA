@@ -1362,8 +1362,8 @@ describe('ComplexMap 카드 본문·하단·도킹(디자이너 F3)', () => {
 				// 스크롤 전 첫 auto-pan → 스크롤 → (scrollend 전에는 다시 안 민다)
 				expect(log).toEqual(['pan', 'scroll']);
 				document.dispatchEvent(new Event('scrollend'));
-				await frames();
-				expect(log).toEqual(['pan', 'scroll', 'pan']);
+				// 막 민 직후면 팬 시간 + 여유(300+50ms) 뒤에 다시 잰다(후속 4 리뷰 M-1)
+				await expect.poll(() => log, { timeout: 2000 }).toEqual(['pan', 'scroll', 'pan']);
 				// scrollend가 또 와도, 시간 한도가 지나도 더 밀지 않는다
 				document.dispatchEvent(new Event('scrollend'));
 				await new Promise((res) => setTimeout(res, 1000));
@@ -1375,6 +1375,56 @@ describe('ComplexMap 카드 본문·하단·도킹(디자이너 F3)', () => {
 				spacer.remove();
 			}
 		});
+	it('후속 4 리뷰 M-1: reduced-motion 시트 — 즉시 스크롤의 scrollend(~9ms)가 옛 핀 자리로 같은 시트 팬을 한 번 더 내지 않고, 핀은 지도 안·시트는 보인다', async () => {
+		const orig = window.scrollBy;
+		// reduced의 scrollBy auto는 거의 바로 scrollend — 실제처럼 9ms 뒤에 보낸다
+		window.scrollBy = (() => {
+			setTimeout(() => document.dispatchEvent(new Event('scrollend')), 9);
+		}) as typeof window.scrollBy;
+		const origMM = window.matchMedia;
+		window.matchMedia = ((q: string) => {
+			const real = origMM.call(window, q);
+			if (!q.includes('reduce')) return real;
+			return {
+				media: q,
+				matches: true,
+				onchange: null,
+				addEventListener: () => {},
+				removeEventListener: () => {},
+				addListener: () => {},
+				removeListener: () => {},
+				dispatchEvent: () => false
+			} as MediaQueryList;
+		}) as typeof window.matchMedia;
+		const spacer = document.createElement('div');
+		spacer.style.height = '700px';
+		document.body.prepend(spacer);
+		try {
+			// 실제 SDK처럼 panBy 뒤 30ms에 핀을 옮긴다(그 사이에 잰 핀 자리는 옛 자리)
+			const sdk = fakeSdk({ movePins: 30 });
+			const { r, bx, card } = await mountSized(380, 600, sdk);
+			await new Promise((res) => setTimeout(res, 1200));
+			const pans = sdk.calls.panArgs.filter((p) => p.x || p.y).map((p) => `${p.x},${p.y}`);
+			expect(pans.length).toBeGreaterThan(0);
+			expect(new Set(pans).size, pans.join(' ')).toBe(pans.length);
+			const b = bx.getBoundingClientRect();
+			const pr = (
+				bx.querySelector('.rm-pin[aria-pressed="true"]') as HTMLElement
+			).getBoundingClientRect();
+			const cx = (pr.left + pr.right) / 2;
+			expect(cx, `pin x ${cx} in [${b.left}, ${b.right}]`).toBeGreaterThanOrEqual(b.left);
+			expect(cx).toBeLessThanOrEqual(b.right);
+			expect(pr.bottom).toBeGreaterThanOrEqual(b.top);
+			expect(pr.bottom).toBeLessThanOrEqual(b.bottom);
+			expect(card.classList.contains('dock')).toBe(true);
+			expect(getComputedStyle(card).visibility).toBe('visible');
+			r.unmount();
+		} finally {
+			window.scrollBy = orig;
+			window.matchMedia = origMM;
+			spacer.remove();
+		}
+	});
 	it('(e) 지도 아래 끝이 창 아래 16px 안쪽이면 스크롤하지 않고, 실제 스크롤 양은 그 차이만큼(scroll-padding과 무관)', async () => {
 		const spacer = document.createElement('div');
 		document.body.prepend(spacer);

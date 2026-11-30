@@ -146,6 +146,8 @@
 	let fullM: { chrome: number; bodyH: number; keyBottom: number } | null = null;
 	/** 놓은 카드가 핀을 가려 자동 팬을 다시 한 횟수(단지마다, L-3) */
 	let coverRetry = 0;
+	/** 자기 팬으로 핀이 지도 밖에 나갔을 때 그 단지로 다시 가운데 한 횟수(후속 4 리뷰 M-1) — 단지마다 1번 */
+	let outRetry = 0;
 	/** 마지막 자동 팬 시각 — 팬 직후에는 핀 DOM이 아직 옛 자리라(SDK가 다음 그리기에 옮김) 다시 재면 두 번 민다 */
 	let lastPanAt = -Infinity;
 	/** 머리 행에 점수·둘째 줄을 올린 모양(시트 또는 F4-2 앵커 카드) */
@@ -725,6 +727,7 @@
 		compact = false;
 		fullM = null;
 		coverRetry = 0;
+		outRetry = 0;
 		revealSeq++; // 앞 시트의 스크롤 뒤 재계산은 취소
 		if (untrack(() => cardPos?.cls === 'dock')) cardPos = null;
 	}
@@ -784,6 +787,26 @@
 		else panAndPlace(); // 민 뒤 자리로(시트로 바뀌면 그 흐름이 다시 놓는다)
 	}
 
+	/**
+	 * 막 우리가 민 뒤 고른 핀이 지도 밖이면(후속 4 리뷰 M-1: 시트 팬이 옛 자리로 두 번 나가 핀이 밖·카드 숨김으로 남던 것)
+	 * 팬이 끝난 뒤(팬 시간 + 여유) 아직 밖일 때만 onMapResize처럼 그 단지로 다시 가운데 → 카드를 다시 정한다. 단지마다 1번
+	 */
+	function recoverOut() {
+		const it = cardItem;
+		if (!it || !map || !ns || outRetry >= 1 || performance.now() - lastPanAt > PAN_MS + 1000)
+			return;
+		outRetry++;
+		const seq = focusSeq;
+		const wait = Math.max(0, lastPanAt + PAN_MS + 50 - performance.now());
+		setTimeout(() => {
+			if (seq !== focusSeq || cardItem !== it || !map || !pinOutside()) return;
+			map.setCenter(latLng(it.lat, it.lng));
+			render();
+			resetCard();
+			outRetry = 1; // 다시 가운데 뒤에는 되풀이하지 않는다
+			replaceSoon();
+		}, wait);
+	}
 	/** 핀(또는 묶음)이 지도 상자 밖인가 — 카드를 놓을 수 없는 자리 */
 	function pinOutside() {
 		const g = anchorGeom();
@@ -839,6 +862,7 @@
 		if (!g || g.x < 0 || g.x > b.width || g.y < 0 || g.y > b.height) {
 			keepFocus();
 			cardPos = null;
+			recoverOut();
 			return;
 		}
 		if (decideCompact()) {
@@ -1080,7 +1104,12 @@
 			done = true;
 			document.removeEventListener('scrollend', finish, true);
 			clearTimeout(t);
-			if (seq === revealSeq) dockPan();
+			if (seq !== revealSeq) return;
+			// 막 민 직후면(reduced-motion의 즉시 스크롤은 시트 팬 ~9ms 뒤 scrollend) 핀이 새 자리에 그려진 뒤(팬 시간 + 여유)
+			// 다시 잰다 — 옛 핀 자리로 같은 양을 두 번 밀지 않게(후속 4 리뷰 M-1·Info-6, :856·:894와 같은 대기)
+			const wait = lastPanAt + PAN_MS + 50 - performance.now();
+			if (wait > 0) setTimeout(() => seq === revealSeq && dockPan(), wait);
+			else dockPan();
 		};
 		// 창 스크롤의 scrollend는 document로 온다(캡처로 받아 앱 안 스크롤 영역도)
 		document.addEventListener('scrollend', finish, true);
