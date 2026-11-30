@@ -58,7 +58,16 @@ const ITEMS: LocatedItem[] = [
 type L = { t: unknown; n: string; f: () => void };
 
 function fakeSdk(
-	flags: { naverContainerStyle?: boolean; noAutoResize?: boolean; setSizeMutates?: boolean } = {}
+	flags: {
+		naverContainerStyle?: boolean;
+		noAutoResize?: boolean;
+		setSizeMutates?: boolean;
+		/**
+		 * panBy가 실제 SDK처럼 마커를 화면에서 반대로 옮긴다(지도 중심 +x → 핀 −x). 값은 다시 그리기까지의 지연(ms) —
+		 * 실제 SDK는 다음 그리기에서 마커를 옮기므로 그 사이에 잰 핀 자리는 옛 자리다(후속 3 리뷰 L-1)
+		 */
+		movePins?: number;
+	} = {}
 ) {
 	const ls: L[] = [];
 	const fire = (t: unknown, n: string) =>
@@ -170,6 +179,13 @@ function fakeSdk(
 		panBy(p: { x: number; y: number }) {
 			calls.panBy++;
 			calls.panArgs.push({ x: p.x, y: p.y });
+			if (flags.movePins != null)
+				setTimeout(() => {
+					for (const el of this.el.querySelectorAll<HTMLElement>('.rm-pin, .rm-cl')) {
+						el.style.left = `${parseFloat(el.style.left) - p.x}px`;
+						el.style.top = `${parseFloat(el.style.top) - p.y}px`;
+					}
+				}, flags.movePins);
 		}
 		fitBounds() {
 			calls.fitBounds++;
@@ -805,6 +821,82 @@ describe('ComplexMap 카드 본문·하단·도킹(디자이너 F3)', () => {
 		// 다시 높아지면 보통 모양으로(앞서 잰 보통 모양 값으로 판정 — 되풀이 없음)
 		expect(card.classList.contains('cmp')).toBe(false);
 		r.unmount();
+	});
+	it('후속 3 리뷰 L-1: 선택 한 번에 같은 pan이 두 번 나가지 않는다 — 머리 모양(F4-2)으로 바뀌는 낮은 지도, reduced-motion·보통 모두', async () => {
+		const origMM = window.matchMedia;
+		let reduced = false;
+		window.matchMedia = ((q: string) => {
+			const real = origMM.call(window, q);
+			if (!q.includes('reduce')) return real;
+			return {
+				media: q,
+				matches: reduced,
+				onchange: null,
+				addEventListener: () => {},
+				removeEventListener: () => {},
+				addListener: () => {},
+				removeListener: () => {},
+				dispatchEvent: () => false
+			} as MediaQueryList;
+		}) as typeof window.matchMedia;
+		try {
+			let cmp = 0;
+			let panned = 0;
+			for (const red of [true, false])
+				for (const [x, y] of [
+					[480, 40],
+					[60, 30],
+					[940, 60],
+					[480, 180]
+				]) {
+					reduced = red;
+					const sdk = fakeSdk({ movePins: 40 });
+					const t = await mountSized(960, 360, sdk, 126.5 + x / 3000, {
+						lat: 38 - y / 3000,
+						extra: { medPrice: 63700, ...LONG_BODY }
+					});
+					// 막 민 뒤 기다리는 경로(팬 시간 + 여유)까지 끝나게
+					await new Promise((res) => setTimeout(res, 700));
+					await frames();
+					if (t.card.classList.contains('cmp')) cmp++;
+					const v = sdk.calls.panArgs.filter((p) => p.x || p.y).map((p) => `${p.x},${p.y}`);
+					if (v.length) panned++;
+					expect(new Set(v).size, `${red ? 'reduced' : 'normal'} ${x},${y}: ${v.join(' ')}`).toBe(
+						v.length
+					);
+					t.r.unmount();
+				}
+			// 시험이 실제로 머리 모양 전환과 pan을 거쳤는지
+			expect(cmp).toBeGreaterThan(0);
+			expect(panned).toBeGreaterThan(0);
+		} finally {
+			window.matchMedia = origMM;
+		}
+	});
+	it('후속 3 리뷰 L-1: 머리 모양을 먼저 정하고 한 번만 민다 — 다른 단지로 바꾸면 pan 1번, 카드는 곧바로(팬 대기 없이) 보인다', async () => {
+		const sdk = fakeSdk({ movePins: 40 });
+		const extra = { medPrice: 63700, ...LONG_BODY };
+		const t = await mountSized(960, 360, sdk, 126.5 + 480 / 3000, {
+			lat: 38 - 180 / 3000,
+			extra,
+			others: [
+				item({ id: 'west', name: '서쪽', lat: 38 - 40 / 3000, lng: 126.5 + 300 / 3000, ...extra })
+			]
+		});
+		await new Promise((res) => setTimeout(res, 700));
+		await frames();
+		sdk.calls.panArgs.length = 0;
+		await t.r.rerender({ selectedId: 'west' });
+		await new Promise((res) => setTimeout(res, 120));
+		await frames();
+		const card = root().querySelector('[data-testid="complex-card"]') as HTMLElement;
+		expect(card.classList.contains('cmp')).toBe(true);
+		expect(card.classList.contains('pending'), 'card shown without waiting for a second pan').toBe(
+			false
+		);
+		await new Promise((res) => setTimeout(res, 600));
+		expect(sdk.calls.panArgs.filter((p) => p.x || p.y)).toHaveLength(1);
+		t.r.unmount();
 	});
 	it('F4-2: 앵커 카드는 점수·가격이 페이드 아래로 숨는 낮은 지도에서 F3-4 머리(제목 1줄 + 점수, 등급 칩 + 실거래 중앙값) — 높은 지도는 보통 모양', async () => {
 		const extra = { medPrice: 63700, ...LONG_BODY };

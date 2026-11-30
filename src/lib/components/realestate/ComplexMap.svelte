@@ -710,10 +710,28 @@
 			requestAnimationFrame(() => {
 				updMore();
 				if (panActive) return; // 팬이 끝난 뒤 endPan이 한 번에 한다
-				autoPan();
-				placeCardNow();
+				panAndPlace();
 			})
 		);
+	}
+	/**
+	 * 머리 모양(F4-2)을 먼저 정하고 그 높이로 한 번만 민 뒤 놓는다(후속 3 리뷰 L-1). 머리 모양 판정은 핀 자리와 무관하다.
+	 * 민 뒤에 모양을 바꾸면 핀이 새 자리에 그려지기 전(같은 프레임 근처)에 옛 자리로 다시 재 같은 양을 두 번 밀었다
+	 */
+	function panAndPlace() {
+		if (decideCompact()) {
+			keepFocus();
+			cardPos = null;
+			void tick().then(() =>
+				requestAnimationFrame(() => {
+					autoPan();
+					placeCardNow();
+				})
+			);
+			return;
+		}
+		autoPan();
+		placeCardNow();
 	}
 	/**
 	 * 지도 크기가 바뀌면(창 크기 등): 본문 넘침·페이드를 다시 재고(Nit-1), 카드가 핀을 가리지 않게 다시 민다(Info-1).
@@ -740,10 +758,7 @@
 		}
 		placeCardNow();
 		if (docked) dockPan();
-		else {
-			autoPan();
-			placeCardNow(); // 민 뒤 자리로(시트로 바뀌면 그 흐름이 다시 놓는다)
-		}
+		else panAndPlace(); // 민 뒤 자리로(시트로 바뀌면 그 흐름이 다시 놓는다)
 	}
 
 	/** 핀(또는 묶음)이 지도 상자 밖인가 — 카드를 놓을 수 없는 자리 */
@@ -805,14 +820,18 @@
 		}
 		if (decideCompact()) {
 			// 머리 모양이 바뀌면 카드 높이가 달라지므로 숨겼다가(포커스는 기억) 그 모양으로 다시 민 뒤 놓는다(한 번 — fullM 고정)
+			// 막 민 직후면(판정 뒤 높이 변화 등 드문 경우) 핀이 새 자리에 그려진 뒤(팬 시간 + 여유) 다시 민다 — 같은 양을 두 번 밀지 않게(L-1)
 			keepFocus();
 			cardPos = null;
-			void tick().then(() =>
+			const seq = focusSeq;
+			const again = () =>
 				requestAnimationFrame(() => {
+					if (seq !== focusSeq) return;
 					autoPan();
 					placeCardNow();
-				})
-			);
+				});
+			const wait = lastPanAt + PAN_MS + 50 - performance.now();
+			void tick().then(() => (wait > 0 ? setTimeout(again, wait) : again()));
 			return;
 		}
 		const geom = { w: b.width, h: b.height, top: cardTop(b), ctl: ctlZone(b), cnt: counterBox(b) };
@@ -949,7 +968,10 @@
 		}
 		const dy = autoPanDy(g, { h: iwEl.offsetHeight }, geom, isPc.current);
 		// 핀을 dy만큼 내리려면 지도 중심을 반대로 민다
-		if (dy) map.panBy(new ns!.Point(0, -dy));
+		if (dy) {
+			map.panBy(new ns!.Point(0, -dy));
+			lastPanAt = performance.now();
+		}
 	}
 
 	/** 앵커 카드 → 하단 도킹 시트(F3-3). autoPan 판정과 배치 뒤 컨트롤 겹침(§25 보충 5 (5))이 함께 쓴다 */
@@ -991,7 +1013,10 @@
 			ctl: ctlZone(b),
 			cnt: counterBox(b)
 		});
-		if (d.x || d.y) map.panBy(new ns!.Point(-d.x, -d.y));
+		if (d.x || d.y) {
+			map.panBy(new ns!.Point(-d.x, -d.y));
+			lastPanAt = performance.now();
+		}
 		placeCardNow();
 	}
 	let revealSeq = 0;
@@ -1160,8 +1185,7 @@
 		void tick().then(() =>
 			requestAnimationFrame(() => {
 				if (panActive) return; // 그 사이 새 이동이 시작됨 → 그 이동이 끝날 때 한다
-				autoPan();
-				placeCardNow();
+				panAndPlace();
 			})
 		);
 	}
@@ -1224,14 +1248,7 @@
 		render();
 		placeCardSoon();
 		// 카드 내용이 다 그려진 높이로 한 번 더: 핀을 가리면 밀고(autoPan) 다시 놓는다
-		void tick().then(() =>
-			requestAnimationFrame(() =>
-				requestAnimationFrame(() => {
-					autoPan();
-					placeCardNow();
-				})
-			)
-		);
+		void tick().then(() => requestAnimationFrame(() => requestAnimationFrame(() => panAndPlace())));
 		const el = pinEl(id);
 		if (el && !prefersReduced()) {
 			el.classList.remove('arrive');
