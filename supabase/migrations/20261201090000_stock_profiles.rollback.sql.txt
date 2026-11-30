@@ -1,0 +1,6 @@
+-- ROLLBACK for 20261201090000_stock_profiles.sql (PM만 실행). 멱등.
+-- 순서: 앱 코드(upsert_stock_profile 도구·종목 상세 리포트 카드)를 먼저 되돌리거나, 그대로 두어도 된다
+--       (앱은 테이블이 없으면 '리포트 없음'과 같이 동작한다). 키의 stocks:profile scope는 남아 있어도 무해(도구가 없으면 쓸 곳 없음).
+-- 이 테이블은 다른 객체가 참조하지 않는다. 데이터는 송신 측 대시보드에 원본이 있어 재전송으로 복구된다.
+-- CASCADE 쓰지 않음: 예상 밖 의존이 있으면 실패해야 한다. 트리거·인덱스·정책·시퀀스는 테이블과 함께 제거된다.
+drop table if exists public.stock_profiles;
