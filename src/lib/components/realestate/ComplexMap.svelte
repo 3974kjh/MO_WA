@@ -167,6 +167,9 @@
 	let hintTimer: ReturnType<typeof setTimeout> | undefined;
 	let sizeObs: ResizeObserver | undefined;
 	let sizeRaf = 0;
+	let settleTimer: ReturnType<typeof setTimeout> | undefined;
+	/** 지도 크기 변경 뒤 카드 자리·팬을 한 번 더 확인할 때까지(ms) */
+	const RESIZE_SETTLE_MS = 200;
 	let lastSizeW = 0;
 	let lastSizeH = 0;
 	let offAuth: (() => void) | undefined;
@@ -204,6 +207,7 @@
 		sizeObs = undefined;
 		if (sizeRaf) cancelAnimationFrame(sizeRaf);
 		sizeRaf = 0;
+		clearTimeout(settleTimer);
 	}
 
 	/** 컨테이너 CSS 크기에 지도를 맞춘다. autoResize를 쓰고, 없으면 setSize. 0 크기와 같은 픽셀은 건너뛴다. */
@@ -234,7 +238,12 @@
 				const wChanged = canvas.clientWidth !== lastSizeW;
 				const hChanged = canvas.clientHeight !== lastSizeH;
 				syncMapSize();
-				if (!first && (wChanged || hChanged)) onMapResize(wChanged);
+				if (!first && (wChanged || hChanged)) {
+					onMapResize(wChanged);
+					// SDK가 크기 변경 뒤 핀을 늦게 다시 그릴 수 있어(reduced-motion에서 카드가 옛 핀 자리에 남던 경우) 잠시 뒤 한 번 더 — 멱등
+					clearTimeout(settleTimer);
+					settleTimer = setTimeout(() => onMapResize(false), RESIZE_SETTLE_MS);
+				}
 			});
 		});
 		sizeObs.observe(canvas);
@@ -696,13 +705,17 @@
 			return;
 		}
 		if (wChanged && docked) {
+			keepFocus();
 			resetCard();
 			replaceSoon();
 			return;
 		}
 		placeCardNow();
 		if (docked) dockPan();
-		else autoPan();
+		else {
+			autoPan();
+			placeCardNow(); // 민 뒤 자리로(시트로 바뀌면 그 흐름이 다시 놓는다)
+		}
 	}
 
 	/** 핀(또는 묶음)이 지도 상자 밖인가 — 카드를 놓을 수 없는 자리 */
@@ -772,6 +785,7 @@
 			// 이미 시트면 다시 밀지 않는다(닫아도 원위치하지 않음 — F3-3)
 			if (docked) return;
 			if (shouldDock(g, { h: iwEl.offsetHeight }, geom)) {
+				keepFocus(); // 시트로 바꾸는 동안 카드가 잠깐 숨는다(pending) — 카드 안 포커스는 다시 보이면 돌려준다
 				docked = true;
 				// 시트가 그려진 높이로: 핀을 시트 위 남은 영역의 세로 가운데로(panBy는 즉시 이동 — reduced-motion도 그대로)
 				void tick().then(() =>
@@ -874,6 +888,7 @@
 		}
 		lastPc = pc;
 		untrack(() => {
+			keepFocus();
 			resetCard();
 			if (hasCard && iwEl) replaceSoon();
 			else updMore();
