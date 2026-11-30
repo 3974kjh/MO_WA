@@ -155,7 +155,8 @@
 	.lk {
 		margin-top: 6px;
 	}
-	/* 도킹 시트 제목 행 점수(F3-4): 24px bold + /100 13px 보조색 — 24px 글자 토큰이 없어 rem 값(1.5rem) */
+	/* 도킹 시트 제목 행 점수(F3-4): 24px bold + /100 13px 보조색. 글자 토큰 --text-score-sm(디자이너 이름 --mw-text-score-sm,
+	   handoff §25 보충 3 (1))은 tokens.css 패치로 PM이 넣는다 — 그 전에는 같은 값(1.5rem/2rem) 대체값으로 보인다 */
 	.hsc {
 		flex: none;
 		display: inline-flex;
@@ -164,8 +165,8 @@
 		font-variant-numeric: tabular-nums;
 	}
 	.hsc b {
-		font-size: 1.5rem;
-		line-height: 2rem;
+		font-size: var(--text-score-sm, 1.5rem);
+		line-height: var(--text-score-sm--line-height, 2rem);
 		font-weight: 700;
 		letter-spacing: -0.02em;
 	}
