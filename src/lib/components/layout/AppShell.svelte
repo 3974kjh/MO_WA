@@ -94,10 +94,12 @@
 			/>
 		{/each}
 		<NavInvest {current} />
-		<div class="nav-label">곧 열려요</div>
-		{#each SOON_NAV as n (n.id)}
-			<NavItem icon={n.icon} label={n.label} disabled />
-		{/each}
+		{#if SOON_NAV.length}
+			<div class="nav-label">곧 열려요</div>
+			{#each SOON_NAV as n (n.id)}
+				<NavItem icon={n.icon} label={n.label} disabled />
+			{/each}
+		{/if}
 		<div class="nav-label">관리</div>
 		{#each ACCOUNT_NAV as n (n.id)}
 			<NavItem

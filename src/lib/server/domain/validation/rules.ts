@@ -22,6 +22,7 @@ import {
 	HEADLINE_WARN_LEN,
 	headlineSchema,
 	parseQty,
+	readBuyPlanMeta,
 	SUMMARY_LINE_WARN_LEN,
 	SUMMARY_MAX_LINES,
 	summaryLineCharLength,
@@ -345,12 +346,12 @@ export function shouldHoldJournalForDbChecks(input: J02Input): boolean {
 }
 
 /**
- * M-1: buy_plan meta stub until Q-33 — always null (no check).
- * Must not use R-VAL-R15 (that ID is Q-20 equity_analysis context only).
+ * Q-33 (IP-1): buy_plan meta 점검 — **WARN만**, 저장을 막지 않는다(PM이 전한 사용자 결정 2026-11-30).
+ * ID는 코드 상수 BP-W01…W08(`$lib/schemas/buyPlanMeta`), 각 ID는 원칙 조항(TR-*)을 가리킨다.
+ * R-VAL-R15(Q-20 종목 컨텍스트)와 섞지 않는다.
  */
-export function validateBuyPlanMeta(meta: unknown): null {
-	void meta; // Q-33 stub: intentionally ignore until keys are designed
-	return null;
+export function validateBuyPlanMeta(meta: unknown): ValidationIssue[] {
+	return readBuyPlanMeta(meta).warnings.map((w) => issue(w.id, 'WARN', w.message));
 }
 
 export const domainRules = {

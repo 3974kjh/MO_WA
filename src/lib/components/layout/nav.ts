@@ -1,6 +1,7 @@
 /**
  * 내비게이션 정의 (FE-01, H §2·§3, DS §5·§6, 시안 shared/shell.js NAV)
- * 1차 = 홈·브리핑·포트폴리오·매매일지 / '투자'(v1.6.2 B안) = 종목·부동산 / 곧 열려요 = 투자 원칙(disabled '준비 중')
+ * 1차 = 홈·브리핑·포트폴리오·매매일지 / '투자'(v1.6.2 B안) = 종목·부동산·투자 원칙 / 곧 열려요 = (비어 있으면 그룹을 숨김)
+ * IP-1(PM이 전한 사용자 결정 2026-11-30): 투자 원칙 열림(/principles). 위치는 임시('투자' 묶음, PLAN 권장) — 디자이너 확정 대기.
  * FE-11(PM이 전한 사용자 결정 2026-11-28): 종목 열림, 설정 열림.
  * FE-12 골격(PM이 전한 사용자 결정 2026-11-28 21:48): 부동산 열림(지금은 지도 탭만, 나머지 탭은 화면 안에서 '준비 중').
  */
@@ -11,7 +12,7 @@ export type SectionId =
 	| 'journal'
 	| 'stocks'
 	| 'realestate'
-	| 'rules'
+	| 'principles'
 	| 'archive'
 	| 'settings';
 
@@ -39,7 +40,8 @@ export interface NavEntry {
 		| '/archive'
 		| '/settings'
 		| '/stocks'
-		| '/realestate';
+		| '/realestate'
+		| '/principles';
 	/** 확인 대기 pill을 붙이는 항목 */
 	pendingBadge?: boolean;
 }
@@ -63,11 +65,12 @@ export const PRIMARY_NAV: NavEntry[] = [
  */
 export const INVEST_NAV: NavEntry[] = [
 	{ id: 'stocks', label: '종목', icon: 'chart-line', href: '/stocks' },
-	{ id: 'realestate', label: '부동산', icon: 'building', href: '/realestate' }
+	{ id: 'realestate', label: '부동산', icon: 'building', href: '/realestate' },
+	{ id: 'principles', label: '투자 원칙', icon: 'shield', href: '/principles' }
 ];
 
 /** '곧 열려요' */
-export const SOON_NAV: NavEntry[] = [{ id: 'rules', label: '투자 원칙', icon: 'shield' }];
+export const SOON_NAV: NavEntry[] = [];
 
 /** '관리' 그룹(디자인 v1.1: 사이드바 하단 '관리' / 더보기 시트 '관리' 그룹). */
 export const ACCOUNT_NAV: NavEntry[] = [

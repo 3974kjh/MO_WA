@@ -57,6 +57,10 @@ const TABLE: Record<string, NavCopy> = {
 		name: '부동산',
 		steps: ['관심 단지 불러오는 중', '단지 위치·최근 가격 확인 중', BUILD]
 	},
+	'/principles': {
+		name: '투자 원칙',
+		steps: ['투자 원칙 불러오는 중', '개정 이력 확인 중', BUILD]
+	},
 	'/archive': {
 		name: '보관함',
 		steps: ['보관한 항목 불러오는 중', '목록 확인 중', BUILD]

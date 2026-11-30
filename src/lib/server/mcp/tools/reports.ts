@@ -29,6 +29,7 @@ import {
 	type ValidationMode,
 	type ValidationRule
 } from '$lib/server/domain/validation';
+import { readBuyPlanMeta } from '$lib/schemas';
 import type { ReportRow } from '$lib/types/mowa.contract';
 import { McpToolError } from '../errors';
 import { assertReportKindScope, filterToolsByScopes } from '../scopes';
@@ -411,6 +412,13 @@ function validateUpsert(ctx: McpContext, args: Obj): ValidatedReport {
 	);
 	applyRules([ruleR14], { meta: meta ?? null }, mode, errors, warnings, ruleIds);
 	applyRules([ruleR15], { kind, meta: meta ?? null }, mode, errors, warnings, ruleIds);
+	// Q-33 (IP-1): buy_plan meta는 WARN만(저장 막지 않음, 값 변환·채우기 없음)
+	if (subtype === 'buy_plan') {
+		for (const w of readBuyPlanMeta(meta).warnings) {
+			warnings.push(issue(w.id, w.message, w.field));
+			ruleIds.push(w.id);
+		}
+	}
 
 	if (errors.length > 0) throw new McpToolError('VALIDATION', errors);
 

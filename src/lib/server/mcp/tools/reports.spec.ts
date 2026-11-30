@@ -343,6 +343,43 @@ describe('upsert_report — validation', () => {
 		expect(denied.code).toBe('FORBIDDEN_SCOPE');
 	});
 
+	it('Q-33 buy_plan meta: WARN only (BP-*), saved as sent, no fill or conversion', async () => {
+		const h = await harness();
+		const meta = {
+			horizon: { term: 'long' },
+			max_weight_pct: 150,
+			tranches: [{ weight_pct: 50 }, { weight_pct: 30 }],
+			free_note: 'kept'
+		};
+		const out = dataOf(
+			await h.call('upsert_report', {
+				...dailyArgs({ kind: 'equity_analysis', subtype: 'buy_plan', slug: 'naver-buy-plan' }),
+				status: 'draft',
+				meta
+			})
+		);
+		const rules = out.warnings?.map((w) => w.rule) ?? [];
+		expect(rules).toEqual(
+			expect.arrayContaining(['BP-W02', 'BP-W03', 'BP-W04', 'BP-W06', 'BP-W08'])
+		);
+		expect(rules).not.toContain('R-VAL-R15');
+		expect(db.created).toHaveLength(1);
+		expect(db.created[0].meta).toEqual(meta);
+
+		// meta를 안 보내면 BP-W01 한 건만, 다른 kind에는 BP 점검 없음
+		const noMeta = dataOf(
+			await h.call('upsert_report', {
+				...dailyArgs({ kind: 'equity_analysis', subtype: 'buy_plan', slug: 'kt-buy-plan' }),
+				status: 'draft'
+			})
+		);
+		expect(noMeta.warnings?.filter((w) => w.rule.startsWith('BP-')).map((w) => w.rule)).toEqual([
+			'BP-W01'
+		]);
+		const daily = dataOf(await h.call('upsert_report', dailyArgs()));
+		expect(daily.warnings?.some((w) => w.rule.startsWith('BP-')) ?? false).toBe(false);
+	});
+
 	it('kind scope mismatch is forbidden even with another report scope', async () => {
 		const h = await harness({ scopes: ['reports:daily_brief'] });
 		const err = errorOf(

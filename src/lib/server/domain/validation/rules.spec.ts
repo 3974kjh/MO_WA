@@ -251,16 +251,12 @@ describe('domain validation rules', () => {
 		).toBe(false);
 	});
 
-	it('buy_plan meta stub (Q-33) never uses R-VAL-R15', () => {
-		expect(validateBuyPlanMeta({ anything: true, nested: { a: 1 } })).toBeNull();
-		expect(validateBuyPlanMeta(null)).toBeNull();
-		expect(validateBuyPlanMeta(undefined)).toBeNull();
-		expect(validateBuyPlanMeta([])).toBeNull();
-		expect(validateBuyPlanMeta(42)).toBeNull();
-		// M-1 fail-path: [] / undefined / non-object never emit R15
-		for (const input of ['not-object', [], undefined] as const) {
-			const issue = validateBuyPlanMeta(input);
-			expect(issue).toBeNull();
+	it('buy_plan meta (Q-33) is WARN-only and never uses R-VAL-R15', () => {
+		for (const input of [{ anything: true }, null, undefined, [], 42, 'not-object']) {
+			const issues = validateBuyPlanMeta(input);
+			expect(issues.length).toBeGreaterThan(0);
+			expect(issues.every((i) => i.level === 'WARN' && i.id.startsWith('BP-W'))).toBe(true);
+			expect(issues.some((i) => i.id === 'R-VAL-R15')).toBe(false);
 		}
 	});
 });

@@ -14,13 +14,16 @@ describe('FE-01 내비 정의', () => {
 		expect(PRIMARY_NAV.map((n) => n.label)).toEqual(['홈', '브리핑', '포트폴리오', '매매일지']);
 		expect(PRIMARY_NAV.filter((n) => n.pendingBadge).map((n) => n.id)).toEqual(['portfolio']);
 	});
-	it("FE-11·FE-12 '투자' 묶음: 종목·부동산 열림, 기업분석 메뉴 없음", () => {
+	it("FE-11·FE-12·IP-1 '투자' 묶음: 종목·부동산·투자 원칙 열림, 기업분석 메뉴 없음", () => {
 		expect(INVEST_NAV.map((n) => [n.label, n.href])).toEqual([
 			['종목', '/stocks'],
-			['부동산', '/realestate']
+			['부동산', '/realestate'],
+			['투자 원칙', '/principles']
 		]);
 		expect(sectionFromPath('/realestate')).toBe('realestate');
-		expect(SOON_NAV.map((n) => [n.label, n.href])).toEqual([['투자 원칙', undefined]]);
+		expect(sectionFromPath('/principles')).toBe('principles');
+		expect(sectionFromPath('/principles?v=2026-10-12'.split('?')[0])).toBe('principles');
+		expect(SOON_NAV).toEqual([]);
 		expect(sectionFromPath('/stocks')).toBe('stocks');
 		expect(sectionFromPath('/stocks/005930')).toBe('stocks');
 		expect(sectionFromPath('/analyses/plan-108490')).toBe('stocks');
