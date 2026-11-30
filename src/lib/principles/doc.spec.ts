@@ -1,0 +1,55 @@
+import { describe, expect, it } from 'vitest';
+import {
+	boldParts,
+	changedSectionKeys,
+	charCount,
+	memoInfo,
+	readMinutes,
+	shortTitle,
+	splitMdSections,
+	stripEmoji,
+	titleWithoutNumber
+} from './doc';
+
+describe('IP-1 원칙 본문 구조(순수 함수)', () => {
+	it('목차 짧은 이름: 번호·끝 괄호·이모지 제거', () => {
+		expect(shortTitle('1. 투자 철학 (기본 전제)')).toBe('투자 철학');
+		expect(shortTitle('📌 12. 손절 (논리 + 가격)')).toBe('손절');
+		expect(shortTitle('투자 성향 분석')).toBe('투자 성향 분석');
+		expect(titleWithoutNumber('8. 매수 계획서 (종목별 필수)')).toBe('매수 계획서 (종목별 필수)');
+		expect(stripEmoji('📜 원칙')).toBe('원칙');
+	});
+	it('`## ` 절 나누기: 코드 블록 안 `## `·`###`는 절이 아님', () => {
+		const md = '# T\n> memo\n## 1. A\nx\n```\n## not\n```\n### sub\n## 투자 성향 분석\ny';
+		const r = splitMdSections(md);
+		expect(r.pre).toBe('# T\n> memo');
+		expect(r.sections.map((s) => [s.key, s.n])).toEqual([
+			['1', 1],
+			['투자 성향 분석', null]
+		]);
+		expect(r.sections[0].text).toContain('## not');
+	});
+	it('바뀐 절: 공백만 다르면 같음, 번호 절만 비교, 없는 절은 바뀜', () => {
+		const a = '## 1. A\n- x  y\n## 2. B\nz\n## 3. C\nq\n## 부록\nk';
+		const b = '## 1. A\n\n- x y\n## 2. B\nZ\n## 부록\nother';
+		expect(changedSectionKeys(a, b)).toEqual(['2', '3']);
+		expect(changedSectionKeys(a, a)).toEqual([]);
+	});
+	it('개정 메모 요약(날짜·줄 수), 메모 없으면 null', () => {
+		expect(memoInfo('# T\n\n> **개정: 2026-10-12**\n> - a\n> - b\n## 1. x')).toEqual({
+			date: '2026-10-12',
+			lines: 3
+		});
+		expect(memoInfo('# T\n## 1. x')).toBeNull();
+	});
+	it('글자 수·읽기 분·굵게 조각', () => {
+		expect(charCount('가나다')).toBe(3);
+		expect(readMinutes(4394)).toBe(9);
+		expect(readMinutes(10)).toBe(1);
+		expect(boldParts('a **b** c')).toEqual([
+			{ t: 'a ', b: false },
+			{ t: 'b', b: true },
+			{ t: ' c', b: false }
+		]);
+	});
+});

@@ -21,8 +21,9 @@ describe('FE-01 내비 정의', () => {
 			['투자 원칙', '/principles']
 		]);
 		expect(sectionFromPath('/realestate')).toBe('realestate');
-		expect(sectionFromPath('/principles')).toBe('principles');
-		expect(sectionFromPath('/principles?v=2026-10-12'.split('?')[0])).toBe('principles');
+		expect(sectionFromPath('/principles')).toBe('rules');
+		expect(sectionFromPath('/principles/x')).toBe('rules');
+		expect(INVEST_NAV.find((n) => n.href === '/principles')?.id).toBe('rules');
 		expect(SOON_NAV).toEqual([]);
 		expect(sectionFromPath('/stocks')).toBe('stocks');
 		expect(sectionFromPath('/stocks/005930')).toBe('stocks');

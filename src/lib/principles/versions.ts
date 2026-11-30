@@ -14,21 +14,19 @@ export type PrincipleVersionMeta = {
 	updated_at: string;
 };
 
-export type PrincipleVersionPick =
+export type PrincipleVersionPick<T extends PrincipleVersionMeta = PrincipleVersionMeta> =
 	| { kind: 'empty' }
 	| { kind: 'not_found' }
 	| {
 			kind: 'ok';
-			current: PrincipleVersionMeta;
-			selected: PrincipleVersionMeta;
+			current: T;
+			selected: T;
 			isCurrent: boolean;
 			/** 최신 → 과거. current 포함 */
-			history: PrincipleVersionMeta[];
+			history: T[];
 	  };
 
-export function orderPrincipleVersions(
-	rows: readonly PrincipleVersionMeta[]
-): PrincipleVersionMeta[] {
+export function orderPrincipleVersions<T extends PrincipleVersionMeta>(rows: readonly T[]): T[] {
 	return [...rows].sort((a, b) =>
 		a.report_date !== b.report_date
 			? a.report_date < b.report_date
@@ -39,10 +37,10 @@ export function orderPrincipleVersions(
 }
 
 /** `date` = `?v=` 값(검증된 YYYY-MM-DD) 또는 null(현행) */
-export function pickPrincipleVersion(
-	rows: readonly PrincipleVersionMeta[],
+export function pickPrincipleVersion<T extends PrincipleVersionMeta>(
+	rows: readonly T[],
 	date: string | null
-): PrincipleVersionPick {
+): PrincipleVersionPick<T> {
 	const history = orderPrincipleVersions(rows);
 	const current = history[0];
 	if (!current) return { kind: 'empty' };

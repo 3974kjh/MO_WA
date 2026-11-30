@@ -52,6 +52,8 @@ describe('렌더러 버전·운영 경로 가드', () => {
 			'src/lib/server/markdown/cache.ts',
 			'src/lib/server/mcp/tools/cached-render.ts',
 			'src/routes/dev/report/+page.server.ts',
+			// IP-1 /dev/principles: 가짜 픽스처 시안(로컬 개발 전용, dev 레이아웃이 운영 404 + check-prod-no-dev)
+			'src/routes/dev/principles/+page.server.ts',
 			'src/lib/server/web/briefingBody.ts'
 		]);
 		const hits = sourceFiles(join(root, 'src'))

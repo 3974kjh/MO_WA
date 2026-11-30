@@ -52,7 +52,7 @@ function expectOwnerOnly(p: URLSearchParams) {
 }
 
 describe('IP-1 principles.repo', () => {
-	it('principles·trading-rules·published·보관 제외·owner만, 본문 열 없음, GET만', async () => {
+	it('principles·trading-rules·published·보관 제외·owner만, 캐시 열 없음, GET만', async () => {
 		const { repo, requests } = stubClient({
 			reports: [
 				{
@@ -77,7 +77,9 @@ describe('IP-1 principles.repo', () => {
 		expect(r.params.get('slug')).toBe('eq.trading-rules');
 		expect(r.params.get('status')).toBe('eq.published');
 		expect(r.params.get('archived_at')).toBe('is.null');
-		expect(r.params.get('select')).not.toMatch(/body_md|body_blocks|toc/);
+		// 원문은 서버 계산용으로만 읽고, 렌더 캐시 열은 읽지 않는다(본문은 readBriefingBody 경로)
+		expect(r.params.get('select')).toContain('body_md');
+		expect(r.params.get('select')).not.toMatch(/body_blocks|toc/);
 		expect(r.params.get('order')).toBe('report_date.desc,updated_at.desc');
 		expect(r.params.get('limit')).toBe(String(PRINCIPLE_VERSION_LIMIT));
 	});

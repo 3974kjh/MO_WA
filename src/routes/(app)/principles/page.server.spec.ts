@@ -1,7 +1,9 @@
 /**
  * IP-1 /principles load. repo·본문 읽기는 목(mock)이다(운영 DB·네트워크 없음, 쓰기 경로 없음).
+ * 판 목록은 가짜 픽스처(실제 원칙·계정 데이터 아님), 본문 캐시는 픽스처를 renderReport한 결과로 흉내 낸다.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fixturePrincipleRows } from '$lib/fixtures/principles';
 
 const ok = <T>(data: T) => ({ data, error: null });
 
@@ -11,12 +13,10 @@ const repoMock = vi.hoisted(() => ({
 }));
 vi.mock('$lib/server/repo', () => repoMock);
 const bodyMock = vi.hoisted(() => ({
-	readBriefingBody: vi.fn(async (_repo: unknown, meta: { id: string }) => ({
-		a: `<p>${meta.id}</p>`,
-		b: null,
-		hasSplit: false,
-		toc: []
-	}))
+	readBriefingBody: vi.fn(async (_repo: unknown, meta: { id: string; body_md?: string | null }) => {
+		const { renderReport } = await import('$lib/server/markdown/render');
+		return renderReport(meta.body_md ?? '');
+	})
 }));
 vi.mock('$lib/server/web/briefingBody', () => bodyMock);
 
@@ -28,93 +28,104 @@ const run = (search = '', user: { id: string } | null = { id: 'u1' }) =>
 		locals: { user, supabase: {} },
 		url: new URL(`http://x/principles${search}`)
 	});
-const status = async (p: Promise<unknown>) => {
+const thrown = async (p: Promise<unknown>) => {
 	try {
 		await p;
 	} catch (e) {
-		return (e as { status?: number }).status;
+		return e as { status?: number; location?: string };
 	}
-	return 200;
+	return { status: 200 };
 };
-const row = (report_date: string, id: string, updated_at: string) => ({
-	id,
-	title: '나의 매매 원칙',
-	report_date,
-	version: 1,
-	summary: null,
-	updated_at
-});
-const ROWS = [
-	row('2026-10-12', 'r1012', '2026-11-27T12:15:28Z'),
-	row('2026-10-28', 'r1028', '2026-11-27T12:15:15Z')
-];
+// DB 정렬과 반대로 넣어도 날짜로 다시 정렬하는지 본다
+const ROWS = () => [...fixturePrincipleRows()].reverse();
+type Item = { report_date: string; isCurrent: boolean; chars: number; summary: string | null };
+type Doc = { sections: Array<{ id: string; changed: boolean }>; memo: { date: string } | null };
 
 beforeEach(() => {
 	vi.clearAllMocks();
 	vi.spyOn(console, 'error').mockImplementation(() => {});
-	repoMock.listPrincipleVersions.mockResolvedValue(ok(ROWS));
+	repoMock.listPrincipleVersions.mockResolvedValue(ok(ROWS()));
 });
 afterEach(() => vi.restoreAllMocks());
 
 describe('IP-1 /principles load', () => {
 	it('로그인 필요: 사용자 없으면 401, DB를 읽지 않음', async () => {
-		expect(await status(run('', null))).toBe(401);
+		expect((await thrown(run('', null))).status).toBe(401);
 		expect(repoMock.listPrincipleVersions).not.toHaveBeenCalled();
 	});
-	it('현행 = 10-28판(날짜 기준), 이력은 최신→과거, 본문은 저장 캐시 경로로 현행 1건만', async () => {
+	it('현행 = 10-28판, 이력은 최신→과거, 절 sec-1~12 + 계획서, 부록은 10-12판에서(Q-P1 기본)', async () => {
 		const d = await run();
-		expect(d).toMatchObject({ title: '투자 원칙', error: null, isCurrent: true });
-		expect((d.current as { id: string }).id).toBe('r1028');
-		expect((d.selected as { id: string }).id).toBe('r1028');
-		expect((d.history as Array<{ report_date: string }>).map((h) => h.report_date)).toEqual([
-			'2026-10-28',
-			'2026-10-12'
+		expect(d).toMatchObject({ title: '투자 원칙', state: 'ok', error: null, isCurrent: true });
+		expect((d.current as Item).report_date).toBe('2026-10-28');
+		expect((d.selected as Item).report_date).toBe('2026-10-28');
+		expect((d.history as Item[]).map((h) => [h.report_date, h.isCurrent])).toEqual([
+			['2026-10-28', true],
+			['2026-10-12', false]
 		]);
-		expect(bodyMock.readBriefingBody).toHaveBeenCalledTimes(1);
-		expect(bodyMock.readBriefingBody.mock.calls[0][1]).toMatchObject({ id: 'r1028', version: 1 });
-		expect(d.body).toMatchObject({ a: '<p>r1028</p>' });
+		const doc = d.doc as Doc;
+		expect(doc.sections.map((s) => s.id)).toEqual(
+			Array.from({ length: 12 }, (_, i) => `sec-${i + 1}`)
+		);
+		expect(doc.memo?.date).toBe('2026-10-28');
+		expect(d.changedFromPrev).toEqual(['8']);
+		expect(d.appendix).toMatchObject({
+			fromDate: '2026-10-12',
+			section: { id: 'appendix-profile' }
+		});
+		// 현행 본문 + 부록 출처 판, 저장 캐시 경로로만 2회
+		expect(bodyMock.readBriefingBody).toHaveBeenCalledTimes(2);
 	});
-	it('?v=2026-10-12 → 이전 버전 본문, 현행 정보는 유지', async () => {
+	it('화면 데이터에 원문(body_md)·행 id가 실리지 않음', async () => {
+		const s = JSON.stringify(await run());
+		expect(s).not.toContain('fixture-principles-');
+		expect(s).not.toContain('body_md');
+		expect(s).not.toContain('## 1.');
+	});
+	it('?v=2026-10-12 → 지난 판(읽기 전용), 현행과 다른 절만 바뀜, 부록 카드 없음(본문에 있음)', async () => {
 		const d = await run('?v=2026-10-12');
 		expect(d.isCurrent).toBe(false);
-		expect((d.selected as { id: string }).id).toBe('r1012');
-		expect((d.current as { id: string }).id).toBe('r1028');
-		expect(bodyMock.readBriefingBody.mock.calls[0][1]).toMatchObject({ id: 'r1012' });
+		expect((d.selected as Item).report_date).toBe('2026-10-12');
+		expect((d.current as Item).report_date).toBe('2026-10-28');
+		const doc = d.doc as Doc;
+		expect(doc.sections.filter((s) => s.changed).map((s) => s.id)).toEqual(['sec-8']);
+		expect(doc.sections.at(-1)?.id).toBe('appendix-profile');
+		expect(d.appendix).toBeNull();
+		expect(bodyMock.readBriefingBody).toHaveBeenCalledTimes(1);
 	});
-	it('형식 밖 ?v=는 DB를 읽지 않고 404, 없는 날짜는 404', async () => {
-		expect(await status(run('?v=2026-13-01'))).toBe(404);
-		expect(await status(run('?v=../x'))).toBe(404);
+	it('형식 밖 ?v=는 DB를 읽지 않고 현행으로 303, 없는 날짜도 303', async () => {
+		for (const q of ['?v=2026-13-01', '?v=../x', '?v=']) {
+			expect(await thrown(run(q))).toMatchObject({ status: 303, location: '/principles' });
+		}
 		expect(repoMock.listPrincipleVersions).not.toHaveBeenCalled();
-		expect(await status(run('?v=2026-11-01'))).toBe(404);
+		expect(await thrown(run('?v=2026-11-01'))).toMatchObject({
+			status: 303,
+			location: '/principles'
+		});
 	});
-	it('행 없음 → 빈 상태(오류 아님), ?v=가 있으면 404', async () => {
+	it('행 없음 → 빈 상태(오류 아님), ?v=가 있으면 303', async () => {
 		repoMock.listPrincipleVersions.mockResolvedValue(ok([]));
 		const d = await run();
-		expect(d).toMatchObject({
-			error: null,
-			current: null,
-			selected: null,
-			history: [],
-			body: null
-		});
+		expect(d).toMatchObject({ state: 'empty', error: null, current: null, history: [], doc: null });
 		expect(bodyMock.readBriefingBody).not.toHaveBeenCalled();
-		expect(await status(run('?v=2026-10-28'))).toBe(404);
+		expect((await thrown(run('?v=2026-10-28'))).status).toBe(303);
 	});
-	it('목록 오류 → 일반 문구만(원문 노출 없음), 본문 읽기 없음', async () => {
+	it('목록 오류 → 오류 상태 + 일반 문구만(원문 노출 없음), 본문 읽기 없음', async () => {
 		repoMock.listPrincipleVersions.mockResolvedValue({
 			data: [],
 			error: { message: 'relation secret_x does not exist', code: '42P01' }
 		});
 		const d = await run();
+		expect(d.state).toBe('error');
 		expect(d.error).toBeTypeOf('string');
 		expect(String(d.error)).not.toContain('secret_x');
-		expect(d.body).toBeNull();
+		expect(d.doc).toBeNull();
 		expect(bodyMock.readBriefingBody).not.toHaveBeenCalled();
 	});
-	it('본문 캐시를 못 읽으면 body=null(준비 중), 메타는 그대로', async () => {
+	it('본문 캐시를 못 읽으면 doc=null, 메타·이력은 그대로', async () => {
 		bodyMock.readBriefingBody.mockResolvedValueOnce(null as never);
 		const d = await run();
-		expect(d.body).toBeNull();
-		expect((d.selected as { id: string }).id).toBe('r1028');
+		expect(d.doc).toBeNull();
+		expect((d.selected as Item).report_date).toBe('2026-10-28');
+		expect((d.history as Item[]).length).toBe(2);
 	});
 });

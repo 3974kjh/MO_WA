@@ -1,0 +1,49 @@
+/** IP-1 `/principles` 화면 데이터 타입(서버 load → 화면). 본문 원문(body_md)은 싣지 않는다. */
+import type { SanitizedHtml } from '$lib/markdown/types';
+
+/** ReportView에 그대로 넘기는 조각(sanitize된 렌더 캐시를 최상위 블록 경계에서만 자른 것) */
+export type HtmlChunk = { a: SanitizedHtml; b: SanitizedHtml; hasSplit: false };
+
+export type PrincipleSectionView = {
+	/** 앵커: sec-n · appendix-profile · part-k */
+	id: string;
+	kind: 'sec' | 'appendix' | 'other';
+	n: number | null;
+	/** 화면 제목(번호 뺀 것) · 목차 이름 */
+	title: string;
+	short: string;
+	body: HtmlChunk;
+	/** 지난 판 보기에서 현행과 다른 절(§27-4) */
+	changed: boolean;
+};
+
+export type PrincipleDocView = {
+	memo: { body: HtmlChunk; date: string | null; lines: number } | null;
+	sections: PrincipleSectionView[];
+	/** 렌더 캐시가 없어 평문 대체로 보이는지(§27-7 '서식 적용 전 화면이에요') */
+	plain: boolean;
+	truncated: boolean;
+};
+
+export type PrincipleVersionItem = {
+	report_date: string;
+	version: number;
+	title: string;
+	summary: string | null;
+	chars: number;
+	isCurrent: boolean;
+};
+
+/** `/principles` load 결과(화면 데이터). dev 시안 경로도 같은 모양을 쓴다 */
+export type PrinciplesPageData = {
+	state: 'ok' | 'empty' | 'error';
+	error: string | null;
+	isCurrent: boolean;
+	current: PrincipleVersionItem | null;
+	selected: PrincipleVersionItem | null;
+	history: PrincipleVersionItem[];
+	doc: PrincipleDocView | null;
+	appendix: { fromDate: string; section: PrincipleSectionView; plain: boolean } | null;
+	/** 현행 판이 직전 판과 다른 절 키(sectionKey) */
+	changedFromPrev: string[];
+};

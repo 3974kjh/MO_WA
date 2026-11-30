@@ -13,10 +13,15 @@ type Res<T> = Promise<{ data: T; error: Error | null }>;
 /** 버전 목록 상한(개정 이력이 이보다 많아지면 페이지를 나눈다 — 지금 2건) */
 export const PRINCIPLE_VERSION_LIMIT = 100;
 
-/** 보관 안 된 published 원칙(slug=trading-rules) 메타만. 본문은 읽지 않는다(상세는 렌더 캐시 경로). */
-export async function listPrincipleVersions(repo: RepoClient): Res<PrincipleVersionMeta[]> {
+export type PrincipleVersionRow = PrincipleVersionMeta & { body_md: string | null };
+
+/**
+ * 보관 안 된 published 원칙(slug=trading-rules) 판 목록 + 원문(body_md). 원문은 **서버 계산 전용**
+ * (글자 수·'바뀜'·개정 메모 줄 수·부록 출처 찾기) — 화면 데이터에 싣지 않는다. 화면 본문은 렌더 캐시 경로.
+ */
+export async function listPrincipleVersions(repo: RepoClient): Res<PrincipleVersionRow[]> {
 	let q = fromRepo(repo, 'reports')
-		.select('id, title, report_date, version, summary, updated_at')
+		.select('id, title, report_date, version, summary, updated_at, body_md')
 		.eq('kind', PRINCIPLES_KEY.kind)
 		.eq('slug', PRINCIPLES_KEY.slug)
 		.eq('status', 'published')
@@ -26,5 +31,5 @@ export async function listPrincipleVersions(repo: RepoClient): Res<PrincipleVers
 		.order('report_date', { ascending: false })
 		.order('updated_at', { ascending: false })
 		.limit(PRINCIPLE_VERSION_LIMIT);
-	return { data: (data ?? []) as PrincipleVersionMeta[], error: error as Error | null };
+	return { data: (data ?? []) as PrincipleVersionRow[], error: error as Error | null };
 }
