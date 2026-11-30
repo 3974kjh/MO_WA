@@ -1,0 +1,252 @@
+/**
+ * 묶음5b — 종목 리포트(stock_profiles.payload v1) 공용 타입과 순수 계산.
+ * 서버(MCP zod 검증)와 화면이 같은 모양을 본다. zod·DB는 여기서 가져오지 않는다(클라이언트 번들 안전).
+ * 화면은 이 값을 텍스트 보간(자동 이스케이프)으로만 그린다 — {@html} 금지.
+ */
+
+export const STOCK_PROFILE_SCHEMA_VERSION = 1;
+/** 정규화 JSON(payload) 상한 — DB CHECK(octet_length ≤ 98304)와 같다. */
+export const STOCK_PROFILE_MAX_BYTES = 98_304;
+
+export const METRIC_UNITS = ['KRW', 'USD', '%', 'x', 'pp', 'shares', ''] as const;
+export const BENCH_KEYS = ['KOSPI', 'KOSDAQ', 'SP500', 'NASDAQ'] as const;
+export const SCHEDULE_KINDS = ['earnings', 'dividend', 'meeting', 'event', 'other'] as const;
+export const VIEW_LENSES = ['social', 'corporate', 'policy', 'institution', 'rates', 'fx', 'industry'] as const;
+export const VIEW_STATUSES = ['일치', '부분일치', '상충', '판단보류'] as const;
+
+export type BenchKey = (typeof BENCH_KEYS)[number];
+export type ScheduleKind = (typeof SCHEDULE_KINDS)[number];
+export type ViewLens = (typeof VIEW_LENSES)[number];
+export type ViewStatus = (typeof VIEW_STATUSES)[number];
+
+/** [date, open, high, low, close, volume] — 날짜 오름차순 */
+export type OhlcvRow = [string, number, number, number, number, number];
+
+export type StockProfilePayload = {
+	role: 'hold' | 'watch';
+	header: {
+		price: number;
+		currency: 'KRW' | 'USD';
+		change_pct: number | null;
+		prev_close: number | null;
+		day_high: number | null;
+		day_low: number | null;
+		high_52w: number | null;
+		low_52w: number | null;
+		volume: number | null;
+		market_time: string | null;
+	};
+	stance: { label: string; source: string | null } | null;
+	memo: string | null;
+	metrics: Array<{
+		key: string;
+		label: string;
+		value: number | null;
+		unit: (typeof METRIC_UNITS)[number];
+		sector_avg: number | null;
+		note: string | null;
+	}>;
+	ohlcv: { rows: OhlcvRow[] };
+	bench: Array<{ key: BenchKey; close: Array<number | null> }>;
+	flows: Array<{
+		date: string;
+		foreign_net: number | null;
+		inst_net: number | null;
+		indiv_net: number | null;
+		foreign_hold_pct: number | null;
+	}>;
+	financials: {
+		quarter: FinancialTable | null;
+		annual: FinancialTable | null;
+	} | null;
+	product: { fields: Array<{ label: string; value: string }>; lines: string[] } | null;
+	schedule: Array<{ date: string; label: string; kind: ScheduleKind }>;
+	research: Array<{
+		date: string;
+		broker: string;
+		title: string;
+		target_price: number | null;
+		opinion: string | null;
+		url: string | null;
+	}>;
+	views: Array<{
+		lens: ViewLens;
+		label: string;
+		mine: string | null;
+		text: string;
+		status: ViewStatus;
+		source: string | null;
+	}>;
+	plan: {
+		status: string;
+		alignment: string | null;
+		align_reason: string | null;
+		fields: Array<{ label: string; value: string }>;
+		steps: Array<{ label: string; ratio_pct: number; filled: boolean; condition: string | null }>;
+		triggers: Array<{ price: number; direction: 'above' | 'below'; label: string }>;
+	} | null;
+	rationale: Array<{ heading: string; paragraphs: string[] }>;
+	sources: Array<{ label: string; publisher: string | null; accessed_at: string | null; url: string | null }>;
+	disclaimer: string | null;
+};
+
+export type FinancialTable = {
+	periods: Array<{ key: string; label: string; estimate: boolean }>;
+	rows: Array<{ key: string; label: string; unit: string; values: Array<number | null> }>;
+};
+
+/** 보드용 서버 계산 요약(stock_profiles.summary) */
+export type StockProfileSummary = {
+	stance: string | null;
+	bench: BenchKey | null;
+	ret12m_pct: number | null;
+	bench12m_pct: number | null;
+	rel12m_pp: number | null;
+};
+
+/** 웹이 받는 한 종목 리포트 */
+export type StockProfileView = {
+	as_of: string;
+	generated_at: string;
+	payload: StockProfilePayload;
+};
+
+/** 'ok' = 행 있음 · 'none' = 행 없음 또는 테이블 적용 전(같게 취급, B-6) · 'error' = 읽기 실패 */
+export type StockProfileState =
+	| { status: 'ok'; profile: StockProfileView; stale: boolean }
+	| { status: 'none' }
+	| { status: 'error' };
+
+/* ---------------- 오래됨(B-6) ---------------- */
+
+const KST_MS = 9 * 3600_000;
+
+function isoOf(ms: number): string {
+	return new Date(ms).toISOString().slice(0, 10);
+}
+
+function isWeekendIso(iso: string): boolean {
+	const d = new Date(`${iso}T00:00:00Z`).getUTCDay();
+	return d === 0 || d === 6;
+}
+
+/**
+ * 직전 영업일 19:00 KST(epoch ms). 영업일 = 평일이고 isHoliday가 false인 날.
+ * '직전'은 오늘(KST)보다 앞선 날 — 오늘 19시 갱신 전후와 상관없이 하루 여유를 둔다(송신 재시도 21시까지).
+ */
+export function staleThresholdMs(nowMs: number, isHoliday: (iso: string) => boolean = () => false): number {
+	let day = isoOf(nowMs + KST_MS);
+	for (let i = 0; i < 15; i++) {
+		day = isoOf(Date.parse(`${day}T00:00:00Z`) - 86_400_000);
+		if (!isWeekendIso(day) && !isHoliday(day)) break;
+	}
+	return Date.parse(`${day}T19:00:00+09:00`);
+}
+
+/** 마지막 생성 시각이 직전 영업일 19:00 KST 이후가 아니면 오래됨. 시각을 못 읽으면 오래됨으로 본다. */
+export function isProfileStale(
+	generatedAt: string,
+	nowMs: number,
+	isHoliday?: (iso: string) => boolean
+): boolean {
+	const t = Date.parse(generatedAt);
+	if (!Number.isFinite(t)) return true;
+	return t < staleThresholdMs(nowMs, isHoliday);
+}
+
+/* ---------------- 계산(클라이언트 차트·서버 요약 공용, 순수) ---------------- */
+
+/** 단순 이동평균. 창이 덜 찬 앞쪽은 NaN(선 끊김). */
+export function movingAverage(values: readonly number[], n: number): number[] {
+	const out = new Array<number>(values.length).fill(NaN);
+	let sum = 0;
+	for (let i = 0; i < values.length; i++) {
+		sum += values[i];
+		if (i >= n) sum -= values[i - n];
+		if (i >= n - 1) out[i] = sum / n;
+	}
+	return out;
+}
+
+/** 볼린저 밴드(n, k) — 모표준편차. */
+export function bollinger(
+	values: readonly number[],
+	n = 20,
+	k = 2
+): { mid: number[]; upper: number[]; lower: number[] } {
+	const mid = movingAverage(values, n);
+	const upper = new Array<number>(values.length).fill(NaN);
+	const lower = new Array<number>(values.length).fill(NaN);
+	for (let i = n - 1; i < values.length; i++) {
+		let s = 0;
+		for (let j = i - n + 1; j <= i; j++) s += (values[j] - mid[i]) ** 2;
+		const sd = Math.sqrt(s / n);
+		upper[i] = mid[i] + k * sd;
+		lower[i] = mid[i] - k * sd;
+	}
+	return { mid, upper, lower };
+}
+
+/** 시작점 0% 누적 수익률(%). 첫 유효값이 없으면 전부 NaN. */
+export function cumulativeReturn(values: ReadonlyArray<number | null>): number[] {
+	const base = values.find((v): v is number => v != null && Number.isFinite(v) && v > 0);
+	return values.map((v) => (base == null || v == null || !Number.isFinite(v) ? NaN : (v / base - 1) * 100));
+}
+
+/** 마지막 행 기준 N거래일 전 대비 수익률(%). 행이 모자라면 null. */
+export function periodReturn(values: ReadonlyArray<number | null>, days: number): number | null {
+	const last = values.length - 1;
+	const from = last - days;
+	if (from < 0) return null;
+	const a = values[from];
+	const b = values[last];
+	if (a == null || b == null || !(a > 0) || !Number.isFinite(b)) return null;
+	return (b / a - 1) * 100;
+}
+
+/** 1M·3M·6M·12M 거래일 수(근사) */
+export const PERIOD_DAYS = { '1M': 21, '3M': 63, '6M': 126, '12M': 250 } as const;
+
+function round(v: number | null, d = 2): number | null {
+	if (v == null || !Number.isFinite(v)) return null;
+	const f = 10 ** d;
+	return Math.round(v * f) / f;
+}
+
+/** 보드 요약: 12M(또는 가진 만큼) 종목·지수 수익률과 차이(%p). */
+export function summarizeProfile(p: Pick<StockProfilePayload, 'stance' | 'ohlcv' | 'bench'>): StockProfileSummary {
+	const closes = p.ohlcv.rows.map((r) => r[4]);
+	const b = p.bench[0] ?? null;
+	const span = Math.min(PERIOD_DAYS['12M'], closes.length - 1);
+	const ret = span > 0 ? periodReturn(closes, span) : null;
+	const bret = b && span > 0 ? periodReturn(b.close, span) : null;
+	return {
+		stance: p.stance?.label ?? null,
+		bench: b?.key ?? null,
+		ret12m_pct: round(ret),
+		bench12m_pct: round(bret),
+		rel12m_pp: ret != null && bret != null ? round(ret - bret) : null
+	};
+}
+
+export const BENCH_LABEL: Record<BenchKey, string> = {
+	KOSPI: '코스피',
+	KOSDAQ: '코스닥',
+	SP500: 'S&P500',
+	NASDAQ: '나스닥'
+};
+
+export const SCHEDULE_KIND_LABEL: Record<ScheduleKind, string> = {
+	earnings: '실적',
+	dividend: '배당',
+	meeting: '주총',
+	event: '일정',
+	other: '기타'
+};
+
+/** 대시보드 원본 위치(앱 고정 주소 + 검증된 코드만 — 송신 값으로 URL을 만들지 않는다) */
+export function dashboardHref(ticker: string): string | null {
+	return /^(\d{6}|[A-Z]{1,5}([.-][A-Z]{1,2})?)$/.test(ticker)
+		? `https://3974kjh.github.io/finance-dashboard/#stock-${ticker}`
+		: null;
+}
