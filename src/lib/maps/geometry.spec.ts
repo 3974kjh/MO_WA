@@ -5,6 +5,7 @@ import {
 	CARD_W,
 	coversPin,
 	DOCK_CARD_W,
+	DOCK_GAP,
 	dockMaxH,
 	dockPanDy,
 	moreBelow,
@@ -382,7 +383,7 @@ describe('카드 자리·자동 이동(PC)', () => {
 					const y2 = q.y + dockPanDy(q, sheetH, m.h);
 					const top = q.tear ? y2 - q.pinH * 1.14 : y2 - 16;
 					const bottom = q.tear ? y2 : y2 + 16;
-					if (!(top >= 0 && bottom <= m.h - sheetH))
+					if (!(top >= 0 && bottom <= m.h - DOCK_GAP - sheetH))
 						expect.fail(JSON.stringify({ name, q, y2, sheetH }));
 				}
 			}
@@ -396,13 +397,15 @@ describe('카드 자리·자동 이동(PC)', () => {
 		expect(dockMaxH(468)).toBe(257);
 		expect(dockMaxH(300)).toBe(200);
 		expect(dockMaxH(1000, 149)).toBe(550);
-		expect(dockMaxH(300, 149)).toBe(151);
+		expect(dockMaxH(300, 149)).toBe(300 - 34 - 149);
+		expect(DOCK_GAP).toBe(34);
 		const dot = { tear: false, pinH: 0 };
-		expect(dockPanDy({ x: 100, y: 400, ...dot }, 257, 468)).toBe(Math.round(211 / 2 - 400));
+		// 시트 위 남은 영역 = 0 … 468 − 34 − 257 = 177
+		expect(dockPanDy({ x: 100, y: 400, ...dot }, 257, 468)).toBe(Math.round(177 / 2 - 400));
 		// 물방울은 머리 쪽 중심(y − pinH/2)
-		expect(dockPanDy({ x: 100, y: 100, tear: true, pinH: 40 }, 200, 600)).toBe(200 - 80);
+		expect(dockPanDy({ x: 100, y: 100, tear: true, pinH: 40 }, 200, 600)).toBe(183 - 80);
 		// 이미 가운데면 0(다시 열어도 밀지 않음)
-		expect(dockPanDy({ x: 100, y: 200, ...dot }, 200, 600)).toBe(0);
+		expect(dockPanDy({ x: 100, y: 183, ...dot }, 200, 600)).toBe(0);
 	});
 	it('F3-1 페이드 기준: 아래에 1px 넘게 남았을 때만', () => {
 		expect(moreBelow({ scrollTop: 0, scrollHeight: 400, clientHeight: 300 })).toBe(true);

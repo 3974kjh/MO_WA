@@ -592,6 +592,7 @@ async function mountSized(w: number, h: number, sdk = fakeSdk()) {
 	for (const [k, v] of [
 		['--color-surface', '#ffffff'],
 		['--text-base', '0.9375rem'],
+		['--text-sm', '0.8125rem'],
 		['--radius-md', '12px']
 	])
 		host.style.setProperty(k, v);
@@ -669,7 +670,8 @@ describe('ComplexMap 카드 본문·하단·도킹(디자이너 F3)', () => {
 		const c = card.getBoundingClientRect();
 		expect(Math.round(c.left - b.left)).toBe(8);
 		expect(Math.round(b.right - c.right)).toBe(8);
-		expect(Math.round(b.bottom - c.bottom)).toBe(0);
+		// (d) 시트 아래 여백 34px(태블릿 카드와 같음 — 지도 하단 로고·저작권 표기를 가리지 않음)
+		expect(Math.round(b.bottom - c.bottom)).toBe(34);
 		expect(c.height).toBeLessThanOrEqual(Math.round(600 * 0.55));
 		const cs = getComputedStyle(card);
 		expect(cs.borderTopLeftRadius).toBe(cs.borderTopRightRadius);
@@ -690,12 +692,123 @@ describe('ComplexMap 카드 본문·하단·도킹(디자이너 F3)', () => {
 		const moved = -sdk.calls.panArgs.reduce((a, p) => a + p.y, 0);
 		const pinCy = pr.top + pr.height / 2 - b.top; // 가짜 SDK는 panBy로 핀을 옮기지 않는다 → 옮길 양으로 확인
 		expect(Math.abs(pinCy + moved - (c.top - b.top) / 2)).toBeLessThanOrEqual(24);
+		// F3-4: 시트 제목 행 = 1줄 말줄임 제목(title=전체 이름) · 점수 75.5(24px bold) /100(13px) · 닫기(맨 오른쪽)
+		const hd = card.querySelector('.hd') as HTMLElement;
+		const h3 = hd.querySelector('h3') as HTMLElement;
+		expect(h3.getAttribute('title')).toBe('동쪽');
+		const hcs = getComputedStyle(h3);
+		expect([hcs.whiteSpace, hcs.overflow, hcs.textOverflow]).toEqual([
+			'nowrap',
+			'hidden',
+			'ellipsis'
+		]);
+		const sc = hd.querySelector('[data-testid="dock-score"]') as HTMLElement;
+		expect(sc.textContent?.replace(/\s/g, '')).toBe('80.4/100');
+		expect(getComputedStyle(sc.querySelector('b')!).fontSize).toBe('24px');
+		expect(getComputedStyle(sc.querySelector('b')!).fontWeight).toBe('700');
+		expect(getComputedStyle(sc.querySelector('small')!).fontSize).toBe('13px');
+		const kids = [...hd.children];
+		expect(kids.indexOf(h3)).toBeLessThan(kids.indexOf(sc));
+		expect(kids.at(-1)?.classList.contains('x')).toBe(true);
+		expect((kids.at(-1) as HTMLElement).getBoundingClientRect().height).toBe(40);
+		// 둘째 줄: 등급 칩 + 실거래 중앙값(정확값 팝오버 버튼 유지)
+		const sub = card.querySelector('.dsub') as HTMLElement;
+		expect(sub.querySelector('.gb')).not.toBeNull();
+		expect(sub.textContent).toContain('실거래 중앙값');
+		// 스크롤 본문: 주소·세대·준공·기준일만(점수·칩·중앙값·링크 없음)
+		const body = card.querySelector('.bd') as HTMLElement;
+		expect(body.querySelector('.sc, .gb, .kv, .lk, [data-testid="dock-score"]')).toBeNull();
+		expect(body.querySelectorAll('p.meta').length).toBeGreaterThan(0);
 		r.unmount();
 	});
-	it('F3-3: 넓은 지도에서는 도킹하지 않는다(핀 카드 그대로)', async () => {
+	for (const reduced of [false, true])
+		it(`(e) 시트를 열 때 지도 아래 끝이 창 밖이면 scrollIntoView({block:'nearest', behavior:'${reduced ? 'auto' : 'smooth'}'}) → 스크롤이 끝난 뒤 auto-pan 한 번 더(되풀이 없음)`, async () => {
+			const log: string[] = [];
+			const proto = Element.prototype;
+			const orig = proto.scrollIntoView;
+			const args: unknown[] = [];
+			proto.scrollIntoView = function (this: Element, o?: boolean | ScrollIntoViewOptions) {
+				log.push('scroll');
+				args.push(o);
+			};
+			const origMM = window.matchMedia;
+			window.matchMedia = ((q: string) => {
+				const real = origMM.call(window, q);
+				if (!q.includes('reduce')) return real;
+				return {
+					media: q,
+					matches: reduced,
+					onchange: null,
+					addEventListener: () => {},
+					removeEventListener: () => {},
+					addListener: () => {},
+					removeListener: () => {},
+					dispatchEvent: () => false
+				} as MediaQueryList;
+			}) as typeof window.matchMedia;
+			const spacer = document.createElement('div');
+			spacer.style.height = '700px';
+			document.body.prepend(spacer);
+			try {
+				const sdk = fakeSdk();
+				const origPan = sdk.calls.panArgs.push.bind(sdk.calls.panArgs);
+				sdk.calls.panArgs.push = (...p) => {
+					log.push('pan');
+					return origPan(...p);
+				};
+				const { r } = await mountSized(380, 600, sdk);
+				expect(args).toEqual([{ block: 'nearest', behavior: reduced ? 'auto' : 'smooth' }]);
+				// 스크롤 전 첫 auto-pan → 스크롤 → (scrollend 전에는 다시 안 민다)
+				expect(log).toEqual(['pan', 'scroll']);
+				document.dispatchEvent(new Event('scrollend'));
+				await frames();
+				expect(log).toEqual(['pan', 'scroll', 'pan']);
+				// scrollend가 또 와도, 시간 한도가 지나도 더 밀지 않는다
+				document.dispatchEvent(new Event('scrollend'));
+				await new Promise((res) => setTimeout(res, 1000));
+				expect(log).toEqual(['pan', 'scroll', 'pan']);
+				r.unmount();
+			} finally {
+				proto.scrollIntoView = orig;
+				window.matchMedia = origMM;
+				spacer.remove();
+			}
+		});
+	it('(e) scrollend가 안 와도 시간 한도 뒤 한 번 다시 계산 · 지도 아래 끝이 창 안이면 스크롤하지 않음', async () => {
+		const calls: unknown[] = [];
+		const proto = Element.prototype;
+		const orig = proto.scrollIntoView;
+		proto.scrollIntoView = (o?: boolean | ScrollIntoViewOptions) => void calls.push(o);
+		const spacer = document.createElement('div');
+		spacer.style.height = '700px';
+		document.body.prepend(spacer);
+		try {
+			const sdk = fakeSdk();
+			const { r } = await mountSized(380, 600, sdk);
+			expect(calls).toHaveLength(1);
+			const n = sdk.calls.panArgs.length;
+			await new Promise((res) => setTimeout(res, 1000));
+			expect(sdk.calls.panArgs.length).toBe(n + 1);
+			r.unmount();
+			spacer.remove();
+			calls.length = 0;
+			const b2 = await mountSized(380, 400);
+			expect(calls).toHaveLength(0);
+			b2.r.unmount();
+		} finally {
+			proto.scrollIntoView = orig;
+			spacer.remove();
+		}
+	});
+	it('F3-3: 넓은 지도에서는 도킹하지 않는다(핀 카드 그대로 — 제목 행에 점수·title 없음, 본문에 점수·칩·중앙값)', async () => {
 		const { r, card } = await mountSized(960, 640);
 		expect(card.classList.contains('dock')).toBe(false);
 		expect(card.style.left).not.toBe('');
+		expect(card.querySelector('.hd h3')!.hasAttribute('title')).toBe(false);
+		expect(card.querySelector('[data-testid="dock-score"], .dsub')).toBeNull();
+		expect(card.querySelector('.bd .sc')).not.toBeNull();
+		expect(card.querySelector('.bd .gb')).not.toBeNull();
+		expect(card.querySelector('.bd .kv')).not.toBeNull();
 		r.unmount();
 	});
 });

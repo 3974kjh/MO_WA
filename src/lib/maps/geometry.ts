@@ -217,17 +217,25 @@ export function shouldDock(pin: PinGeom, card: { h: number }, map: MapGeom): boo
 	const p = placeCard(q, card, map);
 	return (p.cls === 'l' || p.cls === 'r') && coversPin(p, card.h, q);
 }
+/** 시트 아래 여백: 지도 하단 로고·저작권 표기를 가리지 않게 태블릿 카드와 같은 34px(디자이너 §25 보충 2 (d)) */
+export const DOCK_GAP = 34;
 /**
  * 시트 최대 높이: 지도 높이의 55%(최소 200). 단 위쪽 카운터·줌 컨트롤(아래 끝 + 8)은 가리지 않는다(그쪽이 우선).
- * reserveTop = max(카운터 아래 끝, 컨트롤 아래 끝) + 8
+ * reserveTop = max(카운터 아래 끝, 컨트롤 아래 끝) + 8. 시트는 지도 아래 끝에서 DOCK_GAP 위에 붙는다
  */
 export function dockMaxH(mapH: number, reserveTop = 0): number {
-	return Math.max(0, Math.min(Math.max(200, Math.round(mapH * 0.55)), mapH - reserveTop));
+	return Math.max(
+		0,
+		Math.min(Math.max(200, Math.round(mapH * 0.55)), mapH - DOCK_GAP - reserveTop)
+	);
 }
-/** 시트가 열리면 선택 핀 중심이 시트 위 남은 영역(0 … 지도 높이 − 시트 높이)의 세로 가운데에 오도록 미는 양(px, +는 아래로) */
+/**
+ * 시트가 열리면 선택 핀 중심이 시트 위 남은 영역(0 … 지도 높이 − DOCK_GAP − 시트 높이)의 세로 가운데에 오도록
+ * 미는 양(px, +는 아래로)
+ */
 export function dockPanDy(pin: PinGeom, sheetH: number, mapH: number): number {
 	const cy = pin.y - (pin.tear ? pin.pinH / 2 : 0);
-	return Math.round((mapH - sheetH) / 2 - cy);
+	return Math.round((mapH - DOCK_GAP - sheetH) / 2 - cy);
 }
 /** 스크롤 영역 아래에 더 볼 내용이 남았는가(1px 반올림 여유) — 하단 페이드 표시 기준(F3-1) */
 export const moreBelow = (el: { scrollTop: number; scrollHeight: number; clientHeight: number }) =>

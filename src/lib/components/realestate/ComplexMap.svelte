@@ -698,11 +698,8 @@
 				void tick().then(() =>
 					requestAnimationFrame(() => {
 						placeCardNow();
-						const g2 = anchorGeom();
-						if (!g2 || !iwEl || !map) return;
-						const dy = dockPanDy(g2, iwEl.offsetHeight, box.getBoundingClientRect().height);
-						if (dy) map.panBy(new ns!.Point(0, -dy));
-						placeCardNow();
+						dockPan();
+						revealDock();
 					})
 				);
 				return;
@@ -711,6 +708,40 @@
 		const dy = autoPanDy(g, { h: iwEl.offsetHeight }, geom, isPc.current);
 		// 핀을 dy만큼 내리려면 지도 중심을 반대로 민다
 		if (dy) map.panBy(new ns!.Point(0, -dy));
+	}
+
+	/** 시트 높이로 핀을 시트 위 남은 영역의 세로 가운데로(F3-3) */
+	function dockPan() {
+		const g = anchorGeom();
+		if (!docked || !g || !iwEl || !map) return;
+		const dy = dockPanDy(g, iwEl.offsetHeight, box.getBoundingClientRect().height);
+		if (dy) map.panBy(new ns!.Point(0, -dy));
+		placeCardNow();
+	}
+	let revealSeq = 0;
+	/**
+	 * 시트를 열 때 지도 아래 끝이 창 밖이면 지도 컨테이너를 scrollIntoView({block:'nearest'})로 올려 시트 아래
+	 * [점수 근거 보기]까지 보이게 한다(디자이너 §25 보충 2 (e)). reduced-motion이면 'auto', 아니면 'smooth'.
+	 * 스크롤이 끝나면(scrollend, 안 오면 시간 한도) auto-pan을 한 번 다시 계산한다. 시트를 열 때 한 번만 — 되풀이 없음.
+	 */
+	function revealDock() {
+		const r = box.getBoundingClientRect();
+		const vh = document.documentElement.clientHeight || window.innerHeight;
+		if (r.bottom <= vh + 0.5) return;
+		const seq = ++revealSeq;
+		const reduced = prefersReduced();
+		let done = false;
+		const finish = () => {
+			if (done) return;
+			done = true;
+			document.removeEventListener('scrollend', finish, true);
+			clearTimeout(t);
+			if (seq === revealSeq) dockPan();
+		};
+		// 페이지(창)든 앱 안 스크롤 영역이든: scrollend는 요소에서는 버블되지 않아 캡처로 받는다
+		document.addEventListener('scrollend', finish, true);
+		const t = setTimeout(finish, reduced ? REVEAL_FALLBACK_REDUCED_MS : REVEAL_FALLBACK_MS);
+		box.scrollIntoView({ block: 'nearest', behavior: reduced ? 'auto' : 'smooth' });
 	}
 
 	// 고른 단지가 바뀌면(또는 카드가 열리면) 다시 그리고 카드를 놓는다
@@ -728,6 +759,7 @@
 		const it = hasCard ? (cardItem?.id ?? 'stack') : null;
 		// 단지가 바뀌면 카드 자리부터 다시 정한다(도킹 여부도 그 자리의 카드 높이로 새로)
 		docked = false;
+		revealSeq++; // 앞 단지의 시트 스크롤 뒤 재계산은 취소
 		// 앞 단지의 시트 모양(.dock)이 남아 있으면 그 높이로 재게 되므로 자리를 비우고(숨김) 카드 모양으로 다시 잰다
 		if (untrack(() => cardPos?.cls === 'dock')) cardPos = null;
 		if (!it || !iwEl) return;
@@ -858,6 +890,9 @@
 		render();
 	}
 
+	/** (e) 시트 열 때 페이지 올림: scrollend가 안 오는 브라우저·스크롤할 곳이 없을 때의 한도 */
+	const REVEAL_FALLBACK_MS = 900;
+	const REVEAL_FALLBACK_REDUCED_MS = 80;
 	/** 도착 이동의 최소 줌(handoff §25-B: max(현재, 16)) */
 	const ARRIVE_ZOOM = 16;
 	const ARRIVE_RING_MS = 900;
@@ -1034,11 +1069,15 @@
 					: undefined}
 			>
 				<div class="hd">
-					<h3 id="rm-iw-t" tabindex="-1" data-card-title>{cardItem.name}</h3>
+					<h3 id="rm-iw-t" tabindex="-1" data-card-title title={docked ? cardItem.name : undefined}>
+						{cardItem.name}
+					</h3>
+					{#if docked}<ComplexInfo item={cardItem} part="score" />{/if}
 					<button type="button" class="x" aria-label="닫기" onclick={() => deselect(true)}
 						><X size={20} aria-hidden="true" /></button
 					>
 				</div>
+				{#if docked}<div class="dsub"><ComplexInfo item={cardItem} part="sub" /></div>{/if}
 				<div class="bdw" class:more={bdMore}>
 					<!-- 스크롤 영역은 키보드로 내릴 수 있게 넘칠 때만 탭 정지(F3-1, WCAG 2.1.1) -->
 					<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
@@ -1050,7 +1089,7 @@
 						bind:this={bdEl}
 						onscroll={updMore}
 					>
-						<ComplexInfo item={cardItem} link={false} />
+						<ComplexInfo item={cardItem} link={false} part={docked ? 'body' : 'all'} />
 					</div>
 				</div>
 				<div class="ft">
@@ -1593,13 +1632,30 @@
 			left: 8px;
 			right: 8px;
 			top: auto;
-			bottom: 0;
+			bottom: 34px; /* DOCK_GAP: 지도 하단 로고·저작권 표기를 가리지 않게(태블릿 카드와 같음) */
 			width: auto;
 			max-height: var(--dock-max, 55%);
 			border-radius: var(--radius-md) var(--radius-md) 0 0;
 		}
 		.iw.dock::after {
 			display: none;
+		}
+		/* F3-4: 시트 제목 행 = 1줄 말줄임 제목 · 점수 · 닫기(맨 오른쪽), 둘째 줄 = 등급 칩 + 실거래 중앙값 */
+		.iw.dock > .hd {
+			align-items: center;
+		}
+		.iw.dock > .hd h3 {
+			flex: 1 1 auto;
+			min-width: 0;
+			white-space: nowrap;
+			overflow: hidden;
+			text-overflow: ellipsis;
+		}
+		.iw.dock > .hd .x {
+			margin-top: 0;
+		}
+		.iw.dock > .dsub {
+			flex: none;
 		}
 	}
 	.bd:focus-visible {
