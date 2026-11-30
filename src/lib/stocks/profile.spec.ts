@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { sampleKrProfile } from '$lib/fixtures/stockProfile';
 import {
+	boardProfileCells,
 	bollinger,
 	cumulativeReturn,
 	dashboardHref,
@@ -96,5 +97,35 @@ describe('normalizePayload · 날짜 표기', () => {
 		expect(dateWd('2026-12-01')).toBe('12/1(화)');
 		expect(kstStamp('2026-12-01T10:05:00Z')).toBe('12/1(화) 19:05 KST');
 		expect(kstStamp('nope')).toBeNull();
+	});
+});
+
+describe('boardProfileCells', () => {
+	it('종목코드로 묶고, 이상한 summary는 빈 칸', () => {
+		const now = Date.parse('2026-12-01T12:00:00Z');
+		const out = boardProfileCells(
+			[
+				{
+					instrument_id: 'a',
+					generated_at: '2026-12-01T10:05:00Z',
+					summary: { stance: '보유', bench: 'KOSPI', rel12m_pp: 2.5 }
+				},
+				{ instrument_id: 'b', generated_at: '2026-11-20T10:05:00Z', summary: 'x' },
+				{ instrument_id: 'zz', generated_at: '2026-12-01T10:05:00Z', summary: {} }
+			],
+			new Map([
+				['a', '035420'],
+				['b', 'SGOV']
+			]),
+			now
+		);
+		expect(out['035420']).toEqual({
+			stance: '보유',
+			rel12m_pp: 2.5,
+			bench: '코스피',
+			stale: false
+		});
+		expect(out.SGOV).toEqual({ stance: null, rel12m_pp: null, bench: null, stale: true });
+		expect(Object.keys(out)).toHaveLength(2);
 	});
 });

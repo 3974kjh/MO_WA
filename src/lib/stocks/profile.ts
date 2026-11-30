@@ -340,3 +340,38 @@ export function normalizePayload(raw: unknown): StockProfilePayload | null {
 		disclaimer: typeof p.disclaimer === 'string' ? p.disclaimer : null
 	};
 }
+
+/* ---------------- /stocks 보드 열(B-5): 의견 · 12M 지수 대비 ---------------- */
+
+export type BoardProfileCell = {
+	stance: string | null;
+	rel12m_pp: number | null;
+	bench: string | null;
+	stale: boolean;
+};
+
+/** summary 행 → 종목코드별 칸. summary가 이상해도 칸은 비워서 보여 줄 뿐 깨지지 않는다 */
+export function boardProfileCells(
+	rows: { instrument_id: string; generated_at: string; summary: unknown }[],
+	tickerById: Map<string, string>,
+	nowMs: number,
+	isHoliday?: (iso: string) => boolean
+): Record<string, BoardProfileCell> {
+	const out: Record<string, BoardProfileCell> = {};
+	for (const r of rows) {
+		const ticker = tickerById.get(r.instrument_id);
+		if (!ticker) continue;
+		const s = (
+			r.summary && typeof r.summary === 'object' ? r.summary : {}
+		) as Partial<StockProfileSummary>;
+		const bench = s.bench && s.bench in BENCH_LABEL ? BENCH_LABEL[s.bench] : null;
+		out[ticker] = {
+			stance: typeof s.stance === 'string' && s.stance ? s.stance : null,
+			rel12m_pp:
+				typeof s.rel12m_pp === 'number' && Number.isFinite(s.rel12m_pp) ? s.rel12m_pp : null,
+			bench,
+			stale: isProfileStale(r.generated_at, nowMs, isHoliday)
+		};
+	}
+	return out;
+}

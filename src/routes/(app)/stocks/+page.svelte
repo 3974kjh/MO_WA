@@ -23,6 +23,7 @@
 	import { triggerState } from '$lib/dashboard/trigger';
 	import { formatKstShort } from '$lib/format/datetime';
 	import type { BoardRow } from '$lib/server/web/stocksBoard';
+	import type { BoardProfileCell } from '$lib/stocks/profile';
 	import {
 		isStale,
 		latestAsOf,
@@ -92,6 +93,11 @@
 	let asOf = $derived(latestAsOf(rows));
 	let stale = $derived(isStale(asOf.last));
 
+	// 묶음5b B-5: 리포트 요약이 하나라도 있을 때만 '의견'·'12M 지수 대비' 열(없으면 기존 보드 그대로)
+	let pcells = $derived<Record<string, BoardProfileCell>>(data.profiles ?? {});
+	let showProf = $derived(Object.keys(pcells).length > 0);
+	const fmtPp = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(1)}%p`;
+
 	const go = (r: BoardRow) => goto(resolve('/(app)/stocks/[ticker]', { ticker: r.ticker }));
 	function rowClick(e: MouseEvent, r: BoardRow) {
 		if (!(e.target as Element).closest('a')) go(r);
@@ -152,6 +158,10 @@
 							<th scope="col" class="r">감시 가격</th>
 						{/if}
 						<th scope="col">감시 가격까지</th>
+						{#if showProf}
+							<th scope="col">의견</th>
+							<th scope="col" class="r">12M 지수 대비</th>
+						{/if}
 						<th scope="col">최근 리포트</th>
 					</tr>
 				</thead>
@@ -203,6 +213,20 @@
 										t={r.t}
 									/>{/if}</td
 							>
+							{#if showProf}
+								{@const pc = pcells[r.ticker]}
+								<td class="st" data-label="의견"
+									>{#if pc?.stance}{pc.stance}{:else}<span class="hint">—</span>{/if}{#if pc?.stale}
+										<span class="hint">오래됨</span>{/if}</td
+								>
+								<td
+									class="r num"
+									data-label="12M 지수 대비"
+									title={pc?.bench ? `${pc.bench} 대비` : undefined}
+									>{#if pc?.rel12m_pp != null}{fmtPp(pc.rel12m_pp)}{:else}<span class="hint">—</span
+										>{/if}</td
+								>
+							{/if}
 							<td class="rp">{@render report(r)}</td>
 						</tr>
 					{/each}
