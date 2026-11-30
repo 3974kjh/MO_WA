@@ -1709,7 +1709,8 @@
 	}
 	/* §25 보충 7 선택 받침: 핀 끝 아래 22×8 타원(채움 --pin-ink 25%, 테두리 2px). 그림자·글로우 없음.
 	   핀 버튼 안 아래 끝에 붙여(물방울 끝이 타원 안) 포커스 링(::before, 버튼 바깥 2·5px)과 겹치지 않는다.
-	   isolation으로 핀 모양 아래(z −1)에 깔린다. 다크 테마는 테두리 --color-text 70% */
+	   isolation으로 핀 모양 아래(z −1)에 깔린다. 다크 테마는 테두리 --mw-text-primary 70% — 이 저장소의 본문(1차) 글자색
+	   토큰은 --color-text(다크 #EEF0F4, DS §2 '본문')이고 --mw-text-primary라는 토큰은 따로 없어 같은 것으로 쓴다 */
 	.rm-map :global(.rm-pin.sel) {
 		isolation: isolate;
 	}
