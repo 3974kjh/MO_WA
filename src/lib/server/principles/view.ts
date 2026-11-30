@@ -16,7 +16,10 @@ import type { PrincipleVersionItem, PrinciplesPageData } from '$lib/principles/t
 import { pickPrincipleVersion, type PrincipleVersionMeta } from '$lib/principles/versions';
 import { profileAppendix, shapePrinciplesDoc } from './shape';
 
+/** 픽스처·테스트 편의용(목록 메타 + 원문). 운영은 메타 목록 + readBodies로 필요한 판만 읽는다 */
 export type PrincipleRowWithBody = PrincipleVersionMeta & { body_md: string | null };
+/** 부록 출처를 찾을 때 원문을 읽어 볼 지난 판 수(최신부터) */
+export const APPENDIX_SEARCH_LIMIT = 5;
 /** 현행으로 303 보내야 할 때(형식 밖·없는 ?v=) */
 export const REDIRECT_TO_CURRENT = Symbol('redirect-to-current');
 
@@ -44,28 +47,43 @@ const hasProfile = (md: string) =>
 	splitMdSections(md).sections.some((s) => stripEmoji(s.title).trim() === PROFILE_SECTION_TITLE);
 
 export async function buildPrinciplesView(
-	rows: readonly PrincipleRowWithBody[],
+	rows: readonly PrincipleVersionMeta[],
 	v: string | null,
-	readBody: (row: PrincipleRowWithBody) => Promise<RenderedReport | null>,
+	readBody: (row: PrincipleVersionMeta) => Promise<RenderedReport | null>,
+	readBodies: (ids: string[]) => Promise<Map<string, string>>,
 	opts: { appendixOnCurrent?: boolean } = {}
 ): Promise<PrinciplesPageData | typeof REDIRECT_TO_CURRENT> {
-	const pick = pickPrincipleVersion<PrincipleRowWithBody>(rows, v);
+	const pick = pickPrincipleVersion<PrincipleVersionMeta>(rows, v);
 	if (pick.kind === 'not_found') return REDIRECT_TO_CURRENT;
 	if (pick.kind === 'empty') return v !== null ? REDIRECT_TO_CURRENT : EMPTY_PRINCIPLES;
 	const { current, selected, isCurrent, history } = pick;
-	const md = (r: PrincipleRowWithBody) => r.body_md ?? '';
-	const item = (r: PrincipleRowWithBody): PrincipleVersionItem => ({
+	const appendixOn = opts.appendixOnCurrent ?? PROFILE_APPENDIX_ON_CURRENT;
+	// review Info-1: 원문은 필요한 판만 한 번에(현행·선택·직전 + 부록 출처 후보). 실패하면 계산값 없이 진행
+	const prev = history[1];
+	const appendixCandidates =
+		isCurrent && appendixOn ? history.slice(1, 1 + APPENDIX_SEARCH_LIMIT) : [];
+	const wanted = [current, selected, ...(isCurrent && prev ? [prev] : []), ...appendixCandidates];
+	let bodies = new Map<string, string>();
+	try {
+		bodies = await readBodies([...new Set(wanted.map((r) => r.id))]);
+	} catch {
+		bodies = new Map();
+	}
+	const md = (r: PrincipleVersionMeta) => bodies.get(r.id) ?? '';
+	const has = (r: PrincipleVersionMeta) => bodies.has(r.id);
+	const item = (r: PrincipleVersionMeta): PrincipleVersionItem => ({
 		report_date: r.report_date,
 		version: r.version,
 		title: r.title,
 		summary: r.summary?.trim() || null,
-		chars: charCount(md(r)),
+		chars: has(r) ? charCount(md(r)) : null,
 		isCurrent: r.id === current.id
 	});
 
-	const changed = isCurrent ? [] : safeChanged(md(selected), md(current));
-	const prev = history[1];
-	const changedFromPrev = isCurrent && prev ? safeChanged(md(current), md(prev)) : [];
+	const changed =
+		isCurrent || !has(selected) || !has(current) ? [] : safeChanged(md(selected), md(current));
+	const changedFromPrev =
+		isCurrent && prev && has(current) && has(prev) ? safeChanged(md(current), md(prev)) : [];
 
 	const rendered = await readBody(selected);
 	const doc = rendered ? shapePrinciplesDoc(rendered, { changed }) : null;
@@ -76,9 +94,8 @@ export async function buildPrinciplesView(
 	}
 
 	let appendix: PrinciplesPageData['appendix'] = null;
-	const appendixOn = opts.appendixOnCurrent ?? PROFILE_APPENDIX_ON_CURRENT;
 	if (isCurrent && appendixOn && doc && !doc.sections.some((s) => s.kind === 'appendix')) {
-		const src = history.find((h) => h.id !== current.id && hasProfile(md(h)));
+		const src = appendixCandidates.find((h) => has(h) && hasProfile(md(h)));
 		if (src) {
 			const r = await readBody(src);
 			const d = r ? shapePrinciplesDoc(r) : null;

@@ -30,7 +30,8 @@ export type PrincipleVersionItem = {
 	version: number;
 	title: string;
 	summary: string | null;
-	chars: number;
+	/** 원문을 읽은 판만(현행·선택·직전·부록 후보). 못 읽었으면 null → 화면에서 숨김 */
+	chars: number | null;
 	isCurrent: boolean;
 };
 

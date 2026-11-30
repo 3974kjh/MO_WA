@@ -19,7 +19,8 @@
 	import Lock from '@lucide/svelte/icons/lock';
 	import RotateCw from '@lucide/svelte/icons/rotate-cw';
 	import Shield from '@lucide/svelte/icons/shield';
-	import { PLAIN_CACHE_NOTE, readMinutes } from '$lib/principles/doc';
+	import { changedSectionsLine, PLAIN_CACHE_NOTE, readMinutes } from '$lib/principles/doc';
+	import { PLAIN_TRUNCATED_NOTE } from '$lib/markdown/plainNote';
 	import { PRINCIPLE_PLAN_BASIS, PRINCIPLE_PLAN_FIELDS } from '$lib/principles/planFields';
 	import type { PrinciplesPageData } from '$lib/principles/types';
 	import BuyPlanFields from './BuyPlanFields.svelte';
@@ -47,10 +48,11 @@
 			? `이 정리는 ${PRINCIPLE_PLAN_BASIS}판 기준이에요. 현행(${data.current.report_date})판 본문과 다를 수 있어요.`
 			: null
 	);
-	let jumpTo = $derived.by(() => {
-		const k = data.changedFromPrev.find((key) => doc?.sections.some((s) => s.id === `sec-${key}`));
-		return k ? Number(k) : null;
-	});
+	// Info-2: 직전 판 대비 바뀐 절(화면 계산). summary가 없으면 이 줄이 요약 문단 자리에 들어간다
+	let changedLine = $derived(
+		data.isCurrent ? changedSectionsLine(data.changedFromPrev, doc?.sections ?? []) : null
+	);
+	let jumpTo = $derived(changedLine?.first ?? null);
 	let changedLabel = $derived(
 		(doc?.sections ?? []).filter((s) => s.changed).map((s) => (s.n !== null ? `${s.n}절` : s.short))
 	);
@@ -195,19 +197,23 @@
 					<span class="pr-chip">{data.isCurrent ? '현행' : '지난 판'}</span><span class="num"
 						>{withWd(sel.report_date)} 개정</span
 					>{#if rangeLabel}<span class="dot" aria-hidden="true">·</span><span>{rangeLabel}</span
-						>{/if}<span class="dot" aria-hidden="true">·</span><span
-						>본문 약 {readMinutes(sel.chars)}분</span
-					>
+						>{/if}{#if sel.chars !== null}<span class="dot" aria-hidden="true">·</span><span
+							>본문 약 {readMinutes(sel.chars)}분</span
+						>{/if}
 				</div>
 				<p class="ro">
 					<Icon icon={Lock} size={16} /><span
 						>읽기 전용이에요. 원칙은 개정 제안을 승인할 때만 새 판으로 바뀌어요.</span
 					>
 				</p>
-				{#if data.isCurrent && sel.summary}
-					<div class="change card">
+				{#if data.isCurrent && (sel.summary || changedLine)}
+					<div class="change card" data-testid="change-card">
 						<div class="c-l">이번 판에서 바뀐 것</div>
-						<p><RichText text={sel.summary} /></p>
+						{#if sel.summary}
+							<p><RichText text={sel.summary} /></p>
+						{:else if changedLine}
+							<p data-testid="change-auto">{changedLine.text}</p>
+						{/if}
 						<div class="c-a">
 							{#if jumpTo !== null}
 								<a href="#sec-{jumpTo}" onclick={(e) => onToc(e, `sec-${jumpTo}`)}
@@ -283,6 +289,10 @@
 					{/each}
 					{#if doc.plain}
 						<p class="plain-note" role="note">{PLAIN_CACHE_NOTE}</p>
+						{#if doc.truncated}
+							<!-- review Nit-1: 평문 대체가 앞부분만 보일 때 ReportView와 같은 문구 -->
+							<p class="plain-note" role="note" data-testid="trunc-note">{PLAIN_TRUNCATED_NOTE}</p>
+						{/if}
 					{/if}
 				{:else}
 					<p class="plain-note" role="note">본문을 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.</p>
@@ -314,7 +324,9 @@
 								{#if h.isCurrent}<span class="pr-chip">현행</span>{/if}
 							</div>
 							{#if h.summary}<p><RichText text={h.summary} /></p>{/if}
-							<div class="h-meta"><span class="num">{nf.format(h.chars)}자</span></div>
+							{#if h.chars !== null}<div class="h-meta">
+									<span class="num">{nf.format(h.chars)}자</span>
+								</div>{/if}
 							{#if here}
 								<span class="h-here">지금 보고 있어요</span>
 							{:else}

@@ -1,0 +1,75 @@
+/**
+ * IP-1 buildPrinciplesView: 원문은 필요한 판만 읽는다(review Info-1), 화면 데이터에 원문·id 없음.
+ */
+import { describe, expect, it, vi } from 'vitest';
+import { fixturePrincipleRows } from '$lib/fixtures/principles';
+import { renderReport } from '$lib/server/markdown/render';
+import { APPENDIX_SEARCH_LIMIT, REDIRECT_TO_CURRENT, buildPrinciplesView } from './view';
+import type { PrincipleVersionMeta } from '$lib/principles/versions';
+
+const [cur, old] = fixturePrincipleRows();
+function rows(nOlder: number) {
+	const body = new Map<string, string>([[cur.id, cur.body_md!]]);
+	const meta: PrincipleVersionMeta[] = [{ ...cur, summary: null }];
+	for (let i = 0; i < nOlder; i++) {
+		const id = `old-${i}`;
+		const d = new Date(Date.UTC(2026, 9, 12 - i)).toISOString().slice(0, 10);
+		meta.push({ ...old, id, report_date: d, summary: null });
+		body.set(id, old.body_md!);
+	}
+	return { meta, body };
+}
+const setup = (nOlder: number) => {
+	const { meta, body } = rows(nOlder);
+	const readBodies = vi.fn(async (ids: string[]) => new Map(ids.map((id) => [id, body.get(id)!])));
+	const readBody = vi.fn(async (r: PrincipleVersionMeta) => renderReport(body.get(r.id)!));
+	return { meta, readBodies, readBody };
+};
+
+describe('IP-1 buildPrinciplesView 원문 읽기 범위(Info-1)', () => {
+	it('현행: 현행 + 직전 + 부록 후보(최대 5)만 한 번에, 10판이어도', async () => {
+		const { meta, readBodies, readBody } = setup(10);
+		const v = await buildPrinciplesView(meta, null, readBody, readBodies);
+		expect(readBodies).toHaveBeenCalledTimes(1);
+		const ids = readBodies.mock.calls[0][0];
+		expect(ids).toEqual([
+			cur.id,
+			...Array.from({ length: APPENDIX_SEARCH_LIMIT }, (_, i) => `old-${i}`)
+		]);
+		if (v === REDIRECT_TO_CURRENT) throw new Error('unexpected');
+		expect(v.history).toHaveLength(11);
+		expect(v.history[0].chars).toBeGreaterThan(0);
+		expect(v.history[10].chars).toBeNull();
+		expect(v.changedFromPrev).toEqual(['8']);
+		expect(v.appendix?.fromDate).toBe('2026-10-12');
+		// 화면 데이터에 원문·행 id 없음
+		const json = JSON.stringify(v);
+		expect(json).not.toContain('body_md');
+		expect(json).not.toContain(cur.id);
+	});
+	it('지난 판: 현행 + 선택 판만(부록 후보 없음)', async () => {
+		const { meta, readBodies, readBody } = setup(10);
+		const v = await buildPrinciplesView(meta, '2026-10-05', readBody, readBodies);
+		expect(readBodies.mock.calls[0][0]).toEqual([cur.id, 'old-7']);
+		if (v === REDIRECT_TO_CURRENT) throw new Error('unexpected');
+		expect(v.isCurrent).toBe(false);
+		expect(v.doc?.sections.find((s) => s.id === 'sec-8')?.changed).toBe(true);
+	});
+	it('부록 끔: 현행 + 직전만', async () => {
+		const { meta, readBodies, readBody } = setup(3);
+		await buildPrinciplesView(meta, null, readBody, readBodies, { appendixOnCurrent: false });
+		expect(readBodies.mock.calls[0][0]).toEqual([cur.id, 'old-0']);
+	});
+	it('원문 읽기 실패: 화면은 그대로(글자 수·바뀐 절·부록만 빠짐)', async () => {
+		const { meta, readBody } = setup(1);
+		const v = await buildPrinciplesView(meta, null, readBody, async () => {
+			throw new Error('db');
+		});
+		if (v === REDIRECT_TO_CURRENT) throw new Error('unexpected');
+		expect(v.state).toBe('ok');
+		expect(v.doc?.sections.length).toBeGreaterThan(0);
+		expect(v.current?.chars).toBeNull();
+		expect(v.changedFromPrev).toEqual([]);
+		expect(v.appendix).toBeNull();
+	});
+});

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	boldParts,
 	changedSectionKeys,
+	changedSectionsLine,
 	charCount,
 	memoInfo,
 	readMinutes,
@@ -18,6 +19,15 @@ describe('IP-1 원칙 본문 구조(순수 함수)', () => {
 		expect(shortTitle('투자 성향 분석')).toBe('투자 성향 분석');
 		expect(titleWithoutNumber('8. 매수 계획서 (종목별 필수)')).toBe('매수 계획서 (종목별 필수)');
 		expect(stripEmoji('📜 원칙')).toBe('원칙');
+	});
+	it('L-1: 장식 이모지는 제목 맨 앞에서만, 의미 기호(✅ ❌ ⚠ …)는 남김', () => {
+		expect(stripEmoji('📜📌 원칙')).toBe('원칙');
+		expect(stripEmoji('원칙 📌')).toBe('원칙 📌');
+		expect(stripEmoji('✅ 분할 매수')).toBe('✅ 분할 매수');
+		expect(stripEmoji('❌ 몰빵 매수')).toBe('❌ 몰빵 매수');
+		expect(stripEmoji('⚠️ 주의')).toBe('⚠️ 주의');
+		expect(stripEmoji('✅ 분할 매수')).not.toBe(stripEmoji('❌ 몰빵 매수'));
+		expect(stripEmoji('본문 ➡ ↗ ↘ © ® ™ ☑')).toBe('본문 ➡ ↗ ↘ © ® ™ ☑');
 	});
 	it('`## ` 절 나누기: 코드 블록 안 `## `·`###`는 절이 아님', () => {
 		const md = '# T\n> memo\n## 1. A\nx\n```\n## not\n```\n### sub\n## 투자 성향 분석\ny';
@@ -51,5 +61,50 @@ describe('IP-1 원칙 본문 구조(순수 함수)', () => {
 			{ t: 'b', b: true },
 			{ t: ' c', b: false }
 		]);
+	});
+});
+
+describe('Info-2: summary 없을 때 바뀐 절 한 줄', () => {
+	const secs = Array.from({ length: 12 }, (_, i) => ({
+		id: `sec-${i + 1}`,
+		n: i + 1,
+		short: [
+			'투자 철학',
+			'자산 배분',
+			'종목 선정',
+			'분석',
+			'밸류에이션',
+			'리스크',
+			'포트폴리오',
+			'매수 계획서',
+			'분할 매수',
+			'보유',
+			'매도',
+			'손절'
+		][i]
+	}));
+	it('1개: 본문 제목 그대로, 첫 절로 링크', () => {
+		expect(changedSectionsLine(['8'], secs)).toEqual({
+			text: '바뀐 절: 8절 매수 계획서',
+			first: 8
+		});
+	});
+	it('3개: · 로 잇고 줄이지 않음, 링크는 첫 절', () => {
+		expect(changedSectionsLine(['2', '8', '12'], secs)).toEqual({
+			text: '바뀐 절: 2절 자산 배분·8절 매수 계획서·12절 손절',
+			first: 2
+		});
+	});
+	it('4개 이상: 앞 3개 + 외 n개', () => {
+		expect(changedSectionsLine(['1', '2', '3', '4'], secs)?.text).toBe(
+			'바뀐 절: 1절 투자 철학·2절 자산 배분·3절 종목 선정 외 1개'
+		);
+		expect(changedSectionsLine(['1', '2', '3', '4', '5', '6'], secs)?.text).toBe(
+			'바뀐 절: 1절 투자 철학·2절 자산 배분·3절 종목 선정 외 3개'
+		);
+	});
+	it('바뀐 절 없음·본문에 없는 키만 → null(카드 숨김)', () => {
+		expect(changedSectionsLine([], secs)).toBeNull();
+		expect(changedSectionsLine(['99'], secs)).toBeNull();
 	});
 });

@@ -4,7 +4,12 @@
 import { createClient } from '@supabase/supabase-js';
 import { describe, expect, it } from 'vitest';
 import { forUser } from './client';
-import { listPrincipleVersions, PRINCIPLE_VERSION_LIMIT } from './principles.repo';
+import {
+	getPrincipleBodies,
+	listPrincipleVersions,
+	PRINCIPLE_BODY_LIMIT,
+	PRINCIPLE_VERSION_LIMIT
+} from './principles.repo';
 
 const OWNER = '00000000-0000-4000-8000-0000000000aa';
 
@@ -52,7 +57,7 @@ function expectOwnerOnly(p: URLSearchParams) {
 }
 
 describe('IP-1 principles.repo', () => {
-	it('principles·trading-rules·published·보관 제외·owner만, 캐시 열 없음, GET만', async () => {
+	it('목록: principles·trading-rules·published·보관 제외·owner만, 메타만(원문·캐시 열 없음), GET만', async () => {
 		const { repo, requests } = stubClient({
 			reports: [
 				{
@@ -77,9 +82,8 @@ describe('IP-1 principles.repo', () => {
 		expect(r.params.get('slug')).toBe('eq.trading-rules');
 		expect(r.params.get('status')).toBe('eq.published');
 		expect(r.params.get('archived_at')).toBe('is.null');
-		// 원문은 서버 계산용으로만 읽고, 렌더 캐시 열은 읽지 않는다(본문은 readBriefingBody 경로)
-		expect(r.params.get('select')).toContain('body_md');
-		expect(r.params.get('select')).not.toMatch(/body_blocks|toc/);
+		// 목록은 메타만(review Info-1): 원문·렌더 캐시 열 없음
+		expect(r.params.get('select')).not.toMatch(/body_md|body_blocks|toc/);
 		expect(r.params.get('order')).toBe('report_date.desc,updated_at.desc');
 		expect(r.params.get('limit')).toBe(String(PRINCIPLE_VERSION_LIMIT));
 	});
@@ -88,5 +92,28 @@ describe('IP-1 principles.repo', () => {
 		const { data, error } = await listPrincipleVersions(repo);
 		expect(data).toEqual([]);
 		expect(error).not.toBeNull();
+	});
+	it('원문: 요청한 id만(중복 제거·상한), 같은 필터·owner, body_md만, GET만', async () => {
+		const { repo, requests } = stubClient({ reports: [{ id: 'a', body_md: 'x' }] });
+		const ids = ['a', 'a', ...Array.from({ length: 20 }, (_, i) => `id${i}`)];
+		const { data, error } = await getPrincipleBodies(repo, ids);
+		expect(error).toBeNull();
+		expect(data).toEqual([{ id: 'a', body_md: 'x' }]);
+		const r = requests[0];
+		expect(r.method).toBe('GET');
+		expectOwnerOnly(r.params);
+		expect(r.params.get('kind')).toBe('eq.principles');
+		expect(r.params.get('slug')).toBe('eq.trading-rules');
+		expect(r.params.get('status')).toBe('eq.published');
+		expect(r.params.get('archived_at')).toBe('is.null');
+		expect(r.params.get('select')).toBe('id,body_md');
+		const inList = r.params.get('id')!;
+		expect(inList.startsWith('in.(')).toBe(true);
+		expect(inList.slice(4, -1).split(',')).toHaveLength(PRINCIPLE_BODY_LIMIT);
+	});
+	it('원문: 빈 목록이면 요청하지 않음', async () => {
+		const { repo, requests } = stubClient();
+		expect(await getPrincipleBodies(repo, [])).toEqual({ data: [], error: null });
+		expect(requests).toHaveLength(0);
 	});
 });

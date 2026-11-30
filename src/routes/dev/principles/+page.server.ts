@@ -13,6 +13,7 @@ import type { PageServerLoad } from './$types';
 /**
  * /dev/principles — IP-1 투자 원칙 화면 시안 확인(로컬 개발 전용, dev 레이아웃이 운영에서 404). 가짜 픽스처만, DB 0.
  * ?v=2026-10-12 지난 판 · ?state=error|empty · ?plain=1 렌더 캐시 없음(평문 대체) · ?appendix=0 부록 끔(Q-P1)
+ * · ?summary=0 summary 비움(운영 두 판과 같은 상태, Info-2 자동 줄)
  */
 export const load: PageServerLoad = async ({ parent, url }) => {
 	await parent();
@@ -21,13 +22,17 @@ export const load: PageServerLoad = async ({ parent, url }) => {
 		return { ...EMPTY_PRINCIPLES, state: 'error' as const, error: '불러오지 못했어요' };
 	if (state === 'empty') return EMPTY_PRINCIPLES;
 	const plain = url.searchParams.get('plain') === '1';
+	const noSummary = url.searchParams.get('summary') === '0';
+	const rows = fixturePrincipleRows().map((r) => (noSummary ? { ...r, summary: null } : r));
+	const bodyOf = new Map(rows.map((r) => [r.id, r.body_md ?? '']));
 	const view = await buildPrinciplesView(
-		fixturePrincipleRows(),
+		rows,
 		url.searchParams.get('v'),
 		async (row) =>
 			plain
-				? renderPlainText(row.body_md ?? '')
-				: renderReport(row.body_md ?? '', { glossary: GLOSSARY }),
+				? renderPlainText(bodyOf.get(row.id) ?? '')
+				: renderReport(bodyOf.get(row.id) ?? '', { glossary: GLOSSARY }),
+		async (ids) => new Map(ids.flatMap((id) => (bodyOf.has(id) ? [[id, bodyOf.get(id)!]] : []))),
 		{ appendixOnCurrent: url.searchParams.get('appendix') !== '0' }
 	);
 	if (view === REDIRECT_TO_CURRENT) redirect(303, '/dev/principles');

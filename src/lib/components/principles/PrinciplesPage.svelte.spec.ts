@@ -68,13 +68,83 @@ function data(over: Partial<PrinciplesPageData> = {}): PrinciplesPageData {
 afterEach(() => document.body.replaceChildren());
 
 describe('IP-1 PrinciplesPage', () => {
-	it('summary가 없으면(운영 두 판 모두 null) "이번 판에서 바뀐 것" 카드를 숨긴다', () => {
+	const card = () => document.querySelector<HTMLElement>('[data-testid="change-card"]');
+	const auto = () => document.querySelector('[data-testid="change-auto"]')?.textContent?.trim();
+	const links = () =>
+		[...(card()?.querySelectorAll('.c-a a') ?? [])].map((a) => [
+			a.textContent?.replace(/\s+/g, ' ').trim(),
+			a.getAttribute('href')
+		]);
+	it('Info-2: summary null + 바뀐 절 1개 → 카드에 자동 한 줄, 링크 줄 그대로', () => {
 		render(PrinciplesPage, { props: { data: data() } });
+		expect(card()?.querySelector('.c-l')?.textContent).toBe('이번 판에서 바뀐 것');
+		expect(auto()).toBe('바뀐 절: 8절 절 8');
+		expect(links()).toEqual([
+			['8절로 이동', '#sec-8'],
+			['개정 이력 2개', '#history']
+		]);
+		expect(document.querySelector('#sec-8')).not.toBeNull();
+	});
+	it('Info-2: 바뀐 절 3개 → 모두 · 로, 링크는 첫 절만', () => {
+		render(PrinciplesPage, { props: { data: data({ changedFromPrev: ['2', '8', '12'] }) } });
+		expect(auto()).toBe('바뀐 절: 2절 절 2·8절 절 8·12절 절 12');
+		expect(links().map((l) => l[1])).toEqual(['#sec-2', '#history']);
+	});
+	it('Info-2: 바뀐 절 4개 이상 → 앞 3개 + 외 n개', () => {
+		render(PrinciplesPage, {
+			props: { data: data({ changedFromPrev: ['1', '3', '5', '7', '9'] }) }
+		});
+		expect(auto()).toBe('바뀐 절: 1절 절 1·3절 절 3·5절 절 5 외 2개');
+		expect(links().map((l) => l[1])).toEqual(['#sec-1', '#history']);
+	});
+	it('Info-2: summary도 바뀐 절도 없으면 카드 숨김', () => {
+		render(PrinciplesPage, { props: { data: data({ changedFromPrev: [] }) } });
 		expect(document.body.textContent).not.toContain('이번 판에서 바뀐 것');
-		expect(document.querySelector('.change')).toBeNull();
-		// 나머지 머리·본문은 그대로
+		expect(card()).toBeNull();
 		expect(document.querySelector('#sec-8')).not.toBeNull();
 		expect(document.querySelector('#history')).not.toBeNull();
+	});
+	it('Info-2: 지난 판 보기에서는 카드 없음', () => {
+		const old = item('2026-10-12', false);
+		render(PrinciplesPage, { props: { data: data({ isCurrent: false, selected: old }) } });
+		expect(card()).toBeNull();
+	});
+	it('summary가 있으면 기존 표현(자동 줄 없음)', () => {
+		const withSummary = item('2026-10-28', true, '요약 문장');
+		render(PrinciplesPage, {
+			props: {
+				data: data({
+					current: withSummary,
+					selected: withSummary,
+					history: [withSummary, item('2026-10-12', false)]
+				})
+			}
+		});
+		expect(card()?.textContent).toContain('요약 문장');
+		expect(auto()).toBeUndefined();
+	});
+	it('Nit-1: 평문 대체가 잘렸으면 "일부만 표시됨" 안내, 안 잘렸으면 없음', () => {
+		const base = data();
+		render(PrinciplesPage, {
+			props: { data: data({ doc: { ...base.doc!, plain: true, truncated: true } }) }
+		});
+		expect(document.querySelector('[data-testid="trunc-note"]')?.textContent).toContain(
+			'일부만 표시됨'
+		);
+		document.body.replaceChildren();
+		render(PrinciplesPage, {
+			props: { data: data({ doc: { ...base.doc!, plain: true, truncated: false } }) }
+		});
+		expect(document.querySelector('[data-testid="trunc-note"]')).toBeNull();
+	});
+	it('글자 수를 못 읽은 판(chars null)은 글자 수·읽는 시간을 숨김', () => {
+		const cur = { ...item('2026-10-28', true), chars: null };
+		const old = { ...item('2026-10-12', false), chars: null };
+		render(PrinciplesPage, {
+			props: { data: data({ current: cur, selected: cur, history: [cur, old] }) }
+		});
+		expect(document.body.textContent).not.toMatch(/본문 약 \d+분/);
+		expect(document.querySelectorAll('.h-meta').length).toBe(0);
 	});
 	it('summary가 공백뿐이어도 숨김(load가 null로 정리), 값이 있으면 보임', () => {
 		const withSummary = item('2026-10-28', true, '8절에 **시장관 일치 점검** 추가');

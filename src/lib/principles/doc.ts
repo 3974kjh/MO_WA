@@ -16,10 +16,41 @@ export const PROFILE_EXCLUDE_SUBTITLE = '매매일지 템플릿';
 /** 렌더 캐시가 없어 평문 대체로 보일 때 본문 아래 한 줄(§27-7, Nit-15 톤) */
 export const PLAIN_CACHE_NOTE = '서식 적용 전 화면이에요';
 
-/** 노션 원문의 이모지(📜·📌 등)는 화면에서 뺀다(§27-8) */
-const EMOJI_RE = /\p{Extended_Pictographic}\uFE0F?/gu;
+/**
+ * 노션 원문의 장식 이모지(📜·📌 등)는 **제목 맨 앞에서만** 뺀다(§27-8, review L-1). 본문·코드·표의 글자는 건드리지 않는다.
+ * 허용·금지·주의를 뜻하는 기호(✅ ❌ ⚠ ☑ ✔ ⭕ ❗ ❓ 등)는 내용이므로 제목 맨 앞이라도 남긴다(PM 결정 2026-11-30).
+ */
+export const MEANINGFUL_SYMBOLS = new Set([
+	'✅',
+	'❌',
+	'⚠',
+	'☑',
+	'✔',
+	'✖',
+	'⭕',
+	'❗',
+	'❓',
+	'⛔',
+	'🚫',
+	'➡',
+	'↗',
+	'↘',
+	'↔',
+	'©',
+	'®',
+	'™'
+]);
+const LEADING_EMOJI_RE = /^\s*(\p{Extended_Pictographic})\uFE0F?\s*/u;
 export function stripEmoji(s: string): string {
-	return s.replace(EMOJI_RE, '').replace(/^\s+/, '');
+	let out = s;
+	for (
+		let m = LEADING_EMOJI_RE.exec(out);
+		m && !MEANINGFUL_SYMBOLS.has(m[1]);
+		m = LEADING_EMOJI_RE.exec(out)
+	) {
+		out = out.slice(m[0].length);
+	}
+	return out.replace(/^\s+/, '');
 }
 
 /** 절 키: 번호 절은 'n', 그 밖의 `## 제목`은 제목 그대로 */
@@ -115,4 +146,27 @@ export function boldParts(text: string): Array<{ t: string; b: boolean }> {
 		.split('**')
 		.map((t, i) => ({ t, b: i % 2 === 1 }))
 		.filter((p) => p.t.length > 0);
+}
+
+/** '바뀐 절' 줄에 이름을 다 보이는 최대 절 수(넘으면 ' 외 n개') */
+export const CHANGED_LINE_MAX = 3;
+
+/**
+ * Info-2(designer 2026-11-30): summary가 없을 때 '이번 판에서 바뀐 것' 카드의 자동 한 줄.
+ * keys = 직전 판 대비 바뀐 절 번호(changedSectionKeys), sections = 현행 본문 절. 이름은 본문 제목에서 그대로
+ * (`n절 ` + 목차와 같은 짧은 제목) — 요약문을 지어내지 않는다. 본문에 없는 키는 뺀다. 하나도 없으면 null(카드 숨김).
+ * 반환 first = 링크 줄 'n절로 이동'의 대상(첫 바뀐 절).
+ */
+export function changedSectionsLine(
+	keys: readonly string[],
+	sections: ReadonlyArray<{ id: string; n: number | null; short: string }>
+): { text: string; first: number } | null {
+	const hit = keys
+		.map((k) => sections.find((s) => s.id === `sec-${k}` && s.n !== null))
+		.filter((s): s is { id: string; n: number; short: string } => !!s);
+	if (!hit.length) return null;
+	const names = hit.map((s) => `${s.n}절 ${s.short}`.trim());
+	const shown = names.slice(0, CHANGED_LINE_MAX).join('·');
+	const more = names.length - CHANGED_LINE_MAX;
+	return { text: `바뀐 절: ${shown}${more > 0 ? ` 외 ${more}개` : ''}`, first: hit[0].n };
 }

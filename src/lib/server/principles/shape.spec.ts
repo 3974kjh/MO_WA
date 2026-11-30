@@ -1,3 +1,5 @@
+import { fromHtml } from 'hast-util-from-html';
+import { toHtml } from 'hast-util-to-html';
 import { describe, expect, it } from 'vitest';
 import { FIXTURE_PRINCIPLES_OLD } from '$lib/fixtures/principles';
 import { renderPlainText } from '$lib/server/markdown/plainText';
@@ -34,14 +36,21 @@ describe('IP-1 본문 절 나누기(렌더 캐시 조각, 새 태그 없음)', (
 			n: 1
 		});
 	});
-	it('중첩(인용) 안의 h2는 자르지 않음, 이모지는 글자만 지움', () => {
+	it('중첩(인용) 안의 h2는 자르지 않음, 제목 맨 앞 장식 이모지만 빼고 본문 글자는 그대로(L-1)', () => {
 		const html =
-			'<blockquote>\n<h2 id="h-x">안쪽</h2>\n</blockquote>\n<h2 id="h-1">1. 가 📌</h2>\n<p>본문 📜</p>\n';
+			'<blockquote>\n<h2 id="h-x">안쪽</h2>\n</blockquote>\n<h2 id="h-1">📌 1. 가</h2>\n<p>본문 📜 ✅ 분할 매수 / ❌ 몰빵 매수 ⚠ ➡ ©</p>\n';
 		const doc = shapePrinciplesDoc({ a: html, b: '', hasSplit: false, toc: [] } as never);
 		expect(doc.sections.map((s) => s.id)).toEqual(['sec-1']);
 		expect(doc.memo?.body.a).toContain('안쪽');
 		expect(doc.sections[0].title).toBe('가');
-		expect(doc.sections[0].body.a).toBe('<p>본문 </p>\n');
+		expect(doc.sections[0].body.a).toBe('<p>본문 📜 ✅ 분할 매수 / ❌ 몰빵 매수 ⚠ ➡ ©</p>');
+	});
+	it('L-1: 코드·표 안의 기호도 그대로', () => {
+		const r = renderReport(
+			'## 1. 가\n\n| 구분 | 방식 |\n|---|---|\n| ✅ | 분할 매수 |\n| ❌ | 몰빵 매수 |\n\n```\n⚠ ☑ ™ ®\n```\n'
+		);
+		const a = String(shapePrinciplesDoc(r).sections[0].body.a);
+		for (const sym of ['✅', '❌', '⚠', '☑', '™', '®']) expect(a).toContain(sym);
 	});
 	it('평문 대체(캐시 없음): `<p>## ` 경계로 나누고 문서 제목 줄은 뺌', () => {
 		const doc = shapePrinciplesDoc(renderPlainText(FIXTURE_PRINCIPLES_OLD));
@@ -80,4 +89,129 @@ describe('IP-1 조각 재sanitize는 결과를 바꾸지 않음', () => {
 			.replace(/<h3 id="[^"]*">/g, '<h3>');
 		expect(joined.replace(/\s+/g, '')).toBe(stripped.replace(/\s+/g, ''));
 	});
+});
+
+/** 보이는 글자(태그 제외)만 — 파서로 읽는다 */
+function visibleText(html: string): string {
+	const walk = (n: {
+		type: string;
+		value?: string;
+		children?: unknown[];
+		tagName?: string;
+	}): string =>
+		n.type === 'text' ? (n.value ?? '') : ((n.children ?? []) as (typeof n)[]).map(walk).join('');
+	return walk(fromHtml(html, { fragment: true }) as never).replace(/\s+/g, '');
+}
+/** 원래 캐시에서 최상위 h2만 빼고 남는 글자 */
+function textWithoutTopH2(html: string): string {
+	const root = fromHtml(html, { fragment: true });
+	root.children = root.children.filter((n) => !(n.type === 'element' && n.tagName === 'h2'));
+	return visibleText(toHtml(root));
+}
+const topH2Count = (html: string) =>
+	fromHtml(html, { fragment: true }).children.filter(
+		(n) => n.type === 'element' && n.tagName === 'h2'
+	).length;
+const joinedText = (doc: ReturnType<typeof shapePrinciplesDoc>) =>
+	visibleText([doc.memo?.body.a ?? '', ...doc.sections.map((s) => s.body.a)].join(''));
+
+describe('IP-1 M-1: 속성값 안의 태그 글자는 절 경계가 아니다(HTML 파서 분할)', () => {
+	const md = (attr: string) =>
+		[
+			'## 1. 가',
+			'',
+			`첫 절 [링크](https://example.com/a "${attr}") 와 ![그림 ${attr}](https://example.com/i.png) 끝.`,
+			'',
+			'## 2. 나',
+			'',
+			'둘째 절 본문',
+			'',
+			'> 인용 안',
+			'',
+			'## 3. 다',
+			'',
+			'셋째 절'
+		].join('\n');
+	for (const attr of [
+		'<h2>9. 가짜 절</h2>',
+		'<blockquote>',
+		'</blockquote></blockquote>',
+		"<h2 id='sec-9'>",
+		'</p><h2>4. 끼어든 절</h2><p>'
+	]) {
+		it(`링크 title·이미지 alt = ${JSON.stringify(attr)}`, () => {
+			const r = renderReport(md(attr));
+			const doc = shapePrinciplesDoc(r);
+			expect(doc.sections.map((s) => s.id)).toEqual(['sec-1', 'sec-2', 'sec-3']);
+			expect(doc.sections.map((s) => s.title)).toEqual(['가', '나', '다']);
+			const first = String(doc.sections[0].body.a);
+			expect(first).toContain('링크</a>');
+			expect(first).toContain('끝.');
+			// 속성 잔해가 보이는 글자로 새지 않음
+			expect(visibleText(first)).not.toMatch(/target=|rel=|">/);
+			expect(String(doc.sections[1].body.a)).toContain('둘째 절 본문');
+			expect(String(doc.sections[1].body.a)).toContain('인용 안');
+			expect(String(doc.sections[2].body.a)).toContain('셋째 절');
+			expect(joinedText(doc)).toBe(textWithoutTopH2(String(r.a)));
+		});
+	}
+	it('인용 안의 h2는 최상위 절로 승격되지 않음(닫는 태그 글자가 속성에 있어도)', () => {
+		const r = renderReport(
+			'## 1. 가\n\n> [x](https://e.com "</blockquote></blockquote>")\n>\n> ## 7. 인용 속 제목\n\n## 2. 나\n\n끝'
+		);
+		const doc = shapePrinciplesDoc(r);
+		expect(doc.sections.map((s) => s.id)).toEqual(['sec-1', 'sec-2']);
+		expect(String(doc.sections[0].body.a)).toContain('인용 속 제목');
+	});
+	it('퍼즈 3,000건: 절 수 = 실제 최상위 h2 수, 이어 붙인 글자 = 원문 글자(제목 제외)', () => {
+		let seed = 20261130;
+		const rnd = (n: number) => {
+			seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+			return seed % n;
+		};
+		const bits = [
+			'<h2>',
+			'</h2>',
+			'<blockquote>',
+			'</blockquote>',
+			'<details>',
+			'</p>',
+			'<ul><li>',
+			'"',
+			"'",
+			'&lt;h2&gt;',
+			'## 5. 가짜',
+			'✅',
+			'❌'
+		];
+		const attr = () =>
+			Array.from({ length: 1 + rnd(4) }, () => bits[rnd(bits.length)])
+				.join('x')
+				.replace(/"/g, "'");
+		const para = () => {
+			const k = rnd(5);
+			if (k === 0) return `글 [링크](https://e.com/${rnd(99)} "${attr()}") 뒤`;
+			if (k === 1)
+				return `![${attr().replace(/[[\]]/g, '')}](https://e.com/i${rnd(9)}.png) 그림 뒤`;
+			if (k === 2) return `> 인용 [q](https://e.com "${attr()}")\n>\n> ## 9. 인용 안 제목`;
+			if (k === 3) return `- 항목 ${attr().replace(/[<>]/g, '')}\n- 둘`;
+			return `보통 문단 ${rnd(1000)}`;
+		};
+		for (let t = 0; t < 3000; t++) {
+			const n = 1 + rnd(5);
+			const parts: string[] = [];
+			if (rnd(2)) parts.push(para());
+			for (let i = 1; i <= n; i++) {
+				parts.push(`## ${i}. 절${i}`);
+				for (let j = rnd(3); j >= 0; j--) parts.push(para());
+			}
+			const r = renderReport(parts.join('\n\n'));
+			const doc = shapePrinciplesDoc(r);
+			expect(doc.sections.length).toBe(topH2Count(String(r.a)));
+			expect(doc.sections.map((s) => s.id)).toEqual(
+				Array.from({ length: n }, (_, i) => `sec-${i + 1}`)
+			);
+			expect(joinedText(doc)).toBe(textWithoutTopH2(String(r.a)));
+		}
+	}, 120_000);
 });
