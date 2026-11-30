@@ -641,6 +641,32 @@ async function mountSized(
 	return { ...m, host, bx, card, bd: card.querySelector('.bd') as HTMLElement };
 }
 
+/**
+ * 선택 확대(120ms)가 끝나고 이름표 자리(fitLabel: data-side 또는 hid)가 정해질 때까지 기다린다 — 고정 2프레임 대기는
+ * 부하 시 확대 도중에 재서 플래키했다(후속 4 리뷰 L-2). 자리가 두 번 연속 같은 값이면 끝난 것으로 본다
+ */
+async function labelSettled(host: HTMLElement) {
+	let last = '';
+	await expect
+		.poll(
+			() => {
+				const pin = host.querySelector('.rm-pin[aria-pressed="true"]');
+				const lab = pin?.querySelector<HTMLElement>('.rm-lab');
+				const sh = pin?.querySelector('svg.sh');
+				if (!pin || !lab || !sh) return false;
+				const a = new DOMMatrix(getComputedStyle(sh).transform).a;
+				if (a < 1.139 || !(lab.classList.contains('hid') || lab.dataset.side)) return false;
+				const q = lab.getBoundingClientRect();
+				const now = `${lab.className}|${lab.dataset.side}|${q.left},${q.top}|${pin.getBoundingClientRect().top}`;
+				const same = now === last;
+				last = now;
+				return same;
+			},
+			{ timeout: 3000, interval: 30 }
+		)
+		.toBe(true);
+}
+
 const LONG_BODY: Partial<LocatedItem> = {
 	address:
 		'경기도 파주시 와석순환로 101번길 4 (목동동, 아주 긴 도로명 주소 예시) 1동 101호 '.repeat(3),
@@ -1018,7 +1044,7 @@ describe('ComplexMap 카드 본문·하단·도킹(디자이너 F3)', () => {
 				lat: 38 - y / 3000,
 				extra: { name }
 			});
-			await frames();
+			await labelSettled(host);
 			const lab = host.querySelector('.rm-pin[aria-pressed="true"] .rm-lab') as HTMLElement;
 			const q = lab.getBoundingClientRect();
 			const c = card.getBoundingClientRect();
@@ -1050,7 +1076,7 @@ describe('ComplexMap 카드 본문·하단·도킹(디자이너 F3)', () => {
 				extra: { name: y === BLOCKED.y ? BLOCKED.name : LONG_NAME },
 				others: [item({ id: 'w2', name: '옆', lat: 37.9, lng: 126.6 })]
 			});
-			await frames();
+			await labelSettled(host);
 			const pin = host.querySelector('.rm-pin[aria-pressed="true"]') as HTMLElement;
 			expect(pin.querySelector('.rm-lab')!.classList.contains('hid'), `${y} hid`).toBe(
 				y === BLOCKED.y
@@ -1077,6 +1103,12 @@ describe('ComplexMap 카드 본문·하단·도킹(디자이너 F3)', () => {
 			expect((br.top + br.bottom) / 2 - pr.bottom).toBeCloseTo(1, 1);
 			expect(Math.round(br.bottom - pr.bottom)).toBe(6);
 			expect(Math.round((br.left + br.right) / 2)).toBe(Math.round((pr.left + pr.right) / 2));
+			// 아래 이름표는 받침과 안 겹침(후속 4 리뷰 L-1)
+			const lab = pin.querySelector('.rm-lab') as HTMLElement;
+			if (!lab.classList.contains('hid') && lab.dataset.side === 'below')
+				expect(lab.getBoundingClientRect().top, `${y} label over base`).toBeGreaterThanOrEqual(
+					br.bottom
+				);
 			// 핀 모양 아래에 깔림
 			expect(cs.zIndex).toBe('-1');
 			expect(getComputedStyle(pin).isolation).toBe('isolate');
@@ -1112,7 +1144,7 @@ describe('ComplexMap 카드 본문·하단·도킹(디자이너 F3)', () => {
 				lat: 38 - y / 3000,
 				extra: { name: y === BLOCKED.y ? BLOCKED.name : LONG_NAME } // BLOCKED: 네 자리가 다 막혀 숨김
 			});
-			await frames();
+			await labelSettled(host);
 			const pin = host.querySelector('.rm-pin[aria-pressed="true"]') as HTMLElement;
 			const lab = pin.querySelector('.rm-lab') as HTMLElement;
 			expect(lab.classList.contains('hid'), `${y} hid`).toBe(y === BLOCKED.y);
@@ -1125,7 +1157,7 @@ describe('ComplexMap 카드 본문·하단·도킹(디자이너 F3)', () => {
 			expect(getComputedStyle(pin).visibility).toBe('visible');
 			// 포커스 링(::before)은 이름표가 아니라 핀 버튼에 달린다
 			pin.focus({ focusVisible: true } as FocusOptions);
-			await frames();
+			await expect.poll(() => pin.matches(':focus-visible')).toBe(true);
 			expect(pin.matches(':focus-visible')).toBe(true);
 			expect(getComputedStyle(pin, '::before').boxShadow, `${y} ring`).toMatch(
 				/0px 0px 0px 2px.*0px 0px 0px 5px/
@@ -1153,7 +1185,7 @@ describe('ComplexMap 카드 본문·하단·도킹(디자이너 F3)', () => {
 				lat: 38 - 600 / 3000,
 				others: [other]
 			});
-			await frames();
+			await labelSettled(host);
 			const lab = host.querySelector('.rm-pin[aria-pressed="true"] .rm-lab') as HTMLElement;
 			const nm = host.querySelector('.rm-pin[data-id="nb"] svg.sh') as Element;
 			const q = lab.getBoundingClientRect();
