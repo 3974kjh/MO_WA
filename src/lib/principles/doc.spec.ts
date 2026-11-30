@@ -82,7 +82,7 @@ describe('IP-1 원칙 본문 구조(순수 함수)', () => {
 		const md = (body: string) =>
 			`# A. 요약\n## 1. x\na\n# B. 상세 근거\n머리\n## B. 상세 근거\n${body}`;
 		const head = () => ({ start: 3, end: 4 });
-		const keys = splitMdSections(md('본문1'), head).sections.map((s) => s.key);
+		const keys = splitMdSections(md('본문1'), head()).sections.map((s) => s.key);
 		expect(new Set(keys).size).toBe(keys.length);
 		// 사용자 절(번호 없음)만 바뀌면 머리말 절은 바뀜이 아니다
 		expect(changedSectionKeys(md('본문2'), md('본문1'), head)).toEqual([]);
