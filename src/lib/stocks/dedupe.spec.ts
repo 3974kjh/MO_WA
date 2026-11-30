@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { dropMigratedDuplicates, notionIdOf } from './dedupe';
 
-const ID = '41d85c7c430381089be3c46c53084506';
+const ID = '0a1b2c3d4e5f40718293a4b5c6d7e8f9';
 describe('묶음 5: 이관 중복 종목분석 숨김(GOOGL googl · googl-2026-11-20)', () => {
 	it('notion id: notion: 접두·URL·하이픈 UUID 모두 같은 32자리', () => {
 		expect(notionIdOf(`notion:${ID}`)).toBe(ID);
 		expect(notionIdOf(`https://www.notion.so/x-${ID}`)).toBe(ID);
-		expect(notionIdOf('41d85c7c-4303-8108-9be3-c46c53084506')).toBe(ID);
+		expect(notionIdOf('0a1b2c3d-4e5f-4071-8293-a4b5c6d7e8f9')).toBe(ID);
 		expect(notionIdOf('https://www.notion.so/short')).toBeNull();
 		expect(notionIdOf(null)).toBeNull();
 		expect(notionIdOf(42)).toBeNull();
