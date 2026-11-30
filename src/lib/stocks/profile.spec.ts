@@ -4,6 +4,9 @@ import {
 	bollinger,
 	cumulativeReturn,
 	dashboardHref,
+	dateWd,
+	kstStamp,
+	normalizePayload,
 	isProfileStale,
 	movingAverage,
 	periodReturn,
@@ -58,8 +61,40 @@ describe('indicators', () => {
 
 describe('dashboardHref', () => {
 	it('builds only from a validated ticker', () => {
-		expect(dashboardHref('035420')).toBe('https://3974kjh.github.io/finance-dashboard/#stock-035420');
+		expect(dashboardHref('035420')).toBe(
+			'https://3974kjh.github.io/finance-dashboard/#stock-035420'
+		);
 		expect(dashboardHref('SGOV')).toContain('#stock-SGOV');
 		expect(dashboardHref('"><x')).toBeNull();
+	});
+});
+
+describe('normalizePayload · 날짜 표기', () => {
+	it('정상 페이로드는 그대로 모양 유지', () => {
+		const p = sampleKrProfile('2026-11-30', 30);
+		const n = normalizePayload(JSON.parse(JSON.stringify(p)));
+		expect(n?.ohlcv.rows.length).toBe(30);
+		expect(n?.header.currency).toBe('KRW');
+	});
+	it('헤더·가격·통화가 이상하면 null(화면은 리포트 없음으로)', () => {
+		expect(normalizePayload(null)).toBeNull();
+		expect(normalizePayload('x')).toBeNull();
+		expect(normalizePayload({ header: { price: '1', currency: 'KRW' } })).toBeNull();
+		expect(normalizePayload({ header: { price: 1, currency: 'EUR' } })).toBeNull();
+	});
+	it('배열 아닌 필드·모양이 틀린 봉은 비우고 버림', () => {
+		const n = normalizePayload({
+			header: { price: 1, currency: 'USD' },
+			metrics: 'x',
+			ohlcv: { rows: [['2026-11-30', 1, 1, 1, 1, 1], ['bad']] }
+		});
+		expect(n?.metrics).toEqual([]);
+		expect(n?.ohlcv.rows.length).toBe(1);
+		expect(n?.plan).toBeNull();
+	});
+	it('dateWd · kstStamp', () => {
+		expect(dateWd('2026-12-01')).toBe('12/1(화)');
+		expect(kstStamp('2026-12-01T10:05:00Z')).toBe('12/1(화) 19:05 KST');
+		expect(kstStamp('nope')).toBeNull();
 	});
 });

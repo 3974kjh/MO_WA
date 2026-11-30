@@ -21,6 +21,23 @@
 	const loadBar = () => barChunk.load();
 	const loadLine = () => lineChunk.load();
 	import StockTrigger from '$lib/components/stocks/StockTrigger.svelte';
+	import LazyBlock from '$lib/components/stocks/profile/LazyBlock.svelte';
+	import ProfileMetrics from '$lib/components/stocks/profile/ProfileMetrics.svelte';
+	import ProfilePlan from '$lib/components/stocks/profile/ProfilePlan.svelte';
+	import ProfileProduct from '$lib/components/stocks/profile/ProfileProduct.svelte';
+	import ProfileRationale from '$lib/components/stocks/profile/ProfileRationale.svelte';
+	import ProfileResearch from '$lib/components/stocks/profile/ProfileResearch.svelte';
+	import ProfileSchedule from '$lib/components/stocks/profile/ProfileSchedule.svelte';
+	import ProfileSources from '$lib/components/stocks/profile/ProfileSources.svelte';
+	import ProfileViews from '$lib/components/stocks/profile/ProfileViews.svelte';
+	import Clock from '@lucide/svelte/icons/clock';
+	import { dateWd, kstStamp, type StockProfilePayload } from '$lib/stocks/profile';
+	// 묶음5b 종목 리포트 차트: MA·볼린저·누적 수익률 계산까지 브라우저 지연 청크(서버 CPU 보호)
+	const priceChunk = lazyImport(
+		() => import('$lib/components/stocks/profile/ProfilePriceChart.svelte')
+	);
+	const relChunk = lazyImport(() => import('$lib/components/stocks/profile/RelReturnChart.svelte'));
+	const finChunk = lazyImport(() => import('$lib/components/stocks/profile/QuarterBars.svelte'));
 	import Icon from '$lib/components/ui/Icon.svelte';
 	import ChartColumn from '@lucide/svelte/icons/chart-column';
 	import ChartLine from '@lucide/svelte/icons/chart-line';
@@ -37,6 +54,7 @@
 		ALIGNMENT_LABEL,
 		analysisHref,
 		isStale,
+		kstToday,
 		latestBySlug,
 		LENS_LABEL,
 		marketLabel,
@@ -53,6 +71,39 @@
 	let full = $derived(data as Full);
 	const OPINION = { buy: '매수', hold: '중립', sell: '매도' } as const;
 	const reload = () => location.reload();
+	// 묶음5b: 종목 리포트(없음·테이블 적용 전 = 'none', B-6)
+	let prof = $derived(
+		data.portfolioOnly
+			? ({ status: 'none' } as const)
+			: (full.profile ?? ({ status: 'none' } as const))
+	);
+	let pp = $derived<StockProfilePayload | null>(prof.status === 'ok' ? prof.profile.payload : null);
+	let memoOpen = $state(false);
+	type FlowPt = { as_of: string; foreign_net_buy: number | null; inst_net_buy: number | null };
+	const seriesFlows = (series: Full['series']): FlowPt[] =>
+		series.filter((s) => s.foreign_net_buy != null || s.inst_net_buy != null).slice(-10);
+	const profileFlows = (flows: StockProfilePayload['flows']): FlowPt[] =>
+		[...flows]
+			.sort((a, b) => a.date.localeCompare(b.date))
+			.slice(-5)
+			.map((f) => ({ as_of: f.date, foreign_net_buy: f.foreign_net, inst_net_buy: f.inst_net }));
+	type Pos = Full['positions'][number];
+	/** 기준선 하나: 보유 = 평균 단가, 미보유 = 감시 가격(§21-4) */
+	function chartRef(
+		hold: Pos | undefined,
+		pos: Pos | undefined,
+		state: string,
+		ccy: 'KRW' | 'USD'
+	): { v: number; label: string } | undefined {
+		if (hold) {
+			return hold.avg_price != null
+				? { v: hold.avg_price, label: `평균 단가 ${unitPrice(hold.avg_price, ccy)}` }
+				: undefined;
+		}
+		return state !== 'watch' && pos?.trigger_price != null
+			? { v: pos.trigger_price, label: `감시 가격 ${unitPrice(pos.trigger_price, ccy)}` }
+			: undefined;
+	}
 	let range = $state<'m' | 'all'>('all');
 	let who = $state<'f' | 'i'>('f');
 	let journalHref = $derived(
@@ -186,6 +237,14 @@
 				{:else if i.is_watchlist}<Badge>관심</Badge>{/if}
 			</span>
 			<h2>{i.name} <span class="code">{i.ticker}</span></h2>
+			{#if pp && prof.status === 'ok'}
+				<p class="rstamp" data-testid="profile-stamp">
+					{#if pp.stance}<span class="nchip">{pp.stance.label}</span>{/if}
+					<span class="muted text-xs"
+						>리포트 {kstStamp(prof.profile.generated_at) ?? dateWd(prof.profile.as_of)}</span
+					>
+				</p>
+			{/if}
 		</div>
 		<div class="px">
 			<b class="num big"
@@ -202,6 +261,22 @@
 			>
 		</div>
 	</header>
+	{#if prof.status === 'ok' && prof.stale}
+		<div class="pbanner text-sm" role="status" data-testid="profile-stale">
+			<Icon icon={Clock} size={16} />
+			<span
+				>리포트가 {kstStamp(prof.profile.generated_at) ?? dateWd(prof.profile.as_of)} 기준이에요. 최신
+				갱신이 아직 없어요.</span
+			>
+		</div>
+	{:else if prof.status === 'error'}
+		<div class="pbanner text-sm" role="alert" data-testid="profile-error">
+			<span>리포트를 불러오지 못했어요</span>
+			<button type="button" class="rl btn preset-outlined-surface-500" onclick={reload}
+				>다시 시도하기</button
+			>
+		</div>
+	{/if}
 	<div class="acts">
 		{#if latest}
 			<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- analysisHref: 앱 고정 경로(/analyses/[slug]) -->
@@ -226,16 +301,41 @@
 		>
 	</div>
 	<nav class="jump" aria-label="이 화면 안에서 이동">
-		<a href="#c-price">시세</a><a href="#c-hold">{hold ? '내 보유' : '감시 가격'}</a><a
-			href="#c-rel">관련 기록</a
-		><a href="#c-target">목표가</a><a href="#c-flow">수급</a><a href="#c-metric">지표</a>
+		{#if pp}
+			<a href="#c-price">차트</a><a href="#c-metric">지표</a><a href="#c-plan">계획</a><a
+				href="#c-memo">메모</a
+			><a href="#c-fin">{pp.product || i.asset_type === 'etf' ? '상품 정보' : '실적'}</a><a
+				href="#c-schedule">일정</a
+			>
+		{:else}
+			<a href="#c-price">시세</a><a href="#c-hold">{hold ? '내 보유' : '감시 가격'}</a><a
+				href="#c-rel">관련 기록</a
+			><a href="#c-target">목표가</a><a href="#c-flow">수급</a><a href="#c-metric">지표</a>
+		{/if}
 	</nav>
 
 	<div class="grid">
 		<div class="col">
-			<div id="c-price" class="o1">
+			<div id="c-price" class="m2">
 				<Card title="시세">
-					{#if full.seriesError}
+					{#if pp && pp.ohlcv.rows.length >= 5}
+						<LazyBlock
+							load={priceChunk.load}
+							height={340}
+							props={{
+								rows: pp.ohlcv.rows,
+								currency: pp.header.currency,
+								name: i.name,
+								refLine: chartRef(hold, pos, t.state, ccy)
+							}}
+						/>
+						<p class="hint">
+							리포트 {dateWd(prof.status === 'ok' ? prof.profile.as_of : '')} 기준 일봉 · 단위 {pp
+								.header.currency === 'USD'
+								? '달러'
+								: '원'}
+						</p>
+					{:else if full.seriesError}
 						{@render fail()}
 					{:else if full.series.length === 0}
 						<EmptyState
@@ -265,7 +365,54 @@
 					{/if}
 				</Card>
 			</div>
-			<div id="c-flow" class="o5">
+			<div id="c-metric" class="m3">
+				<Card title="지표">
+					{#if pp && pp.metrics.length}
+						<ProfileMetrics metrics={pp.metrics} />
+					{:else if pp}
+						<p class="muted text-sm">이번 리포트에는 지표가 없어요</p>
+					{:else}
+						{@render none(
+							ChartLine,
+							'지표가 아직 없어요',
+							'지표 자료가 연결되면 여기에 보여 줘요.'
+						)}
+					{/if}
+				</Card>
+			</div>
+			{#if pp && pp.ohlcv.rows.length >= 2}
+				<div id="c-relret" class="m6">
+					<Card title="상대수익률·지수 비교" sub="최근 12개월">
+						<LazyBlock
+							load={relChunk.load}
+							height={300}
+							props={{ rows: pp.ohlcv.rows, bench: pp.bench[0] ?? null, name: i.name }}
+						/>
+					</Card>
+				</div>
+			{/if}
+			{#if pp}
+				<div id="c-fin" class="m7">
+					{#if pp.product || (i.asset_type === 'etf' && !pp.financials?.quarter)}
+						<Card title="상품 정보">
+							<ProfileProduct product={pp.product ?? { fields: [], lines: [] }} />
+						</Card>
+					{:else}
+						<Card title="실적" sub="분기">
+							{#if pp.financials?.quarter && pp.financials.quarter.rows.length}
+								<LazyBlock
+									load={finChunk.load}
+									height={290}
+									props={{ table: pp.financials.quarter }}
+								/>
+							{:else}
+								<p class="muted text-sm">이번 리포트에는 실적이 없어요</p>
+							{/if}
+						</Card>
+					{/if}
+				</div>
+			{/if}
+			<div id="c-flow" class="m8">
 				<Card title="수급" sub="외국인·기관 순매수">
 					{#if full.seriesError}
 						{@render fail('수급 자료를 불러오지 못했어요')}
@@ -275,19 +422,23 @@
 							'미국 종목은 수급 자료가 없어요',
 							'외국인·기관 순매수는 국내 종목만 제공돼요.'
 						)}
+					{:else if pp && pp.flows.length}
+						{@render flowCard(profileFlows(pp.flows), true)}
 					{:else}
-						{@render flowCard()}
+						{@render flowCard(seriesFlows(full.series), false)}
 					{/if}
 				</Card>
 			</div>
-			<div id="c-metric" class="o6">
-				<Card title="지표">
-					{@render none(ChartLine, '지표가 아직 없어요', '지표 자료가 연결되면 여기에 보여 줘요.')}
-				</Card>
-			</div>
+			{#if pp}
+				<div id="c-research" class="m10">
+					<Card title="증권사 리포트" sub="최근 순">
+						<ProfileResearch research={pp.research} currency={pp.header.currency} />
+					</Card>
+				</div>
+			{/if}
 		</div>
 		<div class="col">
-			<div id="c-hold" class="o2">
+			<div id="c-hold" class="m1">
 				<Card title={hold ? '내 보유' : '감시 가격'}>
 					{#snippet aside()}<a class="pf text-sm" href={resolve('/portfolio')}>포트폴리오 →</a
 						>{/snippet}
@@ -366,29 +517,49 @@
 					{/if}
 				</Card>
 			</div>
-			<div id="c-rel" class="o3">
-				<Card title="관련 기록" sub="이 종목이 나온 리포트·일지·브리핑">
-					{@render related()}
-				</Card>
-			</div>
-			<div id="c-target" class="o4">
-				<Card title="목표가 이력" sub="최근 순">
-					{#if full.targetsError}
-						{@render fail()}
-					{:else if full.targets.length === 0}
-						{@render none(
-							Target,
-							'목표가 기록이 없어요',
-							'기업분석 리포트에서 목표가를 제시하면 여기에 쌓여요.'
-						)}
-					{:else}
-						{@render targetCard(price)}
-					{/if}
-				</Card>
-			</div>
-			<div class="o7">
+			{#if pp}
+				<div id="c-plan" class="m4">
+					<Card title="매수 계획">
+						<ProfilePlan plan={pp.plan} currency={pp.header.currency} />
+					</Card>
+				</div>
+			{/if}
+			<div id="c-memo" class="m5">
 				<Card title="종목 메모" sub="최근 분석 기준">
-					{#if full.memo}
+					{#if pp}
+						{#if pp.stance}
+							<p class="stance text-sm">
+								<span class="nchip">{pp.stance.label}</span>{#if pp.stance.source}<span class="hint"
+										>({pp.stance.source})</span
+									>{/if}
+							</p>
+						{/if}
+						{#if pp.memo}
+							<p class="pmemo" class:clamp={!memoOpen}>{pp.memo}</p>
+							{#if pp.memo.length > 120}
+								<button
+									type="button"
+									class="more text-sm"
+									aria-expanded={memoOpen}
+									onclick={() => (memoOpen = !memoOpen)}>{memoOpen ? '접기' : '더 보기'}</button
+								>
+							{/if}
+						{/if}
+						{#if full.memo?.reason}
+							<dl class="ctx">
+								<div>
+									<dt>이유</dt>
+									<dd>
+										{full.memo.reason}{#if full.memo.reasonSource}<span class="hint"
+												>({full.memo.reasonSource})</span
+											>{/if}
+									</dd>
+								</div>
+							</dl>
+						{/if}
+						<h3 class="sub-h">시장관</h3>
+						<ProfileViews views={pp.views} />
+					{:else if full.memo}
 						{@const m = full.memo}
 						<dl class="ctx">
 							{#if m.reason}
@@ -424,8 +595,47 @@
 					{/if}
 				</Card>
 			</div>
+			{#if pp}
+				<div id="c-schedule" class="m9">
+					<Card title="일정">
+						<ProfileSchedule schedule={pp.schedule} today={kstToday()} />
+					</Card>
+				</div>
+			{/if}
+			<div id="c-target" class="m11">
+				<Card title="목표가 이력" sub="최근 순">
+					{#if full.targetsError}
+						{@render fail()}
+					{:else if full.targets.length === 0}
+						{@render none(
+							Target,
+							'목표가 기록이 없어요',
+							'기업분석 리포트에서 목표가를 제시하면 여기에 쌓여요.'
+						)}
+					{:else}
+						{@render targetCard(price)}
+					{/if}
+				</Card>
+			</div>
+			<div id="c-rel" class="m12">
+				<Card title="관련 기록" sub="이 종목이 나온 리포트·일지·브리핑">
+					{@render related()}
+				</Card>
+			</div>
 		</div>
 	</div>
+	{#if pp && prof.status === 'ok'}
+		<div class="bottom">
+			<Card>
+				<ProfileRationale rationale={pp.rationale} />
+			</Card>
+			<ProfileSources
+				sources={pp.sources}
+				generatedAt={prof.profile.generated_at}
+				ticker={i.ticker}
+			/>
+		</div>
+	{/if}
 {/if}
 
 <!-- 보조 카드의 작은 빈 상태(DS §7-15 v1.7.5): 아이콘 + 한 줄 제목 + 한 줄 설명 -->
@@ -513,10 +723,7 @@
 	{/if}
 {/snippet}
 
-{#snippet flowCard()}
-	{@const pts = full.series
-		.filter((s) => s.foreign_net_buy != null || s.inst_net_buy != null)
-		.slice(-10)}
+{#snippet flowCard(pts: FlowPt[], fromReport: boolean)}
 	{#if pts.length === 0}
 		{@render none(
 			ChartColumn,
@@ -551,7 +758,8 @@
 		/>
 		<p class="hint">
 			최근 {pts.length}거래일 · 순매수(+) 빨강 ▲ / 순매도(−) 파랑 ▼ · 단위는 기록된 값 그대로 ·
-			{shortDate(pts.at(-1)!.as_of)}까지 기록
+			{shortDate(pts.at(-1)!.as_of)}까지 기록{#if fromReport && prof.status === 'ok'}
+				· 리포트 {dateWd(prof.profile.as_of)} 기준{/if}
 		</p>
 		<dl class="kv">
 			<div>
@@ -728,9 +936,10 @@
 		font-size: var(--text-sm);
 		font-weight: 500;
 	}
+	/* 묶음5b B-2: PC 8:4 · 태블릿 6:6 · 모바일 1열(아래 순서 m1~m12) */
 	.grid {
 		display: grid;
-		grid-template-columns: minmax(0, 1fr) 380px;
+		grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
 		gap: 16px;
 		align-items: start;
 	}
@@ -877,11 +1086,6 @@
 	.ctx div:first-child {
 		border-top: 0;
 	}
-	@media (max-width: 1279px) {
-		.grid {
-			grid-template-columns: minmax(0, 1fr) 340px;
-		}
-	}
 	@media (max-width: 1023px) {
 		.grid {
 			grid-template-columns: 1fr 1fr;
@@ -902,32 +1106,117 @@
 		.col {
 			display: contents;
 		}
-		.o1 {
+		.m1 {
 			order: 1;
 		}
-		.o2 {
+		.m2 {
 			order: 2;
 		}
-		.o3 {
+		.m3 {
 			order: 3;
 		}
-		.o4 {
+		.m4 {
 			order: 4;
 		}
-		.o5 {
+		.m5 {
 			order: 5;
 		}
-		.o6 {
+		.m6 {
 			order: 6;
 		}
-		.o7 {
+		.m7 {
 			order: 7;
+		}
+		.m8 {
+			order: 8;
+		}
+		.m9 {
+			order: 9;
+		}
+		.m10 {
+			order: 10;
+		}
+		.m11 {
+			order: 11;
+		}
+		.m12 {
+			order: 12;
 		}
 		.qhead {
 			align-items: flex-start;
 		}
 		.px {
 			align-items: flex-start;
+		}
+	}
+	.bottom {
+		display: flex;
+		flex-direction: column;
+		gap: 12px;
+		margin-top: 16px;
+	}
+	.rstamp {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+		align-items: center;
+		margin: 6px 0 0;
+	}
+	.nchip {
+		display: inline-block;
+		padding: 2px 10px;
+		border-radius: 999px;
+		background: var(--color-surface-2);
+		color: var(--color-text);
+		font-size: var(--text-sm);
+		font-weight: 600;
+	}
+	.pbanner {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 8px;
+		align-items: center;
+		margin: 12px 0 0;
+		padding: 10px 14px;
+		border-radius: 10px;
+		background: var(--color-surface-2);
+		color: var(--color-text);
+	}
+	.stance {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+		align-items: center;
+		margin: 0 0 8px;
+	}
+	.pmemo {
+		margin: 0;
+		white-space: pre-line;
+		line-height: 1.6;
+	}
+	.pmemo.clamp {
+		display: -webkit-box;
+		overflow: hidden;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 3;
+		line-clamp: 3;
+	}
+	.more {
+		min-height: 40px;
+		padding: 0;
+		background: none;
+		border: 0;
+		color: var(--color-accent);
+	}
+	.sub-h {
+		margin: 12px 0 4px;
+		color: var(--color-muted);
+		font-size: var(--text-sm);
+		font-weight: 600;
+	}
+	@media (max-width: 639px) {
+		.grid {
+			gap: 12px;
 		}
 	}
 </style>

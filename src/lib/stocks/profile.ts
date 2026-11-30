@@ -11,7 +11,15 @@ export const STOCK_PROFILE_MAX_BYTES = 98_304;
 export const METRIC_UNITS = ['KRW', 'USD', '%', 'x', 'pp', 'shares', ''] as const;
 export const BENCH_KEYS = ['KOSPI', 'KOSDAQ', 'SP500', 'NASDAQ'] as const;
 export const SCHEDULE_KINDS = ['earnings', 'dividend', 'meeting', 'event', 'other'] as const;
-export const VIEW_LENSES = ['social', 'corporate', 'policy', 'institution', 'rates', 'fx', 'industry'] as const;
+export const VIEW_LENSES = [
+	'social',
+	'corporate',
+	'policy',
+	'institution',
+	'rates',
+	'fx',
+	'industry'
+] as const;
 export const VIEW_STATUSES = ['일치', '부분일치', '상충', '판단보류'] as const;
 
 export type BenchKey = (typeof BENCH_KEYS)[number];
@@ -86,7 +94,12 @@ export type StockProfilePayload = {
 		triggers: Array<{ price: number; direction: 'above' | 'below'; label: string }>;
 	} | null;
 	rationale: Array<{ heading: string; paragraphs: string[] }>;
-	sources: Array<{ label: string; publisher: string | null; accessed_at: string | null; url: string | null }>;
+	sources: Array<{
+		label: string;
+		publisher: string | null;
+		accessed_at: string | null;
+		url: string | null;
+	}>;
 	disclaimer: string | null;
 };
 
@@ -134,7 +147,10 @@ function isWeekendIso(iso: string): boolean {
  * 직전 영업일 19:00 KST(epoch ms). 영업일 = 평일이고 isHoliday가 false인 날.
  * '직전'은 오늘(KST)보다 앞선 날 — 오늘 19시 갱신 전후와 상관없이 하루 여유를 둔다(송신 재시도 21시까지).
  */
-export function staleThresholdMs(nowMs: number, isHoliday: (iso: string) => boolean = () => false): number {
+export function staleThresholdMs(
+	nowMs: number,
+	isHoliday: (iso: string) => boolean = () => false
+): number {
 	let day = isoOf(nowMs + KST_MS);
 	for (let i = 0; i < 15; i++) {
 		day = isoOf(Date.parse(`${day}T00:00:00Z`) - 86_400_000);
@@ -190,7 +206,9 @@ export function bollinger(
 /** 시작점 0% 누적 수익률(%). 첫 유효값이 없으면 전부 NaN. */
 export function cumulativeReturn(values: ReadonlyArray<number | null>): number[] {
 	const base = values.find((v): v is number => v != null && Number.isFinite(v) && v > 0);
-	return values.map((v) => (base == null || v == null || !Number.isFinite(v) ? NaN : (v / base - 1) * 100));
+	return values.map((v) =>
+		base == null || v == null || !Number.isFinite(v) ? NaN : (v / base - 1) * 100
+	);
 }
 
 /** 마지막 행 기준 N거래일 전 대비 수익률(%). 행이 모자라면 null. */
@@ -214,7 +232,9 @@ function round(v: number | null, d = 2): number | null {
 }
 
 /** 보드 요약: 12M(또는 가진 만큼) 종목·지수 수익률과 차이(%p). */
-export function summarizeProfile(p: Pick<StockProfilePayload, 'stance' | 'ohlcv' | 'bench'>): StockProfileSummary {
+export function summarizeProfile(
+	p: Pick<StockProfilePayload, 'stance' | 'ohlcv' | 'bench'>
+): StockProfileSummary {
 	const closes = p.ohlcv.rows.map((r) => r[4]);
 	const b = p.bench[0] ?? null;
 	const span = Math.min(PERIOD_DAYS['12M'], closes.length - 1);
@@ -249,4 +269,74 @@ export function dashboardHref(ticker: string): string | null {
 	return /^(\d{6}|[A-Z]{1,5}([.-][A-Z]{1,2})?)$/.test(ticker)
 		? `https://3974kjh.github.io/finance-dashboard/#stock-${ticker}`
 		: null;
+}
+
+/* ---------------- 표기 ---------------- */
+
+const WD = '일월화수목금토';
+
+/** `2026-12-01` → `12/1(화)` (달력 값 그대로, 시간대 해석 없음) */
+export function dateWd(iso: string): string {
+	const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
+	if (!m) return iso;
+	return `${+m[2]}/${+m[3]}(${WD[new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).getUTCDay()]})`;
+}
+
+/** 오프셋 있는 시각 → `12/1(화) 19:05 KST`. 해석 못 하면 null. */
+export function kstStamp(ts: string): string | null {
+	const t = Date.parse(ts);
+	if (!Number.isFinite(t)) return null;
+	const k = new Date(t + KST_MS).toISOString();
+	return `${dateWd(k.slice(0, 10))} ${k.slice(11, 16)} KST`;
+}
+
+/* ---------------- 읽기 정규화(웹) ---------------- */
+
+const arr = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
+const obj = (v: unknown): Record<string, unknown> | null =>
+	v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+
+/**
+ * DB에서 읽은 payload를 화면이 안전하게 쓰도록 모양만 맞춘다(쓰기 경로가 zod로 검증하지만 방어적으로).
+ * header가 없거나 가격이 숫자가 아니면 null → 화면은 '리포트 없음'처럼 다룬다.
+ */
+export function normalizePayload(raw: unknown): StockProfilePayload | null {
+	const p = obj(raw);
+	const h = obj(p?.header);
+	if (!p || !h || typeof h.price !== 'number' || (h.currency !== 'KRW' && h.currency !== 'USD'))
+		return null;
+	const ohlcv = obj(p.ohlcv);
+	const fin = obj(p.financials);
+	const product = obj(p.product);
+	const plan = obj(p.plan);
+	const table = (t: unknown): FinancialTable | null => {
+		const o = obj(t);
+		return o ? { periods: arr(o.periods), rows: arr(o.rows) } : null;
+	};
+	return {
+		role: p.role === 'hold' ? 'hold' : 'watch',
+		header: h as StockProfilePayload['header'],
+		stance: (obj(p.stance) as StockProfilePayload['stance']) ?? null,
+		memo: typeof p.memo === 'string' ? p.memo : null,
+		metrics: arr(p.metrics),
+		ohlcv: { rows: arr<OhlcvRow>(ohlcv?.rows).filter((r) => Array.isArray(r) && r.length === 6) },
+		bench: arr(p.bench),
+		flows: arr(p.flows),
+		financials: fin ? { quarter: table(fin.quarter), annual: table(fin.annual) } : null,
+		product: product ? { fields: arr(product.fields), lines: arr(product.lines) } : null,
+		schedule: arr(p.schedule),
+		research: arr(p.research),
+		views: arr(p.views),
+		plan: plan
+			? ({
+					...plan,
+					fields: arr(plan.fields),
+					steps: arr(plan.steps),
+					triggers: arr(plan.triggers)
+				} as StockProfilePayload['plan'])
+			: null,
+		rationale: arr(p.rationale),
+		sources: arr(p.sources),
+		disclaimer: typeof p.disclaimer === 'string' ? p.disclaimer : null
+	};
 }
