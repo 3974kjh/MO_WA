@@ -191,25 +191,11 @@ describe('헤딩 id·목차·표·지시문·용어', () => {
 	});
 });
 
-describe('성능 (Workers CPU 한도)', () => {
-	it('40KB 브리핑 렌더 회귀 경보: 가장 빠른 회차 50ms·중앙값 100ms 미만', () => {
+describe('40KB 브리핑 픽스처', () => {
+	// 시간 한도(회귀 경보)는 부하에 민감해 기본 스위트에서 뺐다(리뷰 I-10): pnpm test:perf → render.perf.spec.ts
+	it('40KB 이상이고 A/B 구분까지 렌더된다', () => {
 		const src = largeBriefing();
 		expect(new TextEncoder().encode(src).length).toBeGreaterThanOrEqual(40 * 1024);
-		for (let i = 0; i < 3; i++) renderReport(src, { glossary: GLOSSARY }); // 워밍업(JIT)
-		const times: number[] = [];
-		for (let i = 0; i < 9; i++) {
-			const t0 = performance.now();
-			const r = renderReport(src, { glossary: GLOSSARY });
-			times.push(performance.now() - t0);
-			expect(r.hasSplit).toBe(true);
-		}
-		times.sort((a, b) => a - b);
-		const [min, median, max] = [times[0], times[4], times[8]];
-		process.stdout.write(
-			`[FE-15] 40KB render min ${min.toFixed(1)}ms · median ${median.toFixed(1)}ms · max ${max.toFixed(1)}ms\n`
-		);
-		// 병렬 테스트 워커 간섭이 있어 '가장 빠른 회차'로 한도(50ms)를 보고, 중앙값은 넉넉한 회귀 경보로만 쓴다.
-		expect(min).toBeLessThan(50);
-		expect(median).toBeLessThan(100);
+		expect(renderReport(src, { glossary: GLOSSARY }).hasSplit).toBe(true);
 	});
 });

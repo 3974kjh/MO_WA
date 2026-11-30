@@ -14,6 +14,7 @@
 		"lint": "prettier --check . && eslint . && node scripts/check-no-dark-variant.mjs",
 		"format": "prettier --write .",
 		"test:unit": "vitest",
+		"test:perf": "MOWA_PERF=1 vitest run --project perf",
 		"test": "npm run test:unit -- --run && npm run test:e2e",
 		"test:e2e": "playwright install && playwright test",
 		"docs:mcp-tools": "node scripts/generate-mcp-tools-docs.mjs",

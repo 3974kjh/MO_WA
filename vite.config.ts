@@ -28,9 +28,24 @@ export default defineConfig({
 					name: 'server',
 					environment: 'node',
 					include: ['src/**/*.{test,spec}.{js,ts}', 'scripts/**/*.{test,spec}.{js,ts,mjs}'],
-					exclude: ['src/**/*.svelte.{test,spec}.{js,ts}']
+					// *.perf.spec.ts: 부하에 민감한 시간 경보 — 기본 스위트에서 빼고 `pnpm test:perf`로만(리뷰 I-10)
+					exclude: ['src/**/*.svelte.{test,spec}.{js,ts}', 'src/**/*.perf.spec.ts']
 				}
-			}
+			},
+			...(process.env.MOWA_PERF === '1'
+				? [
+						{
+							extends: './vite.config.ts',
+							test: {
+								name: 'perf',
+								environment: 'node',
+								include: ['src/**/*.perf.spec.ts'],
+								// 한 번 튄 측정은 다시 잰다(최대 2회 더). 그래도 넘으면 실제 회귀로 본다
+								retry: 2
+							}
+						}
+					]
+				: [])
 		]
 	}
 });
