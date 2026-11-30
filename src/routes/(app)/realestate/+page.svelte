@@ -43,6 +43,11 @@
 	});
 	/** 옛 딥링크 ?c=(점수 근거 시트). 시트를 닫았으면 이 항목에선 다시 열지 않는다 */
 	let cq = $derived(st?.noC ? null : data.query.c);
+	/**
+	 * 지도 탭이 처음 고를 단지. 화면이 고쳐 쓴 항목(st)은 그 선택만 따른다 — 해제(sel=null)한 뒤 떠났다 뒤로 와도
+	 * 옛 딥링크 ?c=로 되살아나지 않는다(리뷰 Nit-D).
+	 */
+	let mapInitialId = $derived(st ? st.sel : (selq.sel ?? cq));
 
 	const base = resolve('/(app)/realestate');
 	/** 하위 탭 링크: 단지 탭끼리는 지금 선택(sel)을 이어 간다 */
@@ -176,7 +181,7 @@
 			items={data.items}
 			mapKeyId={data.mapKeyId}
 			asOfText={data.priceAsOf ? `${data.priceAsOf} 기준` : ''}
-			initialId={selq.sel ?? cq}
+			initialId={mapInitialId}
 			arrive={selq.go}
 			onsel={syncSel}
 			{watchHref}

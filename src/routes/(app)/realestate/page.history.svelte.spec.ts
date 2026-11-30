@@ -198,4 +198,25 @@ describe('리뷰 M-1: 선택 ↔ 주소·history (처음 주소에 sel 없음)',
 		expect(addr().get('c')).toBeNull();
 		r.unmount();
 	});
+
+	it('Nit-D: 지도 탭 옛 딥링크 ?c=에서 선택을 해제하고 떠났다 뒤로 오면 다시 선택되지 않는다', async () => {
+		const r = await start(`/realestate?tab=map&c=${ID2}`);
+		expect(pressed()).toEqual([ID2]);
+		// 해제: 선택 단지의 등급을 끄면 선택이 풀린다 → 등급을 다시 켠다
+		const chips = () => [...document.querySelectorAll('.rm-lc')] as HTMLButtonElement[];
+		for (const c of chips()) {
+			if (pressed().length === 0) break;
+			c.click();
+			await settle();
+		}
+		expect(pressed()).toEqual([]);
+		for (const c of chips()) if (c.getAttribute('aria-pressed') === 'false') c.click();
+		await settle();
+		expect(pressed()).toEqual([]);
+		expect(addr().get('sel')).toBeNull();
+		await follow(r, subnav('brief'));
+		await back(r);
+		expect(pressed()).toEqual([]);
+		r.unmount();
+	});
 });
