@@ -21,7 +21,9 @@ const repoMock = vi.hoisted(() => ({
 	loadDashboardValuation: vi.fn(),
 	getLatestIndicator: vi.fn(),
 	getEquityReportBySlug: vi.fn(),
-	listInstrumentNamesByTicker: vi.fn()
+	listInstrumentNamesByTicker: vi.fn(),
+	getStockProfile: vi.fn(),
+	listStockProfileSummaries: vi.fn()
 }));
 vi.mock('$lib/server/repo', () => repoMock);
 const bodyMock = vi.hoisted(() => ({ readBriefingBody: vi.fn(async () => null) }));
@@ -80,6 +82,9 @@ beforeEach(() => {
 	repoMock.getLatestIndicator.mockResolvedValue(ok(null));
 	repoMock.listStockInstruments.mockResolvedValue(ok([]));
 	repoMock.listInstrumentNamesByTicker.mockResolvedValue(ok([]));
+	// 묶음5b: 기본은 테이블 적용 전(missing) — 기존 화면 그대로여야 한다
+	repoMock.getStockProfile.mockResolvedValue({ data: null, error: null, missing: true });
+	repoMock.listStockProfileSummaries.mockResolvedValue({ data: [], error: null, missing: true });
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -257,5 +262,75 @@ describe('FE-11 /analyses/[slug] load (결정 1)', () => {
 		const dd = await analysis('googl-005380', '?mode=detail');
 		expect(dd.mode).toBe('detail');
 		expect(bodyMock.readBriefingBody).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe('묶음5b 종목 리포트 load', () => {
+	const PAYLOAD = {
+		role: 'hold',
+		header: { price: 200000, currency: 'KRW' },
+		stance: { label: '보유 유지', source: null },
+		ohlcv: { rows: [['2026-11-30', 1, 2, 1, 2, 10]] },
+		sources: [{ label: 'x', publisher: null, accessed_at: null, url: null }]
+	};
+	it('테이블 적용 전(missing): 상세는 none, 보드는 열 없음 — 오류 아님', async () => {
+		repoMock.getStockInstrument.mockResolvedValueOnce(ok(INST));
+		const d = await detail('035420');
+		expect(d.profile).toEqual({ status: 'none' });
+		repoMock.listStockInstruments.mockResolvedValueOnce(ok([INST]));
+		const b = await board();
+		expect(b.error).toBeNull();
+		expect(b.profiles).toEqual({});
+	});
+	it('행 있음: ok + stale 판정, 보드는 종목코드별 칸', async () => {
+		repoMock.getStockInstrument.mockResolvedValueOnce(ok(INST));
+		repoMock.getStockProfile.mockResolvedValueOnce(
+			ok({
+				as_of: '2026-11-20',
+				generated_at: '2026-11-20T10:05:00Z',
+				schema_version: 1,
+				payload: PAYLOAD
+			})
+		);
+		const d = (await detail('035420')) as { profile: { status: string; stale?: boolean } };
+		expect(d.profile.status).toBe('ok');
+		expect(d.profile.stale).toBe(true);
+		repoMock.listStockInstruments.mockResolvedValueOnce(ok([INST]));
+		repoMock.listStockProfileSummaries.mockResolvedValueOnce(
+			ok([
+				{
+					instrument_id: 'i1',
+					as_of: '2026-11-20',
+					generated_at: '2026-11-20T10:05:00Z',
+					summary: { stance: '보유 유지', bench: 'KOSPI', rel12m_pp: 1 }
+				}
+			])
+		);
+		const b = (await board()) as { profiles: Record<string, { stance: string }> };
+		expect(b.profiles['035420'].stance).toBe('보유 유지');
+	});
+	it('payload 모양이 깨졌으면 none(화면 안 깨짐)', async () => {
+		repoMock.getStockInstrument.mockResolvedValueOnce(ok(INST));
+		repoMock.getStockProfile.mockResolvedValueOnce(
+			ok({
+				as_of: '2026-11-20',
+				generated_at: '2026-11-20T10:05:00Z',
+				schema_version: 1,
+				payload: { header: 'x' }
+			})
+		);
+		expect((await detail('035420')).profile).toEqual({ status: 'none' });
+	});
+	it('읽기 실패: 상세는 error(원문 노출 없음), 보드는 열만 숨김', async () => {
+		repoMock.getStockInstrument.mockResolvedValueOnce(ok(INST));
+		repoMock.getStockProfile.mockResolvedValueOnce(fail(null));
+		const d = await detail('035420');
+		expect(d.profile).toEqual({ status: 'error' });
+		expect(JSON.stringify(d)).not.toContain('db down');
+		repoMock.listStockInstruments.mockResolvedValueOnce(ok([INST]));
+		repoMock.listStockProfileSummaries.mockResolvedValueOnce(fail([]));
+		const b = await board();
+		expect(b.error).toBeNull();
+		expect(b.profiles).toEqual({});
 	});
 });
