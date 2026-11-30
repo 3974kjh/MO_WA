@@ -112,9 +112,9 @@ type Grouped = { pre: HtmlChunk | null; parts: Part[] };
 
 const chunkOf = (a: HtmlChunk['a']): HtmlChunk => ({ a, b: EMPTY, hasSplit: false });
 
-/** 렌더 결과·캐시: 최상위 자식 범위만 고른다(재살균 없음, M-2) */
-function groupRendered(report: RenderedReport): Grouped {
-	const sl = sanitizedTopLevelSlices(report.a);
+/** 렌더 결과·캐시 한 덩어리(a 또는 b): 최상위 자식 범위만 고른다(재살균 없음, M-2). idPrefix: 부록 h3 id 접두(Info-9) */
+function groupRenderedHtml(html: RenderedReport['a'], idPrefix?: string): Grouped {
+	const sl = sanitizedTopLevelSlices(html);
 	const kids = sl.children;
 	const blank = (i: number) => kids[i].tag === null && kids[i].text.trim() === '';
 	const range = (from: number, to: number) => {
@@ -122,7 +122,7 @@ function groupRendered(report: RenderedReport): Grouped {
 		let b = to;
 		while (a < b && blank(a)) a++;
 		while (b > a && blank(b - 1)) b--;
-		return chunkOf(sl.slice(a, b));
+		return chunkOf(sl.slice(a, b, idPrefix === undefined ? undefined : { idPrefix }));
 	};
 	const heads: number[] = [];
 	kids.forEach((k, i) => k.tag === 'h2' && heads.push(i));
@@ -147,6 +147,24 @@ function groupRendered(report: RenderedReport): Grouped {
 	let hasPre = false;
 	for (let i = 0; i < firstHead; i++) if (kids[i].text.trim() !== '') hasPre = true;
 	return { pre: hasPre ? range(0, firstHead) : null, parts };
+}
+
+/** B 덩어리에서 첫 절 제목 앞 글(‘# B. 상세 근거’ H1 아래 머리말)을 담는 절의 제목. H1 글자는 렌더러가 버리므로 고정 */
+export const SPLIT_B_PRE_TITLE = 'B. 상세 근거';
+
+/**
+ * 렌더 결과·캐시: A/B 분리(hasSplit, render.ts splitParts)면 a 뒤에 b를 이어 절로 나눈다(Info-8 — 예전엔 a만 써서 B가 사라짐).
+ * `## A-…`/`## B-…`형은 b가 h2로 시작해 그대로 절이 되고, `# A. 요약`/`# B. 상세 근거`형에서 b의 첫 h2 앞 글은 SPLIT_B_PRE_TITLE 절로.
+ * 렌더러가 한 문서의 a·b에 같은 used 집합으로 id를 매기므로 a·b 사이 id 충돌은 없다.
+ */
+function groupRendered(report: RenderedReport, idPrefix?: string): Grouped {
+	const ga = groupRenderedHtml(report.a, idPrefix);
+	if (!report.hasSplit) return ga;
+	const gb = groupRenderedHtml(report.b, idPrefix);
+	const bPre: Part[] = gb.pre
+		? [{ title: SPLIT_B_PRE_TITLE, body: () => gb.pre!, bodyBeforeSub: () => gb.pre! }]
+		: [];
+	return { pre: ga.pre, parts: [...ga.parts, ...bPre, ...gb.parts] };
 }
 
 /** 평문 대체: `<p>## 제목<br>…</p>`를 나눠 다시 묶고 재살균 */
@@ -176,13 +194,13 @@ function groupPlain(report: RenderedReport): Grouped {
 	};
 }
 
-const grouped = (report: RenderedReport) =>
-	report.fallback === 'plain-text' ? groupPlain(report) : groupRendered(report);
+const grouped = (report: RenderedReport, idPrefix?: string) =>
+	report.fallback === 'plain-text' ? groupPlain(report) : groupRendered(report, idPrefix);
 const isProfileTitle = (title: string) =>
 	sectionKey(title).n === null && stripEmoji(title).trim() === PROFILE_SECTION_TITLE;
 
 /**
- * 렌더 결과(a만; principles는 hasSplit=false)를 절로 나눈다.
+ * 렌더 결과를 절로 나눈다(A/B 분리면 a+b, Info-8).
  * opts.changed: 지난 판 보기에서 현행과 다른 절 키(sectionKey) 목록.
  */
 export function shapePrinciplesDoc(
@@ -220,12 +238,16 @@ export function shapePrinciplesDoc(
 /**
  * 부록용(Q-P1): 출처 판의 렌더 결과에서 투자 성향 분석 절**만** 꺼낸다 — 한 번 파싱, 그 절만 조각으로
  * (다른 절은 조각으로 만들지 않음, review Info-1 CPU). 매매일지 템플릿(하위 제목부터 그 절 끝까지)은 뺀다.
+ * 조각 안 id는 APPENDIX_ID_PREFIX를 붙인다(현행 본문과 h3 id 중복 방지, Info-9).
  */
+export const APPENDIX_ID_PREFIX = 'apx-';
+
 export function profileAppendix(
 	report: RenderedReport
 ): { section: PrincipleSectionView; plain: boolean } | null {
 	const plain = report.fallback === 'plain-text';
-	const g = grouped(report).parts.find((x) => isProfileTitle(x.title));
+	// 다른 판에서 오는 부록: 조각 안 id(h3 `h-…`)에 접두사를 붙여 현행 본문 id와 겹치지 않게(Info-9)
+	const g = grouped(report, APPENDIX_ID_PREFIX).parts.find((x) => isProfileTitle(x.title));
 	if (!g) return null;
 	return {
 		plain,

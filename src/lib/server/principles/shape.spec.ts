@@ -10,7 +10,7 @@ import {
 import { renderPlainText } from '$lib/server/markdown/plainText';
 import { renderReport } from '$lib/server/markdown/render';
 import { sanitizedTopLevelSlices } from '$lib/server/markdown/cacheSlices';
-import { profileAppendix, shapePrinciplesDoc } from './shape';
+import { SPLIT_B_PRE_TITLE, profileAppendix, shapePrinciplesDoc } from './shape';
 
 const tags = (h: string, t: string) => [
 	(h.match(new RegExp(`<${t}[\\s>]`, 'g')) ?? []).length,
@@ -78,7 +78,86 @@ describe('IP-1 본문 절 나누기(렌더 캐시 조각, 새 태그 없음)', (
 			expect(a?.body.a).not.toContain('부록에서는 빠지는');
 			// 같은 절을 전체 분할로 얻은 것과 매매일지 앞까지 같다
 			const full = shapePrinciplesDoc(r).sections.find((s) => s.kind === 'appendix')!;
-			expect(String(full.body.a).startsWith(String(a?.body.a).slice(0, 200))).toBe(true);
+			// (부록 조각의 id에는 apx- 접두가 붙는다 — Info-9)
+			const unprefixed = String(a?.body.a).replaceAll('id="apx-', 'id="');
+			expect(String(full.body.a).startsWith(unprefixed.slice(0, 200))).toBe(true);
+		}
+	});
+	it('Info-8: A/B 분리(## A-/## B-)면 B 절도 나온다 — 글자 손실 없음', () => {
+		const md =
+			'## A-1 요약\n\n가나다\n\n## A-2 핵심\n\n라마\n\n## B-1 근거\n\n바사아\n\n### 세부\n\n자차';
+		const r = renderReport(md);
+		expect(r.hasSplit).toBe(true);
+		const doc = shapePrinciplesDoc(r);
+		expect(doc.sections.map((s) => s.title)).toEqual(['A-1 요약', 'A-2 핵심', 'B-1 근거']);
+		const all = doc.sections.map((s) => visibleText(String(s.body.a))).join('|');
+		for (const w of ['가나다', '라마', '바사아', '세부', '자차']) expect(all).toContain(w);
+		expect(new Set(doc.sections.map((s) => s.id)).size).toBe(3);
+	});
+	it('Info-8: # A. 요약 / # B. 상세 근거 형이면 B 머리말은 "B. 상세 근거" 절, 이어지는 번호 절도 나온다', () => {
+		const md =
+			'# A. 요약\n\n머리 글\n\n## 1. 첫 절\n\n하나\n\n# B. 상세 근거\n\nB 머리말 글\n\n## 2. 근거 절\n\n둘\n\n| 구분 | 값 |\n|---|---|\n| x | 1 |';
+		const r = renderReport(md);
+		expect(r.hasSplit).toBe(true);
+		const doc = shapePrinciplesDoc(r);
+		expect(doc.memo && visibleText(String(doc.memo.body.a))).toContain('머리');
+		expect(doc.sections.map((s) => [s.id, s.title])).toEqual([
+			['sec-1', '첫 절'],
+			['part-2', SPLIT_B_PRE_TITLE],
+			['sec-2', '근거 절']
+		]);
+		expect(visibleText(String(doc.sections[1].body.a))).toContain('머리말');
+		expect(String(doc.sections[2].body.a)).toContain('class="tbl-wrap"'); // B 쪽 서식도 그대로
+		// 조각을 이으면 a + b(h2 제외)와 같다 — 글자·서식 손실 없음
+		const joined = [doc.memo!.body.a, ...doc.sections.map((s) => s.body.a)].map(String).join('');
+		expect(squash(joined)).toBe(
+			squash(cacheWithoutTopH2(String(r.a)) + cacheWithoutTopH2(String(r.b)))
+		);
+	});
+	it('Info-8: 분리 없는 문서는 예전과 같다(b 무시 경로 없음)', () => {
+		const r = renderReport('## 1. a\n\nx\n\n## B-1 b\n\ny');
+		expect(r.hasSplit).toBe(false);
+		expect(shapePrinciplesDoc(r).sections.map((s) => s.id)).toEqual(['sec-1', 'part-2']);
+	});
+	it('Info-9: 다른 판의 부록 조각 id는 apx- 접두 — 현행 본문 h3 id와 겹치지 않고, 조각 안 #링크도 따라간다', () => {
+		const cur = renderReport('## 1. 원칙\n\n### 손절 기준\n\nx');
+		const old = renderReport(
+			'## 1. 원칙\n\n### 손절 기준\n\ny\n\n## 투자 성향 분석\n\n### 손절 기준\n\n[위로](#h-손절-기준-2) z'
+		);
+		const doc = shapePrinciplesDoc(cur);
+		const apx = profileAppendix(old)!.section;
+		const ids = (h: string) => [...h.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]);
+		const curIds = doc.sections.flatMap((s) => ids(String(s.body.a)));
+		const apxIds = ids(String(apx.body.a));
+		expect(curIds).toEqual(['h-손절-기준']);
+		expect(apxIds).toEqual(['apx-h-손절-기준-2']);
+		// 렌더러는 #조각을 퍼센트 인코딩 — 접두사만 앞에 붙는다
+		expect(String(apx.body.a)).toContain(`href="#apx-${encodeURIComponent('h-손절-기준-2')}"`);
+		// 같은 제목·같은 slug여도(각 판 첫 h3) 겹치지 않는다
+		const old2 = renderReport('## 투자 성향 분석\n\n### 손절 기준\n\nq');
+		expect(ids(String(profileAppendix(old2)!.section.body.a))).toEqual(['apx-h-손절-기준']);
+		// 현행 문서 쪽(shapePrinciplesDoc)은 접두 없음
+		expect(String(shapePrinciplesDoc(old).sections[0].body.a)).toContain('id="h-손절-기준"');
+	});
+	it('Info-9: idPrefix 형식 검사 — 안전한 글자만, id·href 값 말고는 그대로', () => {
+		const r = renderReport('## 1. a\n\n### b\n\n[ext](https://example.com) [in](#h-b)');
+		const sl = sanitizedTopLevelSlices(r.a);
+		for (const bad of ['', 'x', 'A-', 'a"-', 'a b-', '-', 'apx_', 'a'.repeat(20) + '-'])
+			expect(() => sl.slice(0, 99, { idPrefix: bad })).toThrow();
+		const pre = String(sl.slice(0, 99, { idPrefix: 'apx-' }));
+		const plain = String(sl.slice(0, 99));
+		expect(pre.replaceAll('apx-', '')).toBe(plain);
+		expect(pre).toContain('href="https://example.com"');
+		expect(pre).toContain('href="#apx-h-b"');
+		// 원본 트리는 바뀌지 않는다(복제본에서만)
+		expect(String(sl.slice(0, 99))).toBe(plain);
+		// 리치 블록·픽스처 전체: 접두사를 빼면 바이트까지 같다(클래스·속성·구조 그대로)
+		for (const md of [RICH_MD, FIXTURE_PRINCIPLES_OLD]) {
+			const s2 = sanitizedTopLevelSlices(renderReport(md).a);
+			const n = s2.children.length;
+			expect(String(s2.slice(0, n, { idPrefix: 'apx-' })).replaceAll('apx-', '')).toBe(
+				String(s2.slice(0, n))
+			);
 		}
 	});
 	it('번호 절 중복 → 뒤의 것은 part-k(앵커 중복 없음)', () => {

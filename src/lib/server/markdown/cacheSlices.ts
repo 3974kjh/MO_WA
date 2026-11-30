@@ -13,6 +13,11 @@
  * 할 수 있는 일은 slice(from, to)로 **범위를 고르는 것**뿐이고, 범위는 [0, 길이]로 잘린다(소수는 버림).
  * 숫자가 아닌 값(NaN·숫자로 못 바꾸는 값)이 하나라도 오면 빈 조각이다(Nit-3: 예전엔 NaN을 0으로 봐서 앞 자식이 나왔다).
  *
+ * 예외 하나(IP-1 Info-9): slice(…, { idPrefix })는 조각 안 요소의 **기존 id 값** 앞에 고정 접두사(소문자·숫자 + '-',
+ * 형식 검사)를 붙이고, 조각 안에서 그 id를 가리키는 `href="#…"`도 같이 고친다. 다른 판에서 가져온 부록의 h3 id(`h-…`)가
+ * 현행 본문 id와 겹치지 않게 하려는 것. 새 속성·노드·글자는 넣지 않고(id·href 값만, 원본 트리는 복제본에서), 접두사는
+ * 렌더러 slug와 같은 안전한 글자뿐이다.
+ *
  * 렌더러 지문(rendererVersion.spec L-4)에 들어가는 render.ts를 건드리면 RENDERER_VERSION을 올려야 하고(운영 캐시 전부 무효 →
  * 백필 전까지 평문), 그래서 render.ts 밖 별도 모듈로 둔다. brand.spec이 brand.ts import 위치로, principlesShape 가드가
  * 이 모듈 사용처(shape.ts만)를 검사한다.
@@ -20,6 +25,7 @@
 import { fromHtml } from 'hast-util-from-html';
 import { toHtml } from 'hast-util-to-html';
 import { toString } from 'hast-util-to-string';
+import type { Element, ElementContent, RootContent } from 'hast';
 import type { SanitizedHtml } from '$lib/markdown/types';
 import { asSanitized } from './brand';
 
@@ -33,9 +39,49 @@ export type TopLevelChild = Readonly<{
 
 export type TopLevelSlices = Readonly<{
 	children: readonly TopLevelChild[];
-	/** 최상위 자식 [from, to) 를 그대로 직렬화(범위는 0..길이로 자름) */
-	slice(from: number, to: number): SanitizedHtml;
+	/** 최상위 자식 [from, to) 를 그대로 직렬화(범위는 0..길이로 자름, NaN이면 빈 값). idPrefix: 머리말의 예외(Info-9) */
+	slice(from: number, to: number, opts?: SliceOpts): SanitizedHtml;
 }>;
+
+export type SliceOpts = Readonly<{ idPrefix?: string }>;
+
+const ID_PREFIX_RE = /^[a-z][a-z0-9]{0,15}-$/;
+
+/** 복제한 조각 노드의 id 값에 접두사, 조각 안 자기 id를 가리키는 #링크도 같이(Info-9) */
+function prefixIds(nodes: RootContent[], prefix: string): RootContent[] {
+	const copy = structuredClone(nodes);
+	const ids = new Set<string>();
+	const walk = (n: RootContent | ElementContent, f: (e: Element) => void) => {
+		if (n.type !== 'element') return;
+		f(n);
+		n.children.forEach((c) => walk(c, f));
+		if (n.content) n.content.children.forEach((c) => walk(c, f));
+	};
+	copy.forEach((n) =>
+		walk(n, (e) => {
+			const id = e.properties.id;
+			if (typeof id === 'string' && id !== '') {
+				ids.add(id);
+				e.properties.id = prefix + id;
+			}
+		})
+	);
+	copy.forEach((n) =>
+		walk(n, (e) => {
+			const href = e.properties.href;
+			if (typeof href !== 'string' || !href.startsWith('#')) return;
+			// 렌더러는 한글 조각을 퍼센트 인코딩한다(#h-%EC…) — 풀어서 비교하고, 접두사(ASCII)만 '#' 뒤에 끼운다
+			let frag = href.slice(1);
+			try {
+				frag = decodeURIComponent(frag);
+			} catch {
+				return;
+			}
+			if (ids.has(frag)) e.properties.href = '#' + prefix + href.slice(1);
+		})
+	);
+	return copy;
+}
 
 export function sanitizedTopLevelSlices(html: SanitizedHtml): TopLevelSlices {
 	const own = fromHtml(String(html ?? ''), { fragment: true }).children;
@@ -52,11 +98,15 @@ export function sanitizedTopLevelSlices(html: SanitizedHtml): TopLevelSlices {
 		Math.max(lo, Math.min(own.length, Math.trunc(Number(x))));
 	return Object.freeze({
 		children,
-		slice(from: number, to: number): SanitizedHtml {
+		slice(from: number, to: number, opts: SliceOpts = {}): SanitizedHtml {
 			if (Number.isNaN(Number(from)) || Number.isNaN(Number(to))) return asSanitized('');
 			const a = clamp(from, 0);
 			const b = clamp(to, a);
-			return asSanitized(toHtml({ type: 'root', children: own.slice(a, b) }));
+			const { idPrefix } = opts;
+			if (idPrefix === undefined)
+				return asSanitized(toHtml({ type: 'root', children: own.slice(a, b) }));
+			if (!ID_PREFIX_RE.test(idPrefix)) throw new Error('cacheSlices: bad idPrefix');
+			return asSanitized(toHtml({ type: 'root', children: prefixIds(own.slice(a, b), idPrefix) }));
 		}
 	});
 }
