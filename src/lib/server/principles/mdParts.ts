@@ -30,8 +30,17 @@ function createParser(): MarkdownIt {
 	return md;
 }
 const parser = createParser();
-/** 시험용(mdParts.spec 드리프트 시험): 판정에 쓰는 것과 같은 파서의 토큰 */
-export const mdPartsTokens = (md: string): Token[] => parser.parse(md, {});
+/**
+ * 블록만 보는 파서(후속 4 L-4: 페이지 로드 CPU). 분리 판정에 필요한 것은 블록 구조(H1·컨테이너 깊이)와 **최상위 H1의 글자**뿐이라
+ * 모든 문단·표 칸의 인라인(링크·강조·괄호) 파싱을 건너뛴다 — 링크 199KB 문서에서 ~45ms → ~1ms. H1 글자는 그 H1만
+ * 같은 설정의 parser.parseInline으로(블록 단계가 모은 참조 링크 정의 env를 넘겨) 전체 파싱과 같은 토큰을 얻는다.
+ * core 규칙 중 'inline' 뒤 단계(linkify·replacements·smartquotes·text_join)는 인라인 자식을 다루므로 같이 끈다.
+ */
+const blockParser = createParser();
+blockParser.core.ruler.disable(['inline', 'linkify', 'replacements', 'smartquotes', 'text_join']);
+type ParseEnv = Record<string, unknown>;
+/** 시험용(mdParts.spec 드리프트 시험): 판정에 쓰는 것과 같은 (블록) 파서의 토큰 */
+export const mdPartsTokens = (md: string): Token[] => blockParser.parse(md, {});
 const RICH = new Set<string>(RICH_CONTAINERS.map((n) => `container_${n}_open`));
 
 /** render.ts h1Part와 같은 규칙 */
@@ -45,6 +54,12 @@ function inlineText(t: Token | undefined): string {
 		else if (c.type === 'softbreak' || c.type === 'hardbreak') out += '\n';
 	}
 	return out;
+}
+
+/** 블록 파서가 남긴 heading의 inline 토큰(자식 없음, content = 원문 글자) → 전체 파싱과 같은 인라인 토큰의 보이는 글자 */
+function headingText(t: Token | undefined, env: ParseEnv): string {
+	if (!t || t.type !== 'inline') return '';
+	return inlineText(parser.parseInline(t.content, env)[0]);
 }
 
 /**
@@ -64,7 +79,8 @@ const mayHaveTwoH1 = (md: string) => {
 export function bHeadOf(md: string): MdBHead | null {
 	if (typeof md !== 'string' || isTooLarge(md) || !mayHaveTwoH1(md)) return null;
 	try {
-		return scan(parser.parse(md, {}));
+		const env: ParseEnv = {};
+		return scan(blockParser.parse(md, env), env);
 	} catch {
 		return null;
 	}
@@ -76,7 +92,7 @@ export function bHeadOf(md: string): MdBHead | null {
  * 닫히지 않은 블록은 render.ts markUnclosed가 처음부터 블록으로 만들지 않는다. 어느 경우든 블록 안 H1 표식은 블록이
  * 놓인 수준으로 올라온다(리뷰 Nit-2: 닫힌 kpi 안 H1). 그 판정을 렌더러와 비교하는 것은 mdParts.spec의 드리프트 시험
  */
-function scan(tokens: Token[]): MdBHead | null {
+function scan(tokens: Token[], env: ParseEnv): MdBHead | null {
 	const stack: boolean[] = [];
 	let depth = 0;
 	let seenA = false;
@@ -84,7 +100,7 @@ function scan(tokens: Token[]): MdBHead | null {
 	tokens.forEach((t, i) => {
 		if (t.type === 'heading_open' || t.type === 'paragraph_open') {
 			if (t.type === 'heading_open' && t.tag === 'h1' && depth === 0 && t.map) {
-				const p = h1Part(inlineText(tokens[i + 1]));
+				const p = h1Part(headingText(tokens[i + 1], env));
 				if (p === 'A') seenA = true;
 				else if (p === 'B' && !firstB) firstB = { start: t.map[0], end: t.map[1] };
 			}

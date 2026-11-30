@@ -214,3 +214,59 @@ describe('bHeadOf 비용(tip4 리뷰 L-4)', () => {
 		clearBHeadMemo();
 	});
 });
+
+describe('블록 파서 + 제목만 인라인(후속 4 L-4): 제목 인라인 형태도 렌더러와 같다', () => {
+	// 인라인 단계를 건너뛰므로 H1 글자 계산(parseInline + 참조 env)이 전체 파싱과 어긋나면 여기서 잡힌다
+	const HEADS = [
+		'B. 상세',
+		'**B.** 상세',
+		'`B.` 상세',
+		'B\\. 상세',
+		'\\B. 상세',
+		'[B. 상세](https://e.x)',
+		'[B. 상세][r]',
+		'[B. 상세]',
+		'![B. 그림](https://e.x/i.png) B. 뒤',
+		'![x](https://e.x/i.png)B. 붙음',
+		'&#66;. 상세',
+		'&amp;B. 상세',
+		'<b>B.</b> 상세',
+		'*B*. 상세',
+		'~~B.~~ 상세',
+		'B.  \n 상세',
+		'[B. x][missing]'
+	];
+	const REFS = [
+		'',
+		'\n\n[r]: https://e.x',
+		'\n\n[B. 상세]: https://e.x',
+		'\n\n[r]: https://e.x "t"'
+	];
+	it('제목 형태 × 참조 정의 위치(앞·뒤·없음) × B 위치', () => {
+		const bad: string[] = [];
+		let n = 0;
+		for (const h of HEADS)
+			for (const ref of REFS)
+				for (const refFirst of [false, true]) {
+					const body = `# A. 요약\n\n## 1. a\n\nx\n\n# ${h}\n\n## 2. b\n\ny`;
+					const md = refFirst ? `${ref.trim()}\n\n${body}` : body + ref;
+					n++;
+					const r = renderReport(md).hasSplit;
+					const got = bHeadOf(md);
+					if ((got !== null) !== r) bad.push(`${JSON.stringify(md)} render=${r}`);
+					// 분리면 줄 범위는 '# ' 제목 줄
+					if (got && md.split('\n')[got.start] !== `# ${h.split('\n')[0]}`)
+						bad.push(`line ${JSON.stringify(md)} ${JSON.stringify(got)}`);
+				}
+		expect(n).toBe(HEADS.length * REFS.length * 2);
+		expect(bad).toEqual([]);
+	});
+	it('문단·표 칸의 인라인 토큰은 만들지 않는다(비용), 제목 글자만 따로 계산', () => {
+		const ts = mdPartsTokens(
+			'# A. a\n\n[x](http://e.x) **b**\n\n| a | b |\n|---|---|\n| [c](http://e.x) | d |\n'
+		);
+		const inl = ts.filter((t) => t.type === 'inline');
+		expect(inl.length).toBeGreaterThan(2);
+		expect(inl.every((t) => !t.children || t.children.length === 0)).toBe(true);
+	});
+});
