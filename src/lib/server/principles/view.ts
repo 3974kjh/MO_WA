@@ -61,9 +61,13 @@ function safeChanged(a: { id: string; md: string }, b: { id: string; md: string 
  * 판 id + 렌더 결과 서명(길이 + FNV-1a 32, 분리·대체 여부 포함) + changed 키 목록이 같으면 다시 파싱하지 않는다.
  * 서명이 렌더 결과 전체를 덮어 같은 id에 다른 렌더(렌더러 버전 교체·평문 대체 → 캐시)가 오면 다시 계산한다.
  * 이 요청이 이미 읽은 렌더 결과와 같아야 맞으므로 다른 사용자의 판을 꺼낼 수 없다(키에 내용 서명). 최근 SHAPE_MEMO_MAX개만.
- * 돌려줄 때는 얕은 사본(이 뒤에서 doc.memo.date 등을 채우므로 메모 안 값은 바꾸지 않게).
+ * 돌려줄 때는 사본(이 뒤에서 doc.memo.date 등을 채우므로 메모 안 값은 바꾸지 않게 — 절의 body 조각까지, 후속 4 리뷰 Nit-1).
+ * 렌더 결과가 SHAPE_MEMO_MAX_BYTES(추정, UTF-16 2바이트/글자)보다 크면 기억하지 않는다 — 격리당 최악 메모리를
+ * 8 × 상한 정도로 묶는다(리뷰 Info: 항목당 ~1.87MB → 15–30MB).
  */
 export const SHAPE_MEMO_MAX = 8;
+export const SHAPE_MEMO_MAX_BYTES = 512 * 1024;
+const tooBigToMemo = (r: RenderedReport) => (r.a.length + r.b.length) * 2 > SHAPE_MEMO_MAX_BYTES;
 const shapeMemo = new Map<string, PrincipleDocView>();
 const appendixMemo = new Map<string, ReturnType<typeof profileAppendix>>();
 function renderSig(r: RenderedReport): string {
@@ -72,7 +76,8 @@ function renderSig(r: RenderedReport): string {
 	for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
 	return `${s.length}:${(h >>> 0).toString(36)}`;
 }
-function remember<V>(memo: Map<string, V>, key: string, make: () => V): V {
+function remember<V>(memo: Map<string, V>, key: string, make: () => V, skip = false): V {
+	if (skip) return make();
 	if (memo.has(key)) {
 		const v = memo.get(key) as V;
 		memo.delete(key); // 최근 사용으로 올림
@@ -84,18 +89,26 @@ function remember<V>(memo: Map<string, V>, key: string, make: () => V): V {
 	while (memo.size > SHAPE_MEMO_MAX) memo.delete(memo.keys().next().value!);
 	return v;
 }
-const copySection = (x: PrincipleSectionView): PrincipleSectionView => ({ ...x });
+const copySection = (x: PrincipleSectionView): PrincipleSectionView => ({
+	...x,
+	body: { ...x.body }
+});
 function shapeOfVersion(
 	id: string,
 	r: RenderedReport,
 	changed: readonly string[]
 ): PrincipleDocView {
 	const key = `${id}\u0000${renderSig(r)}\u0000${[...changed].sort().join('\u0001')}`;
-	const d = remember(shapeMemo, key, () => shapePrinciplesDoc(r, { changed }));
+	const d = remember(shapeMemo, key, () => shapePrinciplesDoc(r, { changed }), tooBigToMemo(r));
 	return { ...d, memo: d.memo ? { ...d.memo } : null, sections: d.sections.map(copySection) };
 }
 function appendixOfVersion(id: string, r: RenderedReport): ReturnType<typeof profileAppendix> {
-	const a = remember(appendixMemo, `${id}\u0000${renderSig(r)}`, () => profileAppendix(r));
+	const a = remember(
+		appendixMemo,
+		`${id}\u0000${renderSig(r)}`,
+		() => profileAppendix(r),
+		tooBigToMemo(r)
+	);
 	return a ? { plain: a.plain, section: copySection(a.section) } : null;
 }
 /** 시험용 */

@@ -8,6 +8,7 @@ import {
 	APPENDIX_SEARCH_LIMIT,
 	REDIRECT_TO_CURRENT,
 	SHAPE_MEMO_MAX,
+	SHAPE_MEMO_MAX_BYTES,
 	buildPrinciplesView,
 	clearShapeMemo,
 	shapeMemoSize
@@ -150,10 +151,15 @@ describe('절 나누기 메모(후속 4 L-4)', () => {
 		const v1 = ok(await buildPrinciplesView(meta, null, readBody, readBodies));
 		const v2 = ok(await buildPrinciplesView(meta, null, readBody, readBodies));
 		expect(v2).toEqual(v1);
-		expect(v2.doc!.sections[0].body).toBe(v1.doc!.sections[0].body); // 다시 파싱하면 새 객체
-		expect(v2.appendix?.section.body).toBe(v1.appendix?.section.body);
+		// 다시 파싱하지 않음: 조각 글자는 같은 값, body 객체는 사본(Nit-1: 받은 쪽 변이가 메모로 새지 않게)
+		expect(v2.doc!.sections[0].body.a).toBe(v1.doc!.sections[0].body.a);
+		expect(v2.doc!.sections[0].body).not.toBe(v1.doc!.sections[0].body);
+		expect(v2.appendix?.section.body).toEqual(v1.appendix?.section.body);
+		if (v2.appendix) expect(v2.appendix.section.body).not.toBe(v1.appendix!.section.body);
 		const snap = structuredClone(v2);
 		v1.doc!.sections[0].changed = !v1.doc!.sections[0].changed;
+		(v1.doc!.sections[0].body as { a: string }).a = 'MUTATED';
+		if (v1.appendix) (v1.appendix.section.body as { a: string }).a = 'MUTATED';
 		v1.doc!.sections.pop();
 		if (v1.doc!.memo) v1.doc!.memo.lines = -1;
 		const v3 = ok(await buildPrinciplesView(meta, null, readBody, readBodies));
@@ -194,5 +200,23 @@ describe('절 나누기 메모(후속 4 L-4)', () => {
 		expect(shapeMemoSize()).toBeGreaterThan(0);
 		clearShapeMemo();
 		expect(shapeMemoSize()).toBe(0);
+	});
+	it('렌더 결과가 SHAPE_MEMO_MAX_BYTES(추정)보다 크면 기억하지 않는다(리뷰 Info: 격리당 메모리 상한)', async () => {
+		clearShapeMemo();
+		const { meta, readBodies } = setup(3);
+		const md = (await readBodies([cur.id])).get(cur.id)!;
+		const base = renderReport(md);
+		const pad = '<p>x</p>'.repeat(Math.ceil(SHAPE_MEMO_MAX_BYTES / 2 / 8) + 1);
+		const big = vi.fn(async () => ({ ...base, a: (base.a + pad) as typeof base.a }));
+		await buildPrinciplesView(meta, null, big, readBodies);
+		expect(shapeMemoSize()).toBe(0);
+		await buildPrinciplesView(
+			meta,
+			null,
+			vi.fn(async () => base),
+			readBodies
+		);
+		expect(shapeMemoSize()).toBeGreaterThan(0);
+		clearShapeMemo();
 	});
 });
