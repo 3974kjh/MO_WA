@@ -38,6 +38,10 @@ const TABLE: Record<string, NavCopy> = {
 		name: '브리핑',
 		steps: ['브리핑을 불러오는 중', '본문 확인 중', BUILD]
 	},
+	'/briefings/[date]/[slug]': {
+		name: '브리핑',
+		steps: ['브리핑을 불러오는 중', '본문 확인 중', BUILD]
+	},
 	'/portfolio': {
 		name: '포트폴리오',
 		steps: ['보유 종목 불러오는 중', '확인 대기·시세 기준 시각 확인 중', BUILD]

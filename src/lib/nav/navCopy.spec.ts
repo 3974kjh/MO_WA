@@ -54,6 +54,7 @@ describe('라우트별 로딩 문구', () => {
 				'/archive',
 				'/briefings',
 				'/briefings/[date]',
+				'/briefings/[date]/[slug]',
 				'/journal',
 				'/journal/[id]',
 				'/portfolio',

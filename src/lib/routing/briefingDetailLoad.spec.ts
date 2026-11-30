@@ -7,11 +7,15 @@ const repoMock = vi.hoisted(() => ({
 	forUser: vi.fn((_sb: unknown, ownerId: string) => ({
 		actor: { kind: 'user', ownerId, botClientId: null }
 	})),
-	getDailyBriefingMeta: vi.fn(async (_repo: unknown, date: string) => ({
+	getBriefingMeta: vi.fn(async (_repo: unknown, date: string) => ({
 		data:
 			date === '2026-11-20'
 				? {
 						id: 'r1',
+						kind: 'daily_brief',
+						slug: 'daily',
+						period_start: null,
+						period_end: null,
 						title: '데일리 경제이슈 브리핑',
 						headline: null,
 						summary: null,
@@ -25,6 +29,9 @@ const repoMock = vi.hoisted(() => ({
 				: null,
 		error: null
 	})),
+	listBriefingNeighbors: vi.fn(
+		async (): Promise<{ data: unknown[]; error: Error | null }> => ({ data: [], error: null })
+	),
 	getReportRenderColumns: vi.fn(),
 	getReportBodyForRerender: vi.fn(
 		async (): Promise<{ data: string | null; error: null }> => ({
@@ -57,6 +64,7 @@ vi.mock('$lib/server/markdown/cache', async (orig) => ({
 }));
 
 import { load } from '../../routes/(app)/briefings/[date]/+page.server';
+import { load as loadSlug } from '../../routes/(app)/briefings/[date]/[slug]/+page.server';
 
 const locals = { user: { id: 'u1' }, supabase: {} };
 // load 이벤트 중 locals·params·url만 쓰므로 최소 모양만 넘긴다.
@@ -121,10 +129,96 @@ describe('FE-04 브리핑 상세 load', () => {
 	it('날짜 형식이 틀리면 DB를 부르지 않고 404', async () => {
 		await expect(call('2026-02-30')).rejects.toMatchObject({ status: 404 });
 		await expect(call('latest')).rejects.toMatchObject({ status: 404 });
-		expect(repoMock.getDailyBriefingMeta).not.toHaveBeenCalled();
+		expect(repoMock.getBriefingMeta).not.toHaveBeenCalled();
 	});
 	it('없는 날짜는 404', async () => {
 		await expect(call('2026-11-21')).rejects.toMatchObject({ status: 404 });
+	});
+});
+
+describe('묶음 5: 날짜형 slug·주간 상세와 이전·다음', () => {
+	const callSlug = (date: string, slug: string, search = '') =>
+		(loadSlug as unknown as (e: unknown) => Promise<Record<string, unknown>>)({
+			locals,
+			params: { date, slug },
+			url: new URL(`http://x/briefings/${date}/${slug}${search}`)
+		});
+	it('예전 주소는 slug 없이(null) 메타를 찾는다 — 고르는 규칙은 getBriefingMeta/pickDailyForDate', async () => {
+		await call('2026-11-20');
+		expect(repoMock.getBriefingMeta).toHaveBeenCalledWith(expect.anything(), '2026-11-20', null);
+	});
+	it('[slug] 주소는 slug를 그대로 넘긴다(송신 측 slug 통일 없음)', async () => {
+		repoMock.getBriefingMeta.mockResolvedValueOnce({
+			data: {
+				id: 'w1',
+				kind: 'weekly_report',
+				slug: 'weekly-2026-w48',
+				title: '주간 리포트',
+				headline: '한 주 요약',
+				summary: null,
+				report_date: '2026-11-29',
+				period_start: '2026-11-23',
+				period_end: '2026-11-29',
+				tags: [],
+				version: 1,
+				generated_at: null,
+				updated_at: '2026-11-29T13:45:00Z',
+				sources: []
+			},
+			error: null
+		} as never);
+		const out = await callSlug('2026-11-29', 'weekly-2026-w48');
+		expect(repoMock.getBriefingMeta).toHaveBeenCalledWith(
+			expect.anything(),
+			'2026-11-29',
+			'weekly-2026-w48'
+		);
+		expect(out.path).toBe('/briefings/2026-11-29/weekly-2026-w48');
+		// 이웃은 같은 종류에서만 찾는다
+		expect(repoMock.listBriefingNeighbors).toHaveBeenCalledWith(
+			expect.anything(),
+			'weekly_report',
+			'2026-11-29'
+		);
+	});
+	it('slug 형식이 틀리면 DB를 부르지 않고 404', async () => {
+		await expect(callSlug('2026-11-20', 'Daily')).rejects.toMatchObject({ status: 404 });
+		await expect(callSlug('2026-11-20', '..')).rejects.toMatchObject({ status: 404 });
+		await expect(callSlug('2026-11-20', 'a'.repeat(81))).rejects.toMatchObject({ status: 404 });
+		expect(repoMock.getBriefingMeta).not.toHaveBeenCalled();
+	});
+	it('이전·다음: 같은 종류 이웃의 경로·날짜·제목만 내려 준다', async () => {
+		repoMock.listBriefingNeighbors.mockResolvedValueOnce({
+			data: [
+				{ kind: 'daily_brief', slug: 'daily', report_date: '2026-11-19', title: '전날' },
+				{ kind: 'daily_brief', slug: 'daily', report_date: '2026-11-20', title: '오늘' },
+				{ kind: 'daily_brief', slug: 'daily-2026-11-23', report_date: '2026-11-23', title: '다음' }
+			],
+			error: null
+		});
+		const out = await call('2026-11-20');
+		expect(out.prev).toEqual({
+			path: '/briefings/2026-11-19',
+			report_date: '2026-11-19',
+			title: '전날'
+		});
+		expect(out.next).toEqual({
+			path: '/briefings/2026-11-23/daily-2026-11-23',
+			report_date: '2026-11-23',
+			title: '다음'
+		});
+	});
+	it('이웃을 못 읽어도 상세는 보인다(이전·다음만 비움, 원문은 페이지 데이터에 없음)', async () => {
+		const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+		repoMock.listBriefingNeighbors.mockResolvedValueOnce({
+			data: [],
+			error: new Error('db down secret detail')
+		});
+		const out = await call('2026-11-20');
+		expect(out.prev).toBeNull();
+		expect(out.next).toBeNull();
+		expect(JSON.stringify(out)).not.toContain('secret detail');
+		spy.mockRestore();
 	});
 });
 
