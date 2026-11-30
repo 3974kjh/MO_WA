@@ -1688,7 +1688,51 @@
 	}
 	@media (prefers-reduced-motion: no-preference) {
 		.rm-map :global(svg.sh) {
-			transition: transform 0.12s;
+			transition: transform 0.12s ease-out;
+		}
+		/* 선택 핀은 새로 그려지므로(선택 여부가 마커 키) 전환 대신 1 → 1.14 확대를 한 번 재생(§25 보충 7: 120ms ease-out). reduced-motion은 즉시 */
+		.rm-map :global(.rm-pin.sel svg.sh) {
+			animation: rm-sel-in 0.12s ease-out 1;
+		}
+	}
+	@keyframes -global-rm-sel-in {
+		from {
+			transform: scale(1);
+		}
+		to {
+			transform: scale(1.14);
+		}
+	}
+	/* §25 보충 7 선택 받침: 핀 끝 아래 22×8 타원(채움 --pin-ink 25%, 테두리 2px). 그림자·글로우 없음.
+	   핀 버튼 안 아래 끝에 붙여(물방울 끝이 타원 안) 포커스 링(::before, 버튼 바깥 2·5px)과 겹치지 않는다.
+	   isolation으로 핀 모양 아래(z −1)에 깔린다. 다크 테마는 테두리 --color-text 70% */
+	.rm-map :global(.rm-pin.sel) {
+		isolation: isolate;
+	}
+	.rm-map :global(.rm-pin .rm-base) {
+		--base-line: var(--pin-ink);
+		position: absolute;
+		left: 50%;
+		bottom: 0;
+		width: 22px;
+		height: 8px;
+		margin-left: -11px;
+		box-sizing: border-box;
+		border-radius: 50%;
+		background: color-mix(in srgb, var(--pin-ink) 25%, transparent);
+		border: 2px solid var(--base-line);
+		box-shadow: none;
+		z-index: -1;
+		pointer-events: none;
+	}
+	:global(:root[data-theme='dark']) .rm-map :global(.rm-pin .rm-base) {
+		--base-line: color-mix(in srgb, var(--color-text) 70%, transparent);
+	}
+	@media (prefers-color-scheme: dark) {
+		:global(:root:not([data-theme='light']):not([data-theme='dark']))
+			.rm-map
+			:global(.rm-pin .rm-base) {
+			--base-line: color-mix(in srgb, var(--color-text) 70%, transparent);
 		}
 	}
 	.rm-map :global(.rm-pin::before),

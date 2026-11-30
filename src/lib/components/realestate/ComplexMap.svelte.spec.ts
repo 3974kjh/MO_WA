@@ -1021,6 +1021,66 @@ describe('ComplexMap 카드 본문·하단·도킹(디자이너 F3)', () => {
 			r.unmount();
 		}
 	});
+	it('§25 보충 7: 선택 받침 — 선택 핀에만 핀 끝 아래 22×8 타원(채움 --pin-ink 25%, 테두리 2px, 그림자 없음), 이름표 숨김과 무관, 포커스 링과 안 겹침, 다크는 테두리 --color-text 70%', async () => {
+		for (const y of [110, 600]) {
+			const { r, host } = await mountSized(960, 900, fakeSdk(), 126.5 + 480 / 3000, {
+				lat: 38 - y / 3000,
+				extra: { name: LONG_NAME },
+				others: [item({ id: 'w2', name: '옆', lat: 37.9, lng: 126.6 })]
+			});
+			await frames();
+			const pin = host.querySelector('.rm-pin[aria-pressed="true"]') as HTMLElement;
+			expect(pin.querySelector('.rm-lab')!.classList.contains('hid'), `${y} hid`).toBe(y === 110);
+			const base = pin.querySelector('.rm-base') as HTMLElement;
+			expect(base, `${y} base`).not.toBeNull();
+			expect(base.getAttribute('aria-hidden')).toBe('true');
+			const cs = getComputedStyle(base);
+			expect([cs.width, cs.height, cs.borderTopWidth, cs.borderTopStyle]).toEqual([
+				'22px',
+				'8px',
+				'2px',
+				'solid'
+			]);
+			expect(cs.borderTopColor).toBe('rgb(18, 22, 29)');
+			expect(cs.backgroundColor).toMatch(
+				/^(rgba\(18, 22, 29, 0\.25\)|color\(srgb 0\.0705\d* 0\.0862\d* 0\.1137\d* \/ 0\.25\))$/
+			);
+			expect(cs.boxShadow).toBe('none');
+			expect(cs.visibility).toBe('visible');
+			// 핀 끝(버튼 아래 끝) 위에 가운데로 — 버튼 안이라 버튼 바깥에 그려지는 포커스 링(2·5px)과 겹치지 않는다
+			const pr = pin.getBoundingClientRect();
+			const br = base.getBoundingClientRect();
+			expect(Math.round(br.bottom)).toBe(Math.round(pr.bottom));
+			expect(Math.round((br.left + br.right) / 2)).toBe(Math.round((pr.left + pr.right) / 2));
+			expect(br.top).toBeGreaterThanOrEqual(pr.top);
+			// 핀 모양 아래에 깔림
+			expect(cs.zIndex).toBe('-1');
+			expect(getComputedStyle(pin).isolation).toBe('isolate');
+			// 선택 안 된 핀엔 없음
+			expect(host.querySelector('.rm-pin:not(.sel) .rm-base')).toBeNull();
+			// 확대 1 → 1.14를 120ms ease-out으로 한 번(reduced-motion이 아닐 때)
+			const sh = getComputedStyle(pin.querySelector('svg.sh')!);
+			expect([sh.animationName, sh.animationDuration, sh.animationTimingFunction]).toEqual([
+				'rm-sel-in',
+				'0.12s',
+				'ease-out'
+			]);
+			r.unmount();
+		}
+		// 다크: 테두리 --color-text(#EEF0F4) 70%
+		document.documentElement.dataset.theme = 'dark';
+		try {
+			const { r, host } = await mountSized(960, 900);
+			host.style.setProperty('--color-text', '#EEF0F4');
+			const base = host.querySelector('.rm-pin.sel .rm-base') as HTMLElement;
+			expect(getComputedStyle(base).borderTopColor).toMatch(
+				/^(rgba\(238, 240, 244, 0\.7\)|color\(srgb 0\.933\d* 0\.941\d* 0\.956\d* \/ 0\.7\))$/
+			);
+			r.unmount();
+		} finally {
+			delete document.documentElement.dataset.theme;
+		}
+	});
 	it('§25 보충 6 확인: 이름표를 숨겨도 선택 표시(1.14배 확대·3px 테두리)와 키보드 포커스 링은 그대로', async () => {
 		for (const y of [110, 600]) {
 			const { r, host } = await mountSized(960, 900, fakeSdk(), 126.5 + 480 / 3000, {
