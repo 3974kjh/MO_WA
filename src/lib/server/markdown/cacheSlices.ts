@@ -10,7 +10,8 @@
  * 표·kpi(dl/dt/dd)·tranche·flow·배지·체크리스트(aria-hidden·sr) 서식이 reportSchema에 걸려 벗겨진다.
  *
  * 표면을 일부러 좁혔다: 호출자는 원본 트리를 받지 못한다(children은 태그 이름·보이는 글자만 담은 얼린 값).
- * 할 수 있는 일은 slice(from, to)로 **범위를 고르는 것**뿐이고, 범위는 [0, 길이]로 잘린다.
+ * 할 수 있는 일은 slice(from, to)로 **범위를 고르는 것**뿐이고, 범위는 [0, 길이]로 잘린다(소수는 버림).
+ * 숫자가 아닌 값(NaN·숫자로 못 바꾸는 값)이 하나라도 오면 빈 조각이다(Nit-3: 예전엔 NaN을 0으로 봐서 앞 자식이 나왔다).
  *
  * 렌더러 지문(rendererVersion.spec L-4)에 들어가는 render.ts를 건드리면 RENDERER_VERSION을 올려야 하고(운영 캐시 전부 무효 →
  * 백필 전까지 평문), 그래서 render.ts 밖 별도 모듈로 둔다. brand.spec이 brand.ts import 위치로, principlesShape 가드가
@@ -48,10 +49,11 @@ export function sanitizedTopLevelSlices(html: SanitizedHtml): TopLevelSlices {
 		)
 	);
 	const clamp = (x: number, lo: number) =>
-		Math.max(lo, Math.min(own.length, Math.trunc(Number(x) || 0)));
+		Math.max(lo, Math.min(own.length, Math.trunc(Number(x))));
 	return Object.freeze({
 		children,
 		slice(from: number, to: number): SanitizedHtml {
+			if (Number.isNaN(Number(from)) || Number.isNaN(Number(to))) return asSanitized('');
 			const a = clamp(from, 0);
 			const b = clamp(to, a);
 			return asSanitized(toHtml({ type: 'root', children: own.slice(a, b) }));

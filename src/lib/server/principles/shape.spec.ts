@@ -213,6 +213,12 @@ describe('IP-1 M-2: 렌더 캐시 조각은 서식(클래스·속성)까지 캐�
 		const all = sl.slice(0, sl.children.length);
 		expect(sl.slice(-5, 999)).toBe(all);
 		expect(sl.slice(NaN, NaN)).toBe('');
+		// Nit-3: 한쪽만 NaN이어도 빈 값(예전: slice(NaN, 2)가 앞 2개를 돌려줌)
+		expect(sl.slice(NaN, 2)).toBe('');
+		expect(sl.slice(0, NaN)).toBe('');
+		expect(sl.slice(undefined as unknown as number, 2)).toBe('');
+		expect(sl.slice(-Infinity, Infinity)).toBe(all);
+		expect(sl.slice(0.9, 2.9)).toBe(sl.slice(0, 2));
 		expect(sl.slice(3, 1)).toBe('');
 		expect(squash(String(all))).toBe(squash(String(r.a)));
 	});
