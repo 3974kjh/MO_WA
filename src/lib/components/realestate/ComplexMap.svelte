@@ -119,6 +119,12 @@
 	let iwEl = $state<HTMLDivElement>();
 	let cardPos = $state<CardPlace | null>(null);
 	let boxH = $state(0);
+	let countH = $state(0);
+	/**
+	 * PC 단지 카드 최대 높이(Info-1): 카운터 아래(top 12 + 높이 + 8)부터 지도 아래 여백 34까지(+2px 반올림 여유).
+	 * 넘치면 제목·버튼은 그대로 두고 가운데 정보만 카드 안에서 스크롤한다. 그러면 옆 자리가 늘 지도 안에 들어간다
+	 */
+	const iwMax = $derived(boxH && countH ? Math.max(160, boxH - (12 + countH + 8) - 36) : 0);
 
 	const isMobile = new MediaQuery('max-width: 639px', false);
 	const isPc = new MediaQuery('min-width: 1024px', false);
@@ -616,6 +622,12 @@
 		if (!r.width) return undefined;
 		return { w: Math.round(b.right - r.left + 8), bottom: Math.round(r.bottom - b.top + 8) };
 	}
+	/** PC 아래 카드가 비켜 갈 카운터 상자 폭: 카운터 오른쪽 끝 + 8px(Info-3). 카운터가 없으면 없음 */
+	function counterBox(b: DOMRect) {
+		if (!countEl?.isConnected) return undefined;
+		const r = countEl.getBoundingClientRect();
+		return r.width ? { right: Math.round(r.right - b.left + 8) } : undefined;
+	}
 	/** PC 카드 윗변 최소값: 왼쪽 위 '단지 n곳 표시 중' 카운터 아래(+8). 카운터가 없으면 8 */
 	function cardTop(b: DOMRect) {
 		if (!countEl?.isConnected) return 8;
@@ -639,7 +651,7 @@
 			? placeCard(
 					g,
 					{ h: iwEl.offsetHeight },
-					{ w: b.width, h: b.height, top: cardTop(b), ctl: ctlZone(b) }
+					{ w: b.width, h: b.height, top: cardTop(b), ctl: ctlZone(b), cnt: counterBox(b) }
 				)
 			: { cls: 'down', left: 0, top: 0 };
 	}
@@ -657,7 +669,7 @@
 		const dy = autoPanDy(
 			g,
 			{ h: iwEl.offsetHeight },
-			{ w: b.width, h: b.height, top: cardTop(b), ctl: ctlZone(b) },
+			{ w: b.width, h: b.height, top: cardTop(b), ctl: ctlZone(b), cnt: counterBox(b) },
 			isPc.current
 		);
 		// 핀을 dy만큼 내리려면 지도 중심을 반대로 민다
@@ -931,7 +943,7 @@
 	>
 		<div class="canvas" bind:this={canvas}></div>
 		{#if mapState === 'idle' || mapState === 'loading' || mapState === 'ready'}
-			<div class="count" data-testid="map-count" bind:this={countEl}>
+			<div class="count" data-testid="map-count" bind:this={countEl} bind:offsetHeight={countH}>
 				<b>{countText}</b>{mapState === 'ready' ? (visible.length ? ' 표시 중' : '') : ' 준비 중'}
 				{#if sub && mapState === 'ready'}<small>{sub}</small>{/if}
 			</div>
@@ -973,6 +985,7 @@
 				role="group"
 				aria-labelledby="rm-iw-t"
 				data-testid="complex-card"
+				style:--iw-max={iwMax ? `${iwMax}px` : undefined}
 				bind:this={iwEl}
 				style={cardPos && isPc.current
 					? `left:${cardPos.left}px;top:${cardPos.top}px;--ax:${cardPos.ax ?? 50}px;--ay:${cardPos.ay ?? 50}px`
@@ -984,7 +997,7 @@
 						><X size={20} aria-hidden="true" /></button
 					>
 				</div>
-				<ComplexInfo item={cardItem} />
+				<div class="bd"><ComplexInfo item={cardItem} /></div>
 				{#if watchHref || (stackItems.length > 1 && onbackstack)}
 					<div class="acts">
 						{#if watchHref}
@@ -1471,6 +1484,25 @@
 		top: var(--ay, 50%);
 		transform: translateY(-50%) rotate(45deg);
 		box-shadow: 2px -2px 3px rgb(16 24 40 / 0.1);
+	}
+	@media (min-width: 1024px) {
+		/* 낮은 지도에서 카드가 지도 밖으로 나가지 않게(Info-1): 가운데 정보만 스크롤 */
+		.iw:not(.stack) {
+			max-height: var(--iw-max, none);
+			box-sizing: border-box; /* 앱 전역(preflight)과 같음 — 상한이 테두리까지 포함 */
+			display: flex;
+			flex-direction: column;
+		}
+		.iw:not(.stack) > .hd,
+		.iw:not(.stack) > .acts {
+			flex: none;
+		}
+		.iw:not(.stack) > .bd {
+			flex: 1 1 auto;
+			min-height: 0;
+			overflow-y: auto;
+			overscroll-behavior: contain;
+		}
 	}
 	.hd {
 		display: flex;

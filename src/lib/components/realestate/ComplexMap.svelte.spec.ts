@@ -533,6 +533,43 @@ describe('ComplexMap 카드', () => {
 		expect(root().querySelector('[data-testid="complex-card"]')).toBeNull();
 		b.r.unmount();
 	});
+	it('Info-1: 낮은 PC 지도에서 카드는 카운터 아래~지도 아래 여백 안 높이로 줄고, 가운데 정보만 스크롤(제목·버튼은 보임)', async () => {
+		await page.viewport(1280, 800);
+		const sdk = fakeSdk();
+		const { r } = await mount(
+			{ items: CROSS, selectedId: 'east', watchHref: (id: string) => `/w?c=${id}` },
+			sdk
+		);
+		const host = root();
+		const box = host.querySelector('.box') as HTMLElement;
+		host.style.height = '360px';
+		box.style.height = '360px';
+		sdk.fire(sdk.map(), 'idle');
+		await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
+		flushSync();
+		const card = host.querySelector('[data-testid="complex-card"]') as HTMLElement;
+		const count = host.querySelector('[data-testid="map-count"]') as HTMLElement;
+		const bd = card.querySelector('.bd') as HTMLElement;
+		const cap = box.clientHeight - (12 + count.offsetHeight + 8) - 36;
+		expect(card.style.getPropertyValue('--iw-max')).toBe(`${cap}px`);
+		expect(card.offsetHeight).toBeLessThanOrEqual(cap);
+		expect(bd.scrollHeight).toBeGreaterThan(bd.clientHeight); // 넘친 정보는 카드 안 스크롤
+		const cr = card.getBoundingClientRect();
+		const cta = [...card.querySelectorAll('a')].find((a) =>
+			a.textContent?.includes('점수 근거 보기')
+		)!;
+		const ar = cta.getBoundingClientRect();
+		expect(ar.height).toBeGreaterThan(0);
+		expect(ar.bottom).toBeLessThanOrEqual(cr.bottom);
+		expect(card.querySelector('h3')!.getBoundingClientRect().top).toBeGreaterThanOrEqual(cr.top);
+		// 키 큰 지도에서는 상한이 카드보다 커서 스크롤 없음(지금 모양 그대로)
+		host.style.height = '900px';
+		box.style.height = '900px';
+		await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
+		flushSync();
+		expect(bd.scrollHeight).toBeLessThanOrEqual(bd.clientHeight);
+		r.unmount();
+	});
 });
 
 describe('ComplexMap 실패·재시도', () => {
