@@ -13,7 +13,12 @@ import {
 	splitMdSections,
 	stripEmoji
 } from '$lib/principles/doc';
-import type { PrincipleVersionItem, PrinciplesPageData } from '$lib/principles/types';
+import type {
+	PrincipleDocView,
+	PrincipleSectionView,
+	PrincipleVersionItem,
+	PrinciplesPageData
+} from '$lib/principles/types';
 import { pickPrincipleVersion, type PrincipleVersionMeta } from '$lib/principles/versions';
 import { bHeadOfVersion } from './mdParts';
 import { profileAppendix, shapePrinciplesDoc } from './shape';
@@ -50,6 +55,55 @@ function safeChanged(a: { id: string; md: string }, b: { id: string; md: string 
 		return []; // '바뀜' 계산 실패 → 칩 없이 조용히(§27-7)
 	}
 }
+
+/**
+ * 절 나누기 결과 메모(후속 4 L-4 · 리뷰 Info-2: shapePrinciplesDoc 49KB ~15ms). 렌더 결과는 판마다 그대로이므로
+ * 판 id + 렌더 결과 서명(길이 + FNV-1a 32, 분리·대체 여부 포함) + changed 키 목록이 같으면 다시 파싱하지 않는다.
+ * 서명이 렌더 결과 전체를 덮어 같은 id에 다른 렌더(렌더러 버전 교체·평문 대체 → 캐시)가 오면 다시 계산한다.
+ * 이 요청이 이미 읽은 렌더 결과와 같아야 맞으므로 다른 사용자의 판을 꺼낼 수 없다(키에 내용 서명). 최근 SHAPE_MEMO_MAX개만.
+ * 돌려줄 때는 얕은 사본(이 뒤에서 doc.memo.date 등을 채우므로 메모 안 값은 바꾸지 않게).
+ */
+export const SHAPE_MEMO_MAX = 8;
+const shapeMemo = new Map<string, PrincipleDocView>();
+const appendixMemo = new Map<string, ReturnType<typeof profileAppendix>>();
+function renderSig(r: RenderedReport): string {
+	let h = 0x811c9dc5;
+	const s = `${r.fallback ?? ''}|${r.truncated ? 1 : 0}|${r.hasSplit ? 1 : 0}|${r.a}\u0000${r.b}`;
+	for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
+	return `${s.length}:${(h >>> 0).toString(36)}`;
+}
+function remember<V>(memo: Map<string, V>, key: string, make: () => V): V {
+	if (memo.has(key)) {
+		const v = memo.get(key) as V;
+		memo.delete(key); // 최근 사용으로 올림
+		memo.set(key, v);
+		return v;
+	}
+	const v = make();
+	memo.set(key, v);
+	while (memo.size > SHAPE_MEMO_MAX) memo.delete(memo.keys().next().value!);
+	return v;
+}
+const copySection = (x: PrincipleSectionView): PrincipleSectionView => ({ ...x });
+function shapeOfVersion(
+	id: string,
+	r: RenderedReport,
+	changed: readonly string[]
+): PrincipleDocView {
+	const key = `${id}\u0000${renderSig(r)}\u0000${[...changed].sort().join('\u0001')}`;
+	const d = remember(shapeMemo, key, () => shapePrinciplesDoc(r, { changed }));
+	return { ...d, memo: d.memo ? { ...d.memo } : null, sections: d.sections.map(copySection) };
+}
+function appendixOfVersion(id: string, r: RenderedReport): ReturnType<typeof profileAppendix> {
+	const a = remember(appendixMemo, `${id}\u0000${renderSig(r)}`, () => profileAppendix(r));
+	return a ? { plain: a.plain, section: copySection(a.section) } : null;
+}
+/** 시험용 */
+export const shapeMemoSize = () => shapeMemo.size + appendixMemo.size;
+export const clearShapeMemo = () => {
+	shapeMemo.clear();
+	appendixMemo.clear();
+};
 
 const hasProfile = (md: string) =>
 	splitMdSections(md).sections.some((s) => stripEmoji(s.title).trim() === PROFILE_SECTION_TITLE);
@@ -100,7 +154,7 @@ export async function buildPrinciplesView(
 		changed = changed.filter((k) => k !== SPLIT_B_PRE_KEY);
 		changedFromPrev = changedFromPrev.filter((k) => k !== SPLIT_B_PRE_KEY);
 	}
-	const doc = rendered ? shapePrinciplesDoc(rendered, { changed }) : null;
+	const doc = rendered ? shapeOfVersion(selected.id, rendered, changed) : null;
 	if (doc?.memo) {
 		const info = memoInfo(md(selected));
 		doc.memo.date = info?.date ?? null;
@@ -112,7 +166,7 @@ export async function buildPrinciplesView(
 		const src = appendixCandidates.find((h) => has(h) && hasProfile(md(h)));
 		if (src) {
 			const r = await readBody(src);
-			const a = r ? profileAppendix(r) : null;
+			const a = r ? appendixOfVersion(src.id, r) : null;
 			if (a) appendix = { fromDate: src.report_date, section: a.section, plain: a.plain };
 		}
 	}

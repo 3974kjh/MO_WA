@@ -4,7 +4,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fixturePrincipleRows } from '$lib/fixtures/principles';
 import { renderReport } from '$lib/server/markdown/render';
-import { APPENDIX_SEARCH_LIMIT, REDIRECT_TO_CURRENT, buildPrinciplesView } from './view';
+import {
+	APPENDIX_SEARCH_LIMIT,
+	REDIRECT_TO_CURRENT,
+	SHAPE_MEMO_MAX,
+	buildPrinciplesView,
+	clearShapeMemo,
+	shapeMemoSize
+} from './view';
 import type { PrincipleVersionMeta } from '$lib/principles/versions';
 import { SPLIT_B_PRE_KEY } from '$lib/principles/doc';
 
@@ -129,5 +136,63 @@ describe('IP-1 buildPrinciplesView 원문 읽기 범위(Info-1)', () => {
 			expect(renderReport(body.get(cur.id)!).fallback).toBe('too-large');
 			expect(v.changedFromPrev).not.toContain(SPLIT_B_PRE_KEY);
 		});
+	});
+});
+
+describe('절 나누기 메모(후속 4 L-4)', () => {
+	const ok = (v: Awaited<ReturnType<typeof buildPrinciplesView>>) => {
+		if (v === REDIRECT_TO_CURRENT) throw new Error('unexpected');
+		return v;
+	};
+	it('같은 판·같은 렌더면 다시 나누지 않고(조각이 같은 값), 받은 쪽이 바꿔도 메모는 그대로', async () => {
+		clearShapeMemo();
+		const { meta, readBodies, readBody } = setup(3);
+		const v1 = ok(await buildPrinciplesView(meta, null, readBody, readBodies));
+		const v2 = ok(await buildPrinciplesView(meta, null, readBody, readBodies));
+		expect(v2).toEqual(v1);
+		expect(v2.doc!.sections[0].body).toBe(v1.doc!.sections[0].body); // 다시 파싱하면 새 객체
+		expect(v2.appendix?.section.body).toBe(v1.appendix?.section.body);
+		const snap = structuredClone(v2);
+		v1.doc!.sections[0].changed = !v1.doc!.sections[0].changed;
+		v1.doc!.sections.pop();
+		if (v1.doc!.memo) v1.doc!.memo.lines = -1;
+		const v3 = ok(await buildPrinciplesView(meta, null, readBody, readBodies));
+		expect(v3).toEqual(snap);
+	});
+	it('같은 판 id라도 렌더 결과가 다르면(렌더러 교체·평문 대체) 다시 나눈다; changed가 다르면 따로', async () => {
+		clearShapeMemo();
+		const { meta, readBodies } = setup(3);
+		const md = (await readBodies([cur.id])).get(cur.id)!;
+		const plain = vi.fn(async () => ({ ...renderReport(md), fallback: 'plain-text' as const }));
+		const rich = vi.fn(async () => renderReport(md));
+		const a = ok(await buildPrinciplesView(meta, null, rich, readBodies));
+		const b = ok(await buildPrinciplesView(meta, null, plain, readBodies));
+		expect(b.doc!.plain).toBe(true);
+		expect(a.doc!.plain).toBe(false);
+		const past = ok(await buildPrinciplesView(meta, '2026-10-12', rich, readBodies));
+		expect(past.doc!.sections.some((s) => s.changed)).toBe(true);
+		// 같은 지난 판·같은 렌더라도 현행이 같아져 changed가 비면 따로 계산
+		const sameBodies = vi.fn(async (ids: string[]) => {
+			const m = await readBodies(ids);
+			const oldMd = (await readBodies(['old-0'])).get('old-0')!;
+			return new Map([...m].map(([id]) => [id, oldMd]));
+		});
+		const oldRender = vi.fn(async () => renderReport((await readBodies(['old-0'])).get('old-0')!));
+		const p1 = ok(await buildPrinciplesView(meta, '2026-10-12', oldRender, readBodies));
+		const p2 = ok(await buildPrinciplesView(meta, '2026-10-12', oldRender, sameBodies));
+		expect(p1.doc!.sections.some((s) => s.changed)).toBe(true);
+		expect(p2.doc!.sections.some((s) => s.changed)).toBe(false);
+		const again = ok(await buildPrinciplesView(meta, null, rich, readBodies));
+		expect(again).toEqual(a);
+	});
+	it('크기는 상한까지(오래된 것부터 버림)', async () => {
+		clearShapeMemo();
+		const { meta, readBodies, readBody } = setup(SHAPE_MEMO_MAX * 2);
+		for (const r of meta.slice(1))
+			await buildPrinciplesView(meta, r.report_date, readBody, readBodies);
+		expect(shapeMemoSize()).toBeLessThanOrEqual(SHAPE_MEMO_MAX * 2);
+		expect(shapeMemoSize()).toBeGreaterThan(0);
+		clearShapeMemo();
+		expect(shapeMemoSize()).toBe(0);
 	});
 });
