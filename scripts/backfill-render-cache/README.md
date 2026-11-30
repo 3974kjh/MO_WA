@@ -118,6 +118,7 @@ rollback 요약은 `entries` / `restored` / `alreadyRestored`(이미 직전 값�
   - `session_replication_role`을 바꿀 수 없는 역할에서 preflight가 거부하는지 본다.
   - 동시 upsert를 두 가지로 확인한다: 읽기·쓰기 사이에 끼워 넣기, 그리고 열린 upsert 트랜잭션이 잡은 행 잠금을 기다린 뒤 건너뛰기.
   - 끝나면(실패해도 afterAll에서) 이 파일이 넣은 리포트·이력·두 테스트 사용자를 모두 지워 빈 DB로 되돌린다.
+    행 잠금 테스트가 중간에 실패해도 열어 둔 upsert를 롤백하고, afterAll은 남은 트랜잭션부터 롤백한 뒤 정리한다(30초 한도).
 
 ```sh
 initdb -D /tmp/bf -U postgres --auth=trust && pg_ctl -D /tmp/bf -o "-p 55451 -c listen_addresses=127.0.0.1" start

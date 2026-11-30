@@ -251,11 +251,14 @@ describe.skipIf(!URL_)('backfill on a throwaway local PG', () => {
 		expect(order0).not.toEqual([...order0].sort()); // id 순서와 다르다(검사가 의미 있게)
 	}, 60_000);
 	afterAll(async () => {
+		// Nit-E: 실패한 테스트가 열어 둔 트랜잭션(행 잠금)부터 푼다 — live가 먼저(db 쪽 대기가 그 잠금을 기다릴 수 있다)
+		await live.query('rollback').catch(() => {});
+		await db.query('rollback').catch(() => {});
 		// 앞 테스트가 실패해도 이 파일의 행(OWNER·NOISE·두 사용자)은 남기지 않는다(I-11)
 		await cleanupAll().catch(() => {});
 		await db.end();
 		await live.end();
-	});
+	}, 30_000);
 
 	describe('run.mjs 4단계', () => {
 		it('1) dry-run: 대상 집계만, 200KB 초과는 건너뜀(종료 0), DB 그대로', async () => {
@@ -426,21 +429,28 @@ describe.skipIf(!URL_)('backfill on a throwaway local PG', () => {
 			);
 			await upsert(live, id(4), MD(4) + '\n동시', false); // 아직 커밋 안 함(행 잠금 보유)
 			let settled = false;
-			const p = store
-				.writeCacheIf(
-					id(4),
-					{ kind: 'unchanged', version: 1, bodyBlocks: row.body_blocks },
-					cols.body_blocks,
-					cols.toc
-				)
-				.finally(() => (settled = true));
-			await new Promise((r) => setTimeout(r, 400));
-			expect(settled).toBe(false); // for update 대기 중
-			await live.query('commit');
-			expect(await p).toBe('changed');
-			const now = (await state()).find((x) => x.id === id(4))!;
-			expect(now.version).toBe(2);
-			expect(storedKey(now.body_blocks)).toBe(reportCacheKey({ id: id(4), version: 2 }));
+			let p: Promise<string> | undefined;
+			try {
+				p = store
+					.writeCacheIf(
+						id(4),
+						{ kind: 'unchanged', version: 1, bodyBlocks: row.body_blocks },
+						cols.body_blocks,
+						cols.toc
+					)
+					.finally(() => (settled = true));
+				await new Promise((r) => setTimeout(r, 400));
+				expect(settled).toBe(false); // for update 대기 중
+				await live.query('commit');
+				expect(await p).toBe('changed');
+				const now = (await state()).find((x) => x.id === id(4))!;
+				expect(now.version).toBe(2);
+				expect(storedKey(now.body_blocks)).toBe(reportCacheKey({ id: id(4), version: 2 }));
+			} finally {
+				// Nit-E: 중간에 실패해도 live의 미커밋 upsert(행 잠금)를 풀고 db 쪽 대기를 끝내 다음 테스트·정리가 멈추지 않게
+				await live.query('rollback').catch(() => {});
+				await p?.catch(() => {});
+			}
 		}, 60_000);
 	});
 
