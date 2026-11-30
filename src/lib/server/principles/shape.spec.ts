@@ -1,9 +1,15 @@
 import { fromHtml } from 'hast-util-from-html';
 import { toHtml } from 'hast-util-to-html';
 import { describe, expect, it } from 'vitest';
-import { FIXTURE_PRINCIPLES_OLD } from '$lib/fixtures/principles';
+import { GLOSSARY } from '$lib/content/glossary';
+import {
+	FIXTURE_PRINCIPLES_CURRENT,
+	FIXTURE_PRINCIPLES_OLD,
+	withRichBlock
+} from '$lib/fixtures/principles';
 import { renderPlainText } from '$lib/server/markdown/plainText';
 import { renderReport } from '$lib/server/markdown/render';
+import { sanitizedTopLevelSlices } from '$lib/server/markdown/cacheSlices';
 import { profileAppendix, shapePrinciplesDoc } from './shape';
 
 const tags = (h: string, t: string) => [
@@ -81,16 +87,134 @@ describe('IP-1 본문 절 나누기(렌더 캐시 조각, 새 태그 없음)', (
 	});
 });
 
-describe('IP-1 조각 재sanitize는 결과를 바꾸지 않음', () => {
-	it('렌더 캐시 조각을 이어 붙이면 원래 본문(h2·h3 id 제외)과 같은 블록들', () => {
-		const r = renderReport(FIXTURE_PRINCIPLES_OLD);
+/** 캐시에서 최상위 h2만 뺀 것(파서로 — 픽스처에는 속성 속 태그 글자 없음) */
+function cacheWithoutTopH2(html: string): string {
+	const root = fromHtml(html, { fragment: true });
+	root.children = root.children.filter((n) => !(n.type === 'element' && n.tagName === 'h2'));
+	return toHtml(root);
+}
+const joinedHtml = (doc: ReturnType<typeof shapePrinciplesDoc>) =>
+	[doc.memo?.body.a ?? '', ...doc.sections.map((s) => s.body.a)].join('');
+const squash = (h: string) => h.replace(/>\s+</g, '><').trim();
+const classesOf = (h: string) => [...h.matchAll(/\sclass="([^"]*)"/g)].map((m) => m[1]).sort();
+const attrsOf = (h: string) =>
+	[
+		...h.matchAll(
+			/\s(aria-hidden|role|id|href|title|alt|src|target|rel|tabindex|data-gloss)="([^"]*)"/g
+		)
+	]
+		.map((m) => `${m[1]}=${m[2]}`)
+		.sort();
+
+/** R-FMT-14 리치 블록 전부(BODY_MD_DESCRIPTION 문법) — 실제 렌더러로 캐시를 만든다 */
+const RICH_MD = [
+	'> 개정 메모',
+	'',
+	'## 1. 표·리치 블록',
+	'',
+	'| 구분 | 1회차 | 2회차 |',
+	'|---|---|---|',
+	'| 비중 | 30% | 70% |',
+	'',
+	'> [!WARNING]',
+	'> 신용 금지',
+	'',
+	':::kpi',
+	'- 목표: +30% · 예시',
+	'- 손절: −8% · 단기',
+	':::',
+	'',
+	':::tranche 분할',
+	'- 1회차 | 30% | 조건',
+	'- 2회차 | 70% | 조건',
+	':::',
+	'',
+	'## 2. 흐름·배지·체크',
+	'',
+	':::flow 절차',
+	'- 확인 | 설명',
+	'- ! 매수 | 설명',
+	':::',
+	'',
+	'[[매수]] [[룰상 금지]] [[완료]]',
+	'',
+	'- [ ] 체크',
+	'- [x] 완료',
+	'',
+	'> [!NOTE]',
+	'> 참고 [링크](https://example.com "제목")',
+	'',
+	'### 하위 제목',
+	'',
+	'끝 ✅ ❌ ⚠'
+].join('\n');
+
+describe('IP-1 M-2: 렌더 캐시 조각은 서식(클래스·속성)까지 캐시와 같다(재살균 없음)', () => {
+	it('리치 블록: 이어 붙인 조각 = 캐시(최상위 h2 제외), 클래스·속성 목록 동일', () => {
+		const r = renderReport(RICH_MD);
 		const doc = shapePrinciplesDoc(r);
-		const joined = [doc.memo?.body.a ?? '', ...doc.sections.map((s) => s.body.a)].join('');
-		// 재sanitize는 id 속성을 받지 않는다(스키마) → h3 앵커 id만 빠지고 나머지는 같아야 한다. 이 화면 앵커는 절 래퍼가 맡는다
-		const stripped = String(r.a)
-			.replace(/<h2\b[^>]*>[\s\S]*?<\/h2>\n?/g, '')
-			.replace(/<h3 id="[^"]*">/g, '<h3>');
-		expect(joined.replace(/\s+/g, '')).toBe(stripped.replace(/\s+/g, ''));
+		expect(doc.sections.map((s) => s.id)).toEqual(['sec-1', 'sec-2']);
+		const joined = joinedHtml(doc);
+		const want = cacheWithoutTopH2(String(r.a));
+		expect(squash(joined)).toBe(squash(want));
+		expect(classesOf(joined)).toEqual(classesOf(want));
+		expect(attrsOf(joined)).toEqual(attrsOf(want));
+		// 리뷰 class-loss 목록이 실제로 들어 있는지(픽스처가 리치 블록을 만들었는지)
+		for (const c of [
+			'tbl-wrap',
+			'tbl',
+			'callout',
+			'kpi-wrap',
+			'k-v up',
+			'k-v down',
+			'tranche',
+			'tr-bar',
+			'flow',
+			'fs',
+			'bd buy',
+			'task',
+			'task done',
+			'ck',
+			'sr'
+		])
+			expect(
+				classesOf(joined).some((x) => x === c || x.startsWith(c + ' ') || x.split(' ').includes(c)),
+				c
+			).toBe(true);
+		expect(joined).toMatch(/<dl class="kpi[^"]*"><div class="k"><dt class="k-l">/);
+		expect(joined).toContain('aria-hidden="true"');
+	});
+	it('픽스처 원칙 문서: 이어 붙인 조각 = 캐시(최상위 h2 제외), h3 id까지', () => {
+		for (const [md, opts] of [
+			[FIXTURE_PRINCIPLES_OLD, {}],
+			[withRichBlock(FIXTURE_PRINCIPLES_CURRENT), {}],
+			[withRichBlock(FIXTURE_PRINCIPLES_CURRENT), { glossary: GLOSSARY }]
+		] as const) {
+			const r = renderReport(md, opts);
+			const doc = shapePrinciplesDoc(r);
+			expect(squash(joinedHtml(doc))).toBe(squash(cacheWithoutTopH2(String(r.a))));
+		}
+	});
+	it('부록 조각도 서식 유지(같은 헬퍼, 하위 제목 앞까지)', () => {
+		const md =
+			RICH_MD +
+			'\n\n## 투자 성향 분석\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n- [x] 확인\n\n### 매매일지 템플릿\n\n- 빠짐';
+		const a = profileAppendix(renderReport(md))!.section.body.a;
+		expect(a).toContain('class="tbl-wrap"');
+		expect(a).toContain('class="task done"');
+		expect(a).not.toContain('빠짐');
+	});
+	it('헬퍼는 범위만 고른다: 범위 밖·소수·NaN은 잘림, 원본 트리를 내주지 않음', () => {
+		const r = renderReport('## 1. a\n\nx\n\n## 2. b\n\ny');
+		const sl = sanitizedTopLevelSlices(r.a);
+		expect(Object.isFrozen(sl.children)).toBe(true);
+		expect(Object.isFrozen(sl.children[0])).toBe(true);
+		expect(Object.keys(sl.children[0]).sort()).toEqual(['tag', 'text']);
+		const all = sl.slice(0, sl.children.length);
+		expect(sl.slice(-5, 999)).toBe(all);
+		expect(sl.slice(NaN, NaN)).toBe('');
+		expect(sl.slice(3, 1)).toBe('');
+		expect(squash(String(all))).toBe(squash(String(r.a)));
 	});
 });
 

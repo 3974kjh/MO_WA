@@ -44,16 +44,29 @@ function hasBrandCast(src: string): boolean {
 }
 
 describe('SanitizedHtml 브랜드 생성 위치', () => {
-	it('brand.ts는 render.ts·cacheRead.ts·plainText.ts만 import한다(경로를 풀어서 비교)', () => {
+	it('brand.ts는 render.ts·cacheRead.ts·plainText.ts·cacheSlices.ts만 import한다(경로를 풀어서 비교)', () => {
 		const hits = sourceFiles(join(root, 'src'))
 			.filter((p) => importsBrand(p, readFileSync(p, 'utf8')))
 			.map((p) => relative(root, p))
 			.sort();
 		expect(hits).toEqual([
 			'src/lib/server/markdown/cacheRead.ts',
+			// IP-1 M-2: 이미 살균된 렌더 결과의 최상위 자식 범위만 브랜드(자유 HTML 입력 없음 — cacheSlices.ts 주석)
+			'src/lib/server/markdown/cacheSlices.ts',
 			'src/lib/server/markdown/plainText.ts',
 			'src/lib/server/markdown/render.ts'
 		]);
+	});
+	it('cacheSlices(sanitizedTopLevelSlices)는 /principles 절 나누기(shape.ts)에서만 쓴다', () => {
+		const SLICES = join(root, 'src/lib/server/markdown/cacheSlices');
+		const hits = sourceFiles(join(root, 'src'))
+			.filter((p) =>
+				[...readFileSync(p, 'utf8').matchAll(SPEC_RE)].some(
+					(m) => resolveSpecifier(p, m[2]) === SLICES
+				)
+			)
+			.map((p) => relative(root, p));
+		expect(hits).toEqual(['src/lib/server/principles/shape.ts']);
 	});
 	it('src 어디에서도 SanitizedHtml 캐스트(as·꺾쇠)는 brand.ts에만 있다', () => {
 		const hits = sourceFiles(join(root, 'src'))

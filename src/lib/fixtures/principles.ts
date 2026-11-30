@@ -156,3 +156,47 @@ export const fixturePrincipleRows = (): PrincipleRowWithBody[] => [
 		body_md: FIXTURE_PRINCIPLES_OLD
 	}
 ];
+
+/**
+ * /dev/principles?rich=1 — R-FMT-14 리치 블록(표·콜아웃·kpi·tranche·flow·배지·체크리스트)을 현행 2절 끝에 넣는 가짜 예시(review M-2 확인용).
+ */
+export const FIXTURE_RICH_BLOCK = [
+	'| 구분 | 1회차 | 2회차 | 3회차 |',
+	'|---|---|---|---|',
+	'| 비중 | 30% | 30% | 40% |',
+	'| 조건 | 계획서 확정 | −5% | −10% |',
+	'',
+	'> [!WARNING]',
+	'> 신용·미수 매수 금지(예시).',
+	'',
+	':::kpi',
+	'- 목표: +30% · 예시',
+	'- 손절: −8% · 단기',
+	':::',
+	'',
+	':::tranche 분할 예시',
+	'- 1회차 | 30% | 계획서 확정',
+	'- 2회차 | 70% | −5%',
+	':::',
+	'',
+	':::flow 매수 전 절차',
+	'- 계획서 | 8절 항목 채우기',
+	'- ! 시장관 확인 | 같은 방향인지',
+	'- 지정가 주문 | 마감 뒤',
+	':::',
+	'',
+	'[[매수]] [[룰상 금지]] [[완료]]',
+	'',
+	'- [ ] 일지 쓰기',
+	'- [x] 계획서 확정'
+].join('\n');
+
+/** 현행 본문의 `## 2.` 절 끝(다음 `## ` 앞)에 리치 블록을 끼운다 */
+export function withRichBlock(md: string): string {
+	const lines = md.split('\n');
+	const at = lines.findIndex((l) => /^## 2\./.test(l));
+	if (at < 0) return md;
+	let end = lines.findIndex((l, i) => i > at && /^## /.test(l));
+	if (end < 0) end = lines.length;
+	return [...lines.slice(0, end), '', FIXTURE_RICH_BLOCK, '', ...lines.slice(end)].join('\n');
+}

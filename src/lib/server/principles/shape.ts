@@ -1,15 +1,20 @@
 /**
  * IP-1 `/principles` 본문 모양 잡기(서버 전용, 읽기 경로). **렌더하지 않는다**.
- * 저장된 렌더 캐시(또는 평문 대체)의 sanitize된 HTML을 HTML 파서(hast-util-from-html, parse5)로 **한 번** 파싱하고,
- * 루트의 **직계 자식** 중 `<h2>`(평문 대체는 `## `로 시작하는 `<p>`)를 경계로 묶는다(review M-1: 정규식 분할 제거 —
- * 속성값 안의 `<h2>`·`<blockquote>` 같은 글자는 파서에게 그냥 속성 문자열이라 경계가 될 수 없다).
- * 묶음마다 toHtml → sanitizeFragment를 다시 거친다(브랜드는 sanitize 결과로만, 캐스트 없음). 새 태그·속성을 넣지 않는다
- * (절 래퍼·제목은 화면 컴포넌트가 글자로 그림). 본문 글자(이모지·기호 포함)는 바꾸지 않는다(review L-1).
+ * 루트의 **직계 자식** 중 `<h2>`(평문 대체는 `## `로 시작하는 `<p>`)를 경계로 묶는다. HTML 파서로 한 번 파싱한다
+ * (review M-1: 정규식 분할 없음 — 속성값 안의 `<h2>`·`<blockquote>` 글자는 파서에게 속성 문자열일 뿐이라 경계가 될 수 없다).
+ *
+ * - 렌더 결과·렌더 캐시(서식 있음): cacheSlices.ts `sanitizedTopLevelSlices`로 **최상위 자식 범위만** 골라 조각을 만든다.
+ *   이미 살균된 렌더러 출력의 연속 구간을 그대로 직렬화할 뿐(ReportView가 캐시를 통째로 보일 때와 같은 신뢰 모델)이라
+ *   두 번째 sanitize를 하지 않는다 — 하면 applyRich가 살균 뒤에 붙인 표·kpi·tranche·flow·배지·체크리스트 서식이 벗겨진다(review M-2).
+ * - 평문 대체(fallback 'plain-text', `<p>`·`<br>`·`<a>`뿐이고 리치 클래스 없음): 제목 줄이 문단 안에 있어 문단을 나눠야 하므로
+ *   노드를 새로 묶고 sanitizeFragment를 다시 거친다(잃을 서식이 없다).
+ * 절 래퍼·제목은 화면 컴포넌트가 글자로 그린다. 본문 글자(이모지·기호 포함)는 바꾸지 않는다(review L-1).
  */
 import { fromHtml } from 'hast-util-from-html';
 import { toHtml } from 'hast-util-to-html';
 import type { Element, ElementContent, Root, RootContent } from 'hast';
 import type { RenderedReport } from '$lib/markdown/types';
+import { sanitizedTopLevelSlices } from '$lib/server/markdown/cacheSlices';
 import { sanitizeFragment } from '$lib/server/markdown/render';
 import {
 	PROFILE_EXCLUDE_SUBTITLE,
@@ -65,6 +70,7 @@ function headingOf(
 	return { title, rest };
 }
 
+/** 평문 대체 전용: 새로 묶은 노드 → 재살균 */
 function chunk(nodes: RootContent[]): HtmlChunk {
 	// 경계의 공백 글자만 떼어 낸다(내용 아님)
 	let a = 0;
@@ -95,6 +101,86 @@ function group(
 	return { pre, groups };
 }
 
+/** 묶인 본문 한 덩어리: 조각 만들기 + (부록용) 하위 제목 앞까지 자르기 */
+type Part = {
+	title: string;
+	body(): HtmlChunk;
+	/** 제목이 prefix로 시작하는 첫 하위 제목(h3) **앞까지** (없으면 전체) */
+	bodyBeforeSub(prefix: string): HtmlChunk;
+};
+type Grouped = { pre: HtmlChunk | null; parts: Part[] };
+
+const chunkOf = (a: HtmlChunk['a']): HtmlChunk => ({ a, b: EMPTY, hasSplit: false });
+
+/** 렌더 결과·캐시: 최상위 자식 범위만 고른다(재살균 없음, M-2) */
+function groupRendered(report: RenderedReport): Grouped {
+	const sl = sanitizedTopLevelSlices(report.a);
+	const kids = sl.children;
+	const blank = (i: number) => kids[i].tag === null && kids[i].text.trim() === '';
+	const range = (from: number, to: number) => {
+		let a = from;
+		let b = to;
+		while (a < b && blank(a)) a++;
+		while (b > a && blank(b - 1)) b--;
+		return chunkOf(sl.slice(a, b));
+	};
+	const heads: number[] = [];
+	kids.forEach((k, i) => k.tag === 'h2' && heads.push(i));
+	const firstHead = heads[0] ?? kids.length;
+	const parts = heads.map((h, j): Part => {
+		const end = heads[j + 1] ?? kids.length;
+		return {
+			title: kids[h].text.trim(),
+			body: () => range(h + 1, end),
+			bodyBeforeSub(prefix) {
+				let cut = end;
+				for (let i = h + 1; i < end; i++) {
+					if (kids[i].tag === 'h3' && kids[i].text.trim().startsWith(prefix)) {
+						cut = i;
+						break;
+					}
+				}
+				return range(h + 1, cut);
+			}
+		};
+	});
+	let hasPre = false;
+	for (let i = 0; i < firstHead; i++) if (kids[i].text.trim() !== '') hasPre = true;
+	return { pre: hasPre ? range(0, firstHead) : null, parts };
+}
+
+/** 평문 대체: `<p>## 제목<br>…</p>`를 나눠 다시 묶고 재살균 */
+function groupPlain(report: RenderedReport): Grouped {
+	let children = fromHtml(String(report.a), { fragment: true }).children;
+	// 평문 대체의 문서 제목 줄(`# …`)은 머리가 맡는다
+	const i = children.findIndex((n) => !isBlankNode(n));
+	const f = children[i];
+	if (
+		f &&
+		isEl(f, 'p') &&
+		/^# (?!#)/.test(textOf(f)) &&
+		!f.children.some((c) => isEl(c as RootContent, 'br'))
+	)
+		children = children.filter((_, j) => j !== i);
+	const { pre, groups } = group(children, true, 2);
+	return {
+		pre: pre.every((n) => textOf(n).trim() === '') ? null : chunk(pre),
+		parts: groups.map((g) => ({
+			title: g.title,
+			body: () => chunk(g.nodes),
+			bodyBeforeSub(prefix) {
+				const cut = g.nodes.findIndex((n) => headingOf(n, true, 3)?.title.startsWith(prefix));
+				return chunk(cut < 0 ? g.nodes : g.nodes.slice(0, cut));
+			}
+		}))
+	};
+}
+
+const grouped = (report: RenderedReport) =>
+	report.fallback === 'plain-text' ? groupPlain(report) : groupRendered(report);
+const isProfileTitle = (title: string) =>
+	sectionKey(title).n === null && stripEmoji(title).trim() === PROFILE_SECTION_TITLE;
+
 /**
  * 렌더 결과(a만; principles는 hasSplit=false)를 절로 나눈다.
  * opts.changed: 지난 판 보기에서 현행과 다른 절 키(sectionKey) 목록.
@@ -104,26 +190,12 @@ export function shapePrinciplesDoc(
 	opts: { changed?: readonly string[] } = {}
 ): PrincipleDocView {
 	const plain = report.fallback === 'plain-text';
-	const root = fromHtml(String(report.a), { fragment: true });
-	let children = root.children;
-	if (plain) {
-		// 평문 대체의 문서 제목 줄(`# …`)은 머리가 맡는다
-		const i = children.findIndex((n) => !isBlankNode(n));
-		const f = children[i];
-		if (
-			f &&
-			isEl(f, 'p') &&
-			/^# (?!#)/.test(textOf(f)) &&
-			!f.children.some((c) => isEl(c as RootContent, 'br'))
-		)
-			children = children.filter((_, j) => j !== i);
-	}
-	const { pre, groups } = group(children, plain, 2);
+	const { pre, parts } = grouped(report);
 	const changed = new Set(opts.changed ?? []);
 	const used = new Set<string>();
-	const sections: PrincipleSectionView[] = groups.map((g, i) => {
-		const { n, key } = sectionKey(stripEmoji(g.title));
-		const isProfile = n === null && stripEmoji(g.title).trim() === PROFILE_SECTION_TITLE;
+	const sections: PrincipleSectionView[] = parts.map((g, i) => {
+		const { n, key } = sectionKey(g.title);
+		const isProfile = isProfileTitle(g.title);
 		let id = n !== null ? `sec-${n}` : isProfile ? 'appendix-profile' : `part-${i + 1}`;
 		if (used.has(id)) id = `part-${i + 1}`;
 		used.add(id);
@@ -133,15 +205,12 @@ export function shapePrinciplesDoc(
 			n,
 			title: titleWithoutNumber(g.title),
 			short: shortTitle(g.title),
-			body: chunk(g.nodes),
+			body: g.body(),
 			changed: changed.has(key)
 		};
 	});
 	return {
-		memo:
-			pre.every(isBlankNode) || pre.every((n) => textOf(n).trim() === '')
-				? null
-				: { body: chunk(pre), date: null, lines: 0 },
+		memo: pre ? { body: pre, date: null, lines: 0 } : null,
 		sections,
 		plain,
 		truncated: report.truncated === true
@@ -149,23 +218,15 @@ export function shapePrinciplesDoc(
 }
 
 /**
- * 부록용(Q-P1): 출처 판의 렌더 결과에서 투자 성향 분석 절**만** 꺼낸다 — 한 번 파싱, 그 절만 재sanitize
+ * 부록용(Q-P1): 출처 판의 렌더 결과에서 투자 성향 분석 절**만** 꺼낸다 — 한 번 파싱, 그 절만 조각으로
  * (다른 절은 조각으로 만들지 않음, review Info-1 CPU). 매매일지 템플릿(하위 제목부터 그 절 끝까지)은 뺀다.
  */
 export function profileAppendix(
 	report: RenderedReport
 ): { section: PrincipleSectionView; plain: boolean } | null {
 	const plain = report.fallback === 'plain-text';
-	const { groups } = group(fromHtml(String(report.a), { fragment: true }).children, plain, 2);
-	const g = groups.find(
-		(x) =>
-			sectionKey(stripEmoji(x.title)).n === null &&
-			stripEmoji(x.title).trim() === PROFILE_SECTION_TITLE
-	);
+	const g = grouped(report).parts.find((x) => isProfileTitle(x.title));
 	if (!g) return null;
-	const cut = g.nodes.findIndex((n) =>
-		headingOf(n, plain, 3)?.title.startsWith(PROFILE_EXCLUDE_SUBTITLE)
-	);
 	return {
 		plain,
 		section: {
@@ -174,7 +235,7 @@ export function profileAppendix(
 			n: null,
 			title: titleWithoutNumber(g.title),
 			short: shortTitle(g.title),
-			body: chunk(cut < 0 ? g.nodes : g.nodes.slice(0, cut)),
+			body: g.bodyBeforeSub(PROFILE_EXCLUDE_SUBTITLE),
 			changed: false
 		}
 	};
