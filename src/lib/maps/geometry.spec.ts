@@ -21,6 +21,7 @@ import {
 	FADE_H,
 	labelFit,
 	labelPlace,
+	BASE_BELOW,
 	LAB_GAP,
 	rectsOverlap,
 	labelShown,
@@ -782,13 +783,12 @@ describe('§25 보충 6 (A) — 이름표 대체 자리: 아래 → 핀 위 → 
 		right,
 		bottom
 	});
-	it('막힌 것이 없으면 아래(버튼 아래 1px, 가운데)', () => {
-		expect(labelPlace(pin(280, 300), { map, scores: [] })).toEqual({
-			side: 'below',
-			left: 220,
-			top: 301,
-			maxW: null
-		});
+	it('막힌 것이 없으면 아래(선택 받침 아래 끝 + 1px = 버튼 아래 7px, 가운데) — 받침(28×10, 버튼 아래 6px까지)과 안 겹침(후속 4 리뷰 L-1)', () => {
+		const p = labelPlace(pin(280, 300), { map, scores: [] });
+		expect(p).toEqual({ side: 'below', left: 220, top: 307, maxW: null });
+		expect(BASE_BELOW).toBe(6);
+		const base = R(280 - 14, 300 + BASE_BELOW - 10, 280 + 14, 300 + BASE_BELOW);
+		expect(p!.top).toBeGreaterThanOrEqual(base.bottom);
 	});
 	it('아래가 카드에 걸리면 핀 위(모양 위 LAB_GAP), 위도 막히면 왼쪽, 왼쪽도 막히면 오른쪽(모양 세로 가운데)', () => {
 		const below = R(100, 310, 428, 600);

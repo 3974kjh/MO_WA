@@ -485,8 +485,10 @@ export function labelShown(
 export type LabSide = 'below' | 'above' | 'left' | 'right';
 /** 핀 위·옆 자리에서 이름표와 핀 모양 사이 간격 */
 export const LAB_GAP = 4;
+/** 선택 받침(§25 보충 8, 28×10 · CSS bottom −6px)이 핀 버튼 아래 끝보다 아래로 나온 양 — 아래 이름표는 그 아래에서 시작(후속 4 리뷰 L-1) */
+export const BASE_BELOW = 6;
 /**
- * 선택 핀 이름표를 놓을 자리(§25 보충 6 (A), 다음 묶음 규칙). 아래(핀 버튼 아래 1px, 가로는 labelFit) → 핀 위(모양 위 LAB_GAP,
+ * 선택 핀 이름표를 놓을 자리(§25 보충 6 (A), 다음 묶음 규칙). 아래(선택 받침 아래 끝 + 1px = 버튼 아래 BASE_BELOW + 1, 가로는 labelFit) → 핀 위(모양 위 LAB_GAP,
  * 가로는 labelFit) → 왼쪽 → 오른쪽(모양 옆 LAB_GAP, 세로는 모양 가운데, 줄이지 않음) 순서로 처음 맞는 자리. 모두 안 되면 null(숨김).
  * 맞는 자리 = 같은 충돌 규칙(§25 보충 5): 지도 안(좌우 여백 8, 위·아래 0 … h) · 카운터·컨트롤 자리(+8 여백)와 안 겹침 ·
  * 카드·시트와 1px도 안 겹침 · 다른 핀 몸통·묶음 원과 안 겹침 · 아래·위 자리는 핀 중심 x가 이름표 가로 범위 안(부분 라벨 금지).
@@ -524,7 +526,7 @@ export function labelPlace(
 		return ok(r, false) ? { side: s, left, top, maxW: null } : null;
 	};
 	return (
-		vert('below', o.btnBottom + 1) ??
+		vert('below', o.btnBottom + BASE_BELOW + 1) ??
 		vert('above', o.body.top - LAB_GAP - o.h) ??
 		side('left') ??
 		side('right')

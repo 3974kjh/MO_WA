@@ -1817,8 +1817,8 @@
 	.rm-map :global(.rm-lab) {
 		position: absolute;
 		left: 50%;
-		top: calc(100% + 1px);
-		/* 자리를 정하기 전 기본: 버튼 아래 가운데. 정한 뒤는 .pl(아래·핀 위·왼쪽·오른쪽, 지도 끝이면 안쪽·말줄임 — fitLabel) */
+		top: calc(100% + 7px);
+		/* 자리를 정하기 전 기본: 버튼 아래 가운데(선택 받침 6px 아래 + 1px, geometry BASE_BELOW). 정한 뒤는 .pl(아래·핀 위·왼쪽·오른쪽, 지도 끝이면 안쪽·말줄임 — fitLabel) */
 		transform: translateX(-50%);
 		white-space: nowrap;
 		overflow: hidden;
