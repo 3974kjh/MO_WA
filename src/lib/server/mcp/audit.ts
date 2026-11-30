@@ -309,6 +309,9 @@ export function createAuditRecorder(options: CreateAuditRecorderOptions): AuditR
 	};
 }
 
+/** Warning ids kept in the response/warnings column but never in rule_ids (stats and the warnings filter). */
+export const RULE_IDS_EXCLUDED: ReadonlySet<string> = new Set(['R-FEED-30', 'R-FEED-31', 'BP-W01']);
+
 async function writeAuditRow(
 	sink: AuditSink,
 	input: RecordAuditInput,
@@ -323,9 +326,10 @@ async function writeAuditRow(
 	const warnings = input.warnings ?? [];
 	// R-FEED-30/31 are informational audit labels. They must not enter rule_ids or they
 	// inflate rule stats and the "has warnings" filter (which is rule_ids != '{}') on every success.
+	// BP-W01 (buy_plan without structured fields) is the same kind of noise (IP-1 review Info-4).
 	const ruleIds = uniqueStrings([
-		...(input.ruleIds ?? []),
-		...warnings.map((w) => w.rule).filter((id) => id && id !== 'R-FEED-30' && id !== 'R-FEED-31')
+		...(input.ruleIds ?? []).filter((id) => !RULE_IDS_EXCLUDED.has(id)),
+		...warnings.map((w) => w.rule).filter((id) => id && !RULE_IDS_EXCLUDED.has(id))
 	]);
 
 	const args = input.args ?? {};

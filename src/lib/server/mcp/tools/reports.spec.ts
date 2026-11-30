@@ -376,6 +376,11 @@ describe('upsert_report — validation', () => {
 		expect(noMeta.warnings?.filter((w) => w.rule.startsWith('BP-')).map((w) => w.rule)).toEqual([
 			'BP-W01'
 		]);
+		// Info-4: BP-W01은 응답 경고에만 — 감사 로그 rule_ids에는 없음. 다른 BP-W는 그대로 남는다
+		const rows = h.sink.rows.filter((r) => r.tool === 'upsert_report' && r.result === 'ok');
+		const ruleSets = rows.map((r) => r.rule_ids);
+		expect(ruleSets.some((ids) => ids.includes('BP-W01'))).toBe(false);
+		expect(ruleSets.some((ids) => ids.includes('BP-W02'))).toBe(true);
 		const daily = dataOf(await h.call('upsert_report', dailyArgs()));
 		expect(daily.warnings?.some((w) => w.rule.startsWith('BP-')) ?? false).toBe(false);
 	});
