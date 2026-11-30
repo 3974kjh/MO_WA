@@ -922,6 +922,31 @@ describe('ComplexMap 카드 본문·하단·도킹(디자이너 F3)', () => {
 			r.unmount();
 		}
 	});
+	it('§25 보충 6 확인: 이름표를 숨겨도 선택 표시(1.14배 확대·3px 테두리)와 키보드 포커스 링은 그대로', async () => {
+		for (const y of [110, 600]) {
+			const { r, host } = await mountSized(960, 900, fakeSdk(), 126.5 + 480 / 3000, {
+				lat: 38 - y / 3000,
+				extra: { name: LONG_NAME }
+			});
+			await frames();
+			const pin = host.querySelector('.rm-pin[aria-pressed="true"]') as HTMLElement;
+			const lab = pin.querySelector('.rm-lab') as HTMLElement;
+			expect(lab.classList.contains('hid'), `${y} hid`).toBe(y === 110);
+			expect(pin.classList.contains('sel')).toBe(true);
+			const sh = getComputedStyle(pin.querySelector('svg.sh') as Element).transform;
+			expect(new DOMMatrix(sh).a, `${y} scale`).toBeCloseTo(1.14, 2);
+			expect(getComputedStyle(pin.querySelector('svg .fl') as Element).strokeWidth).toBe('3px');
+			expect(getComputedStyle(pin).visibility).toBe('visible');
+			// 포커스 링(::before)은 이름표가 아니라 핀 버튼에 달린다
+			pin.focus({ focusVisible: true } as FocusOptions);
+			await frames();
+			expect(pin.matches(':focus-visible')).toBe(true);
+			expect(getComputedStyle(pin, '::before').boxShadow, `${y} ring`).toMatch(
+				/0px 0px 0px 2px.*0px 0px 0px 5px/
+			);
+			r.unmount();
+		}
+	});
 	it('§25 보충 5 (2): 이름표가 다른 핀(점수 숫자가 든 몸통)에 얹히면 숨기고, 떨어져 있으면 보인다', async () => {
 		for (const [dy, hidden] of [
 			[30, true], // 숫자까지 덮음
