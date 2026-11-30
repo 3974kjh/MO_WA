@@ -6,12 +6,19 @@
 	import Money from '$lib/components/ui/Money.svelte';
 	import JournalKindBadges from './JournalKindBadges.svelte';
 	import { dotDate, groupByDate, qtyText, type JournalItem } from '$lib/journal/view';
+	import { NO_TICKER_NAMES, type TickerNames } from '$lib/stocks/tickerLabel';
 
 	let {
 		items,
 		selectedId,
-		onopen
-	}: { items: JournalItem[]; selectedId: string | null; onopen: (id: string) => void } = $props();
+		onopen,
+		names = NO_TICKER_NAMES
+	}: {
+		items: JournalItem[];
+		selectedId: string | null;
+		onopen: (id: string) => void;
+		names?: TickerNames;
+	} = $props();
 
 	let groups = $derived(groupByDate(items));
 </script>
@@ -30,7 +37,7 @@
 							aria-current={selectedId === it.id ? 'true' : undefined}
 							onclick={() => onopen(it.id)}
 						>
-							<JournalKindBadges item={it} />
+							<JournalKindBadges item={it} {names} />
 							<span class="title">{it.title}</span>
 							{#if it.price != null && it.currency}
 								<span class="mw-sub num"

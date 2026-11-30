@@ -10,15 +10,24 @@
 		kindLabel,
 		type JournalItem
 	} from '$lib/journal/view';
+	import { NO_TICKER_NAMES, tickerDisplay, type TickerNames } from '$lib/stocks/tickerLabel';
 
-	let { item, state = true }: { item: JournalItem; state?: boolean } = $props();
+	let {
+		item,
+		state = true,
+		names = NO_TICKER_NAMES
+	}: { item: JournalItem; state?: boolean; names?: TickerNames } = $props();
 </script>
 
 <span class="badges">
 	<Badge tone={JOURNAL_KIND_TONE[item.kind]} icon={JOURNAL_KIND_ICON[item.kind]}
 		>{kindLabel(item.kind)}</Badge
 	>
-	{#each itemTickers(item) as t (t)}<span class="tk">{t}</span>{/each}
+	{#each itemTickers(item) as t (t)}{@const d = tickerDisplay(t, names)}<span
+			class="tk"
+			title={d.code ?? undefined}
+			data-ticker={t}>{d.label}</span
+		>{/each}
 	{#if state && item.kind !== 'review'}
 		<Badge tone={JOURNAL_STATE_TONE[item.state]}>{JOURNAL_STATE_LABEL[item.state]}</Badge>
 	{/if}

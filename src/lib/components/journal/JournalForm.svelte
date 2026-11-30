@@ -34,6 +34,7 @@
 		type ReportOption
 	} from '$lib/journal/view';
 	import { JOURNAL_TYPE_LABEL, JOURNAL_TYPES } from '$lib/routing/listQuery';
+	import { tickerDisplay, tickerNameMap } from '$lib/stocks/tickerLabel';
 
 	let {
 		item = null,
@@ -60,6 +61,8 @@
 	} = $props();
 
 	const uid = $props.id();
+	// 연결 종목 칩은 이름(+작은 코드). 전송 값(tickers[])은 코드 그대로.
+	let names = $derived(tickerNameMap(instruments));
 	const initial = untrack(() => (item ? journalFormFromItem(item) : emptyJournalForm(today)));
 	let v = $state<JournalFormInput>(initial);
 	const clientRef = untrack(() =>
@@ -246,11 +249,14 @@
 			{#if v.tickers.length > 0}
 				<ul class="chips" aria-labelledby="{uid}-tickers-label">
 					{#each uniqueValues(v.tickers) as t (t)}
+						{@const d = tickerDisplay(t, names)}
 						<li>
-							<span class="mw-chip">{t}</span><button
+							<span class="mw-chip" data-ticker={t}
+								>{d.label}{#if d.code}<span class="chip-code num">{d.code}</span>{/if}</span
+							><button
 								type="button"
 								class="x"
-								aria-label="{t} 연결 빼기"
+								aria-label="{d.label} 연결 빼기"
 								onclick={() => removeTicker(t)}>×</button
 							>
 						</li>
@@ -439,6 +445,11 @@
 	}
 	.mw-chip {
 		font-weight: 400;
+	}
+	.chip-code {
+		margin-left: 4px;
+		font-size: var(--text-xs);
+		color: var(--color-subtle);
 	}
 	.x {
 		min-width: 32px;

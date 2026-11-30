@@ -47,6 +47,7 @@
 	import JournalForm from './JournalForm.svelte';
 	import JournalTable from './JournalTable.svelte';
 	import JournalTimeline from './JournalTimeline.svelte';
+	import { tickerNameMap, tickerOptions as tickerSelectOptions } from '$lib/stocks/tickerLabel';
 
 	type Data = {
 		query: JournalQuery;
@@ -152,6 +153,9 @@
 			shown.ticker
 		].filter((t, i, all) => t !== '' && all.indexOf(t) === i)
 	);
+	// 종목 필터: 값(URL ?ticker=)은 코드, 글자는 이름(보관 종목 포함 instruments에서, 없으면 코드)
+	let names = $derived(tickerNameMap(data.instruments));
+	let tickerChoices = $derived(tickerSelectOptions(tickerOptions, names));
 	let filtered = $derived(Boolean(data.query.q || data.query.type || data.query.ticker));
 
 	// ——— 상세(shallow routing) ———
@@ -311,7 +315,7 @@
 					onchange={(e) => navigate({ ticker: e.currentTarget.value })}
 				>
 					<option value="">모든 종목</option>
-					{#each tickerOptions as t (t)}<option value={t}>{t}</option>{/each}
+					{#each tickerChoices as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
 				</select>
 			</label>
 			{@render keep(['type', 'view', 'q'])}
@@ -395,9 +399,9 @@
 				{/snippet}
 			</EmptyState>
 		{:else if shown.view === 'tb'}
-			<JournalTable {items} onopen={open} />
+			<JournalTable {items} {names} onopen={open} />
 		{:else}
-			<JournalTimeline {items} {selectedId} onopen={open} />
+			<JournalTimeline {items} {selectedId} {names} onopen={open} />
 		{/if}
 
 		{#if data.journal.totalPages > 1}
@@ -432,6 +436,7 @@
 					onnext={() => move(nb.next)}
 					onedit={() => openForm(selected)}
 					onarchive={() => (archiveTarget = selected)}
+					{names}
 				/>
 				<button type="button" class="close btn text-muted btn-sm hover:preset-tonal" onclick={close}
 					>닫기</button
@@ -463,6 +468,7 @@
 				onedit={() => openForm(selected)}
 				onarchive={() => (archiveTarget = selected)}
 				actions={false}
+				{names}
 			/>
 		{/if}
 		{#snippet footer()}

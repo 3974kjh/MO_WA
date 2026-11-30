@@ -13,8 +13,13 @@
 		qtyText,
 		type JournalItem
 	} from '$lib/journal/view';
+	import { NO_TICKER_NAMES, tickerLabel, type TickerNames } from '$lib/stocks/tickerLabel';
 
-	let { items, onopen }: { items: JournalItem[]; onopen: (id: string) => void } = $props();
+	let {
+		items,
+		onopen,
+		names = NO_TICKER_NAMES
+	}: { items: JournalItem[]; onopen: (id: string) => void; names?: TickerNames } = $props();
 
 	const columns: Col<JournalItem>[] = [
 		{ key: 'entry_date', label: '날짜', num: true, render: dateCell },
@@ -33,7 +38,9 @@
 		state={false}
 	/>{/snippet}
 {#snippet titleCell(r: JournalItem)}{r.title}{/snippet}
-{#snippet tickerCell(r: JournalItem)}{itemTickers(r).join(', ') || '—'}{/snippet}
+{#snippet tickerCell(r: JournalItem)}{itemTickers(r)
+		.map((t) => tickerLabel(t, names))
+		.join(', ') || '—'}{/snippet}
 {#snippet priceCell(r: JournalItem)}{#if r.price != null && r.currency}<Money
 			value={r.price}
 			currency={r.currency}

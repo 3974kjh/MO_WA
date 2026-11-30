@@ -197,7 +197,7 @@
 			.filter((r) => r.status === 'holding')
 			.flatMap((r) => {
 				const v = rowReturnPct(r);
-				return v == null ? [] : [{ label: r.ticker?.trim() || positionLabel(r), value: v }];
+				return v == null ? [] : [{ label: positionLabel(r), value: v }];
 			})
 	);
 	let segOptions = $derived<{ value: Segment; label: string }[]>([

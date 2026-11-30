@@ -15,6 +15,7 @@
 		type JournalItem,
 		type ReportOption
 	} from '$lib/journal/view';
+	import { NO_TICKER_NAMES, tickerLabel, type TickerNames } from '$lib/stocks/tickerLabel';
 
 	let {
 		item,
@@ -27,7 +28,8 @@
 		onedit,
 		onarchive,
 		headingId,
-		actions = true
+		actions = true,
+		names = NO_TICKER_NAMES
 	}: {
 		item: JournalItem;
 		report: ReportOption | null;
@@ -42,6 +44,8 @@
 		headingId?: string;
 		/** false면 수정·보관 버튼을 그리지 않는다(모달은 .sheet-foot 에 고정 — DS v1.7.7) */
 		actions?: boolean;
+		/** 종목 코드 → 이름(표시만) */
+		names?: TickerNames;
 	} = $props();
 
 	let instrumentText = $derived(
@@ -49,7 +53,7 @@
 			? item.instrument_name
 				? `${item.instrument_name} (${item.instrument_ticker})`
 				: item.instrument_ticker
-			: item.tickers.join(', ') || '—'
+			: item.tickers.map((t) => tickerLabel(t, names)).join(', ') || '—'
 	);
 	let reportPath = $derived(report ? briefingDetailPath(report) : null);
 </script>
@@ -72,7 +76,7 @@
 			onclick={onnext}>다음 ›</button
 		>
 	</div>
-	<JournalKindBadges {item} state={false} />
+	<JournalKindBadges {item} state={false} {names} />
 	<h2 class="dp-title" id={headingId} data-toc="요약">{item.title}</h2>
 	<dl class="kv">
 		<dt>날짜</dt>

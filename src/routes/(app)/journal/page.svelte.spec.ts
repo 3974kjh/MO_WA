@@ -627,3 +627,69 @@ describe('일지 쓰기 모달: 공통 셸 꼬리 (사용자 제보 2026-11-29: 
 		fetchSpy.mockRestore();
 	});
 });
+
+describe('묶음 5: 종목 코드 대신 이름(표시만, 값·주소는 코드)', () => {
+	const withUnknown = () =>
+		makeData({
+			journal: {
+				items: [
+					...items,
+					toJournalItem(
+						{
+							id: '33333333-3333-4333-8333-333333333333',
+							entry_date: '2026-10-04',
+							kind: 'thought',
+							state: 'hold',
+							title: '모르는 코드',
+							tickers: ['ZZZ999'],
+							source_bot_id: null
+						},
+						ctx
+					)
+				],
+				page: 1,
+				pageSize: 30,
+				total: 3,
+				totalPages: 1
+			}
+		});
+	it('종목 셀렉트: 글자는 이름, value는 코드, 이름 없는 코드는 코드 그대로', () => {
+		const { container } = render(Page, { data: withUnknown() });
+		const opts = [...container.querySelectorAll('select[name="ticker"] option')].map((o) => [
+			(o as HTMLOptionElement).value,
+			text(o)
+		]);
+		expect(opts).toEqual([
+			['', '모든 종목'],
+			['000111', '가나종목'],
+			['QQQX', '라마종목'],
+			['ZZZ999', 'ZZZ999']
+		]);
+	});
+	it('타임라인 종목 배지·표 종목 칸은 이름, 코드는 title/data로만', () => {
+		const tl = render(Page, { data: withUnknown() });
+		const tks = [...tl.container.querySelectorAll('.tk')];
+		expect(tks.map((t) => text(t))).toEqual(['가나종목', '라마종목', 'ZZZ999']);
+		expect(tks.map((t) => t.getAttribute('data-ticker'))).toEqual(['000111', 'QQQX', 'ZZZ999']);
+		expect(tks[0].getAttribute('title')).toBe('000111');
+		expect(tks[2].getAttribute('title')).toBeNull();
+		const tb = render(Page, {
+			data: makeData({ query: { type: '', ticker: '', view: 'tb', q: '' } })
+		});
+		const cells = text(tb.container.querySelector('table'));
+		expect(cells).toContain('가나종목');
+		expect(cells).not.toContain('000111');
+	});
+	it('수정 폼 연결 종목 칩: 이름 + 작은 코드, 전송 값은 코드', () => {
+		pageMock.state = { journalId: I2, journalFromList: true };
+		const view = render(Page, { data: makeData({ selected: items[1] }) });
+		const edit = [...document.querySelectorAll('button')].find((b) => text(b).trim() === '수정');
+		edit?.click();
+		flushSync();
+		const chipEl = document.querySelector('ul.chips .mw-chip[data-ticker="QQQX"]');
+		expect(chipEl).not.toBeNull();
+		expect(text(chipEl)).toBe('라마종목QQQX');
+		expect(chipEl?.querySelector('.chip-code')?.textContent).toBe('QQQX');
+		view.unmount();
+	});
+});
