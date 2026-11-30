@@ -237,6 +237,8 @@ export function stockMemo(
 /**
  * 같은 slug 리포트는 report_date 최신 1건만(PM 결정 2026-11-28). 목록이 이미 최신순이라 첫 건을 남긴다.
  * 같은 slug 두 건이 같은 링크·키가 되어 화면이 깨지는 것(each_key_duplicate)도 막는다.
+ * slug가 다른 이관 중복(같은 Notion 원문, 예: GOOGL `googl`·`googl-2026-11-20`)은 여기서 묶이지 않는다 —
+ * 그것은 읽기 단계의 dropMigratedDuplicates(`$lib/stocks/dedupe`)가 숨긴다(묶음 5).
  */
 export function latestBySlug<T extends { slug: string }>(list: readonly T[]): T[] {
 	const seen = new Set<string>();

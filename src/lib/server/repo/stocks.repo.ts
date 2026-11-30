@@ -3,6 +3,7 @@
  * 새 RPC·권한·마이그레이션 없이 기존 테이블(instruments·positions·price_snapshots·reports·
  * targets_valuation·journal_entries)만 읽는다.
  */
+import { dropMigratedDuplicates } from '$lib/stocks/dedupe';
 import type { RepoClient } from './client';
 import { fromRepo } from './db';
 import { requireOwnerId, withOwnerFilter } from './owner';
@@ -164,7 +165,10 @@ export async function listEquityReports(
 ): Res<Array<EquityReportLite & { meta?: Record<string, unknown> }>> {
 	let q = fromRepo(repo, 'reports')
 		// meta(종목 메모)는 종목 하나를 볼 때만 받는다(보드는 배지만 쓴다).
-		.select(`id, slug, title, subtype, status, report_date, tickers${ticker ? ', meta' : ''}`)
+		// notion_url·migrated_from은 이관 중복 숨김(dropMigratedDuplicates)에만 쓰고 돌려주지 않는다(묶음 5).
+		.select(
+			`id, slug, title, subtype, status, report_date, tickers, notion_url:source_ref->>notion_url, migrated_from:meta->>migrated_from${ticker ? ', meta' : ''}`
+		)
 		.eq('kind', 'equity_analysis')
 		.is('archived_at', null);
 	if (ticker) q = q.contains('tickers', [ticker]);
@@ -172,10 +176,15 @@ export async function listEquityReports(
 	const { data, error } = await q
 		.order('report_date', { ascending: false })
 		.limit(EQUITY_REPORTS_MAX);
-	return {
-		data: (data ?? []) as unknown as Array<EquityReportLite & { meta?: Record<string, unknown> }>,
-		error: error as Error | null
+	type Row = EquityReportLite & {
+		meta?: Record<string, unknown>;
+		notion_url?: unknown;
+		migrated_from?: unknown;
 	};
+	const rows = dropMigratedDuplicates((data ?? []) as unknown as Row[]).map(
+		({ notion_url: _n, migrated_from: _m, ...r }) => (void _n, void _m, r)
+	);
+	return { data: rows, error: error as Error | null };
 }
 
 export type TargetRow = {
@@ -212,7 +221,8 @@ export type MentionRow = {
 export async function listBriefingMentions(repo: RepoClient, ticker: string): Res<MentionRow[]> {
 	let q = fromRepo(repo, 'reports')
 		.select('id, slug, kind, report_date, title')
-		.eq('kind', 'daily_brief')
+		// 묶음 5: 주간 리포트 언급도 같은 상세 화면으로 열린다
+		.in('kind', ['daily_brief', 'weekly_report'])
 		.is('archived_at', null)
 		.contains('tickers', [ticker]);
 	q = withOwnerFilter(q, requireOwnerId(repo));

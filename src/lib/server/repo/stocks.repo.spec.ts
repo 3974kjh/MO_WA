@@ -124,11 +124,16 @@ describe('FE-11 stocks.repo', () => {
 		expect(p.get('kind')).toBe('eq.equity_analysis');
 		expect(p.get('archived_at')).toBe('is.null');
 		expect(p.get('tickers')).toBe('cs.{GOOGL}');
-		expect(p.get('select')).toContain('meta');
+		const cols = (sel: string | null) => (sel ?? '').split(',').map((c) => c.trim());
+		expect(cols(p.get('select'))).toContain('meta');
 		const all = stubClient();
 		await listEquityReports(all.repo);
 		expect(all.requests[0].params.get('tickers')).toBeNull();
-		expect(all.requests[0].params.get('select')).not.toContain('meta');
+		// 보드는 meta 전체를 받지 않는다(이관 중복 판별용 meta->>migrated_from 한 값만)
+		expect(cols(all.requests[0].params.get('select'))).not.toContain('meta');
+		expect(cols(all.requests[0].params.get('select'))).toContain(
+			'migrated_from:meta->>migrated_from'
+		);
 	});
 	it('slug가 겹치면 report_date 최신 1건(확정 규칙)', async () => {
 		const { repo, requests } = stubClient({
