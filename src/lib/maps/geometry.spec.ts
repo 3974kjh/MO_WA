@@ -5,7 +5,9 @@ import {
 	CARD_W,
 	coversPin,
 	DOCK_CARD_W,
+	DOCK_BODY_MIN,
 	DOCK_GAP,
+	dockBodyShort,
 	dockMaxH,
 	dockPanDy,
 	moreBelow,
@@ -399,6 +401,14 @@ describe('카드 자리·자동 이동(PC)', () => {
 		expect(dockMaxH(1000, 149)).toBe(550);
 		expect(dockMaxH(300, 149)).toBe(300 - 34 - 149);
 		expect(DOCK_GAP).toBe(34);
+		// L-1: 본문 최소 120 — 고정 부분(chrome)이 크면 55%보다 올리되 카운터·컨트롤 한도까지만
+		expect(DOCK_BODY_MIN).toBe(120);
+		expect(dockMaxH(468, 58, 100)).toBe(257); // 257 − 100 ≥ 120 → 그대로
+		expect(dockMaxH(468, 58, 170)).toBe(290);
+		expect(dockMaxH(368, 58, 170)).toBe(368 - 34 - 58); // 한도에 걸림
+		expect(dockBodyShort(dockMaxH(368, 58, 170), 170)).toBe(true);
+		expect(dockMaxH(368, 58, 124)).toBe(244); // 링크를 본문으로 옮기면(−46) 들어감
+		expect(dockBodyShort(244, 124)).toBe(false);
 		const dot = { tear: false, pinH: 0 };
 		// 시트 위 남은 영역 = 0 … 468 − 34 − 257 = 177
 		expect(dockPanDy({ x: 100, y: 400, ...dot }, 257, 468)).toBe(Math.round(177 / 2 - 400));

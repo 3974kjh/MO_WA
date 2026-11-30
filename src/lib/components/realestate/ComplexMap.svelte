@@ -33,6 +33,7 @@
 	import { CLUSTER_MAX_ZOOM, clusterByDistance, worldPixel } from '$lib/maps/cluster';
 	import {
 		autoPanDy,
+		dockBodyShort,
 		dockMaxH,
 		dockPanDy,
 		isDir,
@@ -125,6 +126,8 @@
 	/** 좁은 지도에서 카드 대신 지도 하단 도킹 시트(F3-3). 단지를 고를 때마다 한 번 정하고, 닫거나 바꿀 때까지 유지 */
 	let docked = $state(false);
 	let dockMax = $state(0);
+	/** 시트를 카운터·컨트롤 한도까지 올려도 본문이 120px보다 작으면 [네이버 지도에서 보기] 줄을 본문 안으로(L-1) */
+	let dockLinkIn = $state(false);
 	/** 카드 본문 스크롤 영역(F3-1): 넘치면 tabindex=0, 아래에 더 있으면 24px 페이드 */
 	let bdEl = $state<HTMLDivElement>();
 	let bdMore = $state(false);
@@ -187,6 +190,8 @@
 		mapState === 'ready' && !isMobile.current && !cardItem && stackItems.length > 1
 	);
 	let hasCard = $derived(!!cardItem || stackCard);
+	const hasMapLink = $derived(!!cardItem && isAllowedMapLink(cardItem.naverUrl));
+	const linkInBody = $derived(docked && dockLinkIn && hasMapLink);
 	const nf = new Intl.NumberFormat('ko-KR');
 
 	function setStatus(s: MapStatus) {
@@ -225,7 +230,11 @@
 			if (sizeRaf) cancelAnimationFrame(sizeRaf);
 			sizeRaf = requestAnimationFrame(() => {
 				sizeRaf = 0;
+				const first = lastSizeW === 0;
+				const wChanged = canvas.clientWidth !== lastSizeW;
+				const hChanged = canvas.clientHeight !== lastSizeH;
 				syncMapSize();
+				if (!first && (wChanged || hChanged)) onMapResize(wChanged);
 			});
 		});
 		sizeObs.observe(canvas);
@@ -652,6 +661,40 @@
 		return r.height ? Math.round(r.bottom - b.top + 8) : 8;
 	}
 
+	/** 핀 카드 자리 다시 정하기: 시트·카드 모양을 비우고 카드 높이로 도킹 여부부터 새로(선택 변경·PC↔태블릿, Nit-1) */
+	function resetCard() {
+		docked = false;
+		dockLinkIn = false;
+		revealSeq++; // 앞 시트의 스크롤 뒤 재계산은 취소
+		if (untrack(() => cardPos?.cls === 'dock')) cardPos = null;
+	}
+	function replaceSoon() {
+		void tick().then(() =>
+			requestAnimationFrame(() => {
+				updMore();
+				if (panActive) return; // 팬이 끝난 뒤 endPan이 한 번에 한다
+				autoPan();
+				placeCardNow();
+			})
+		);
+	}
+	/**
+	 * 지도 크기가 바뀌면(창 크기 등): 본문 넘침·페이드를 다시 재고(Nit-1), 카드가 핀을 가리지 않게 다시 민다(Info-1).
+	 * 폭이 바뀌면 도킹 여부부터 다시 정한다. 한 번의 크기 변화에 한 번만(팬은 즉시, 그 idle은 자리만 다시 놓음 — 되풀이 없음)
+	 */
+	function onMapResize(wChanged: boolean) {
+		updMore();
+		if (!hasCard || !iwEl || panActive) return;
+		if (wChanged && docked) {
+			resetCard();
+			replaceSoon();
+			return;
+		}
+		placeCardNow();
+		if (docked) dockPan();
+		else autoPan();
+	}
+
 	function placeCardNow() {
 		if (!map) return;
 		if (!hasCard || !iwEl) {
@@ -665,7 +708,7 @@
 			return;
 		}
 		if (isPc.current && docked && cardItem) {
-			dockMax = dockMaxH(b.height, Math.max(cardTop(b), ctlZone(b)?.bottom ?? 0));
+			dockMax = dockMaxH(b.height, Math.max(cardTop(b), ctlZone(b)?.bottom ?? 0), dockChrome());
 			cardPos = { cls: 'dock', left: 0, top: 0 };
 		} else
 			cardPos = isPc.current
@@ -696,8 +739,14 @@
 				docked = true;
 				// 시트가 그려진 높이로: 핀을 시트 위 남은 영역의 세로 가운데로(panBy는 즉시 이동 — reduced-motion도 그대로)
 				void tick().then(() =>
-					requestAnimationFrame(() => {
+					requestAnimationFrame(async () => {
 						placeCardNow();
+						// 한도까지 올려도 본문이 120 미만이면 링크 줄을 본문으로 옮기고 그 높이로 다시(한 방향 — 되풀이 없음, L-1)
+						if (docked && !dockLinkIn && hasMapLink && dockBodyShort(dockMax, dockChrome())) {
+							dockLinkIn = true;
+							await tick();
+							placeCardNow();
+						}
 						dockPan();
 						revealDock();
 					})
@@ -710,6 +759,11 @@
 		if (dy) map.panBy(new ns!.Point(0, -dy));
 	}
 
+	/** 시트의 고정 부분 높이(머리·둘째 줄·하단·여백·테두리) = 시트 높이 − 본문 칸 높이(L-1) */
+	function dockChrome() {
+		const w = bdEl?.parentElement;
+		return iwEl && w ? Math.max(0, iwEl.offsetHeight - w.offsetHeight) : 0;
+	}
 	/** 시트 높이로 핀을 시트 위 남은 영역의 세로 가운데로(F3-3) */
 	function dockPan() {
 		const g = anchorGeom();
@@ -757,19 +811,34 @@
 	});
 	$effect(() => {
 		const it = hasCard ? (cardItem?.id ?? 'stack') : null;
-		// 단지가 바뀌면 카드 자리부터 다시 정한다(도킹 여부도 그 자리의 카드 높이로 새로)
-		docked = false;
-		revealSeq++; // 앞 단지의 시트 스크롤 뒤 재계산은 취소
+		// 단지가 바뀌면 카드 자리부터 다시 정한다(도킹 여부도 그 자리의 카드 높이로 새로).
 		// 앞 단지의 시트 모양(.dock)이 남아 있으면 그 높이로 재게 되므로 자리를 비우고(숨김) 카드 모양으로 다시 잰다
-		if (untrack(() => cardPos?.cls === 'dock')) cardPos = null;
+		resetCard();
 		if (!it || !iwEl) return;
-		void tick().then(() =>
-			requestAnimationFrame(() => {
-				if (panActive) return; // 팬이 끝난 뒤 endPan이 한 번에 한다
-				autoPan();
-				placeCardNow();
-			})
-		);
+		replaceSoon();
+	});
+	// PC↔태블릿 경계를 넘으면(창 크기) 시트(.dock)·탭 정지를 남기지 않고 그 화면의 카드로 다시(후속 3 리뷰 Nit-1)
+	let lastPc: boolean | undefined;
+	$effect(() => {
+		const pc = isPc.current;
+		if (lastPc === undefined || lastPc === pc) {
+			lastPc = pc;
+			return;
+		}
+		lastPc = pc;
+		untrack(() => {
+			resetCard();
+			if (hasCard && iwEl) replaceSoon();
+			else updMore();
+		});
+	});
+	// 본문 칸 크기가 바뀌면(시트 상한·창 크기·내용) 넘침·페이드를 다시 잰다(Nit-1)
+	$effect(() => {
+		const el = bdEl;
+		if (!el || typeof ResizeObserver === 'undefined') return;
+		const ro = new ResizeObserver(() => updMore());
+		ro.observe(el);
+		return () => ro.disconnect();
 	});
 
 	/* ── 입력 ── */
@@ -1084,16 +1153,17 @@
 					<div
 						class="bd"
 						role="region"
-						aria-label="단지 상세"
+						aria-label="{cardItem.name} 단지 상세"
 						tabindex={bdScroll ? 0 : undefined}
 						bind:this={bdEl}
 						onscroll={updMore}
 					>
 						<ComplexInfo item={cardItem} link={false} part={docked ? 'body' : 'all'} />
+						{#if linkInBody}<div class="lkrow"><NaverLink item={cardItem} /></div>{/if}
 					</div>
 				</div>
 				<div class="ft">
-					{#if isAllowedMapLink(cardItem.naverUrl)}
+					{#if hasMapLink && !linkInBody}
 						<div class="lkrow"><NaverLink item={cardItem} /></div>
 					{/if}
 					{#if watchHref || (stackItems.length > 1 && onbackstack)}

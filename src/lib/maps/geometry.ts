@@ -219,16 +219,19 @@ export function shouldDock(pin: PinGeom, card: { h: number }, map: MapGeom): boo
 }
 /** 시트 아래 여백: 지도 하단 로고·저작권 표기를 가리지 않게 태블릿 카드와 같은 34px(디자이너 §25 보충 2 (d)) */
 export const DOCK_GAP = 34;
+/** 시트 가운데(스크롤) 본문의 최소 높이(후속 3 리뷰 L-1: 낮은 PC 지도에서 본문이 39px까지 눌리던 것) */
+export const DOCK_BODY_MIN = 120;
 /**
- * 시트 최대 높이: 지도 높이의 55%(최소 200). 단 위쪽 카운터·줌 컨트롤(아래 끝 + 8)은 가리지 않는다(그쪽이 우선).
+ * 시트 최대 높이: 지도 높이의 55%(최소 200). 고정 부분(chrome = 머리·둘째 줄·하단·여백)을 빼고 본문이
+ * DOCK_BODY_MIN보다 작으면 그만큼 올린다. 단 위쪽 카운터·줌 컨트롤(아래 끝 + 8)은 가리지 않는다(그쪽이 우선).
  * reserveTop = max(카운터 아래 끝, 컨트롤 아래 끝) + 8. 시트는 지도 아래 끝에서 DOCK_GAP 위에 붙는다
  */
-export function dockMaxH(mapH: number, reserveTop = 0): number {
-	return Math.max(
-		0,
-		Math.min(Math.max(200, Math.round(mapH * 0.55)), mapH - DOCK_GAP - reserveTop)
-	);
+export function dockMaxH(mapH: number, reserveTop = 0, chrome = 0): number {
+	const want = Math.max(200, Math.round(mapH * 0.55), chrome + DOCK_BODY_MIN);
+	return Math.max(0, Math.min(want, mapH - DOCK_GAP - reserveTop));
 }
+/** 상한까지 올려도 본문이 DOCK_BODY_MIN보다 작은가 — 그러면 하단 링크 줄을 본문 안으로 옮긴다(L-1) */
+export const dockBodyShort = (maxH: number, chrome: number) => maxH - chrome < DOCK_BODY_MIN;
 /**
  * 시트가 열리면 선택 핀 중심이 시트 위 남은 영역(0 … 지도 높이 − DOCK_GAP − 시트 높이)의 세로 가운데에 오도록
  * 미는 양(px, +는 아래로)

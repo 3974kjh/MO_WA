@@ -610,11 +610,11 @@ async function mountSized(w: number, h: number, sdk = fakeSdk()) {
 }
 
 describe('ComplexMap 카드 본문·하단·도킹(디자이너 F3)', () => {
-	it('F3-1: 넘치면 하단 24px 페이드, 끝까지 내리면 없어진다 · 스크롤 영역 role=region, aria-label="단지 상세", tabindex=0 · 스크롤바 숨김', async () => {
+	it('F3-1: 넘치면 하단 24px 페이드, 끝까지 내리면 없어진다 · 스크롤 영역 role=region, aria-label="{이름} 단지 상세", tabindex=0 · 스크롤바 숨김', async () => {
 		const { r, card, bd } = await mountSized(960, 360);
 		const bdw = card.querySelector('.bdw') as HTMLElement;
 		expect(bd.getAttribute('role')).toBe('region');
-		expect(bd.getAttribute('aria-label')).toBe('단지 상세');
+		expect(bd.getAttribute('aria-label')).toBe('동쪽 단지 상세');
 		expect(bd.scrollHeight).toBeGreaterThan(bd.clientHeight);
 		expect(bd.getAttribute('tabindex')).toBe('0');
 		expect(getComputedStyle(bd).scrollbarWidth).toBe('none');
@@ -637,7 +637,7 @@ describe('ComplexMap 카드 본문·하단·도킹(디자이너 F3)', () => {
 		const { r, card, bd } = await mountSized(960, 900);
 		expect(bd.scrollHeight).toBeLessThanOrEqual(bd.clientHeight);
 		expect(bd.hasAttribute('tabindex')).toBe(false);
-		expect(bd.getAttribute('aria-label')).toBe('단지 상세');
+		expect(bd.getAttribute('aria-label')).toBe('동쪽 단지 상세');
 		expect(card.querySelector('.bdw')!.classList.contains('more')).toBe(false);
 		r.unmount();
 	});
@@ -719,6 +719,91 @@ describe('ComplexMap 카드 본문·하단·도킹(디자이너 F3)', () => {
 		const body = card.querySelector('.bd') as HTMLElement;
 		expect(body.querySelector('.sc, .gb, .kv, .lk, [data-testid="dock-score"]')).toBeNull();
 		expect(body.querySelectorAll('p.meta').length).toBeGreaterThan(0);
+		r.unmount();
+	});
+	it('L-1(1024×600급 낮은 지도): 시트 본문은 120px 이상 — 모자라면 카운터·컨트롤 한도까지 올리고, 그래도 모자라면 링크 줄을 본문 안으로', async () => {
+		// 1024×600 PC 화면의 지도 높이(420) — 컨트롤 아래 끝(+8)까지가 한도라 시트는 한도에 걸리고 링크 줄이 본문으로
+		const { r, card, bx, host, bd } = await mountSized(380, 420);
+		expect(card.classList.contains('dock')).toBe(true);
+		const b = bx.getBoundingClientRect();
+		const c = card.getBoundingClientRect();
+		expect(Math.round(b.bottom - c.bottom)).toBe(34);
+		const reserve = Math.max(
+			...['[data-testid="map-count"]', '.ctls'].map(
+				(sel) => host.querySelector(sel)!.getBoundingClientRect().bottom - b.top + 8
+			)
+		);
+		expect(c.top - b.top).toBeGreaterThanOrEqual(reserve - 0.5);
+		expect(parseFloat(card.style.getPropertyValue('--dock-max'))).toBe(
+			Math.round(420 - 34 - reserve)
+		);
+		// 링크는 한 곳에만 — 이 높이에서는 본문 안(고정 하단엔 [점수 근거 보기]만), 본문 칸 ≥ min(120, 내용)
+		expect(card.querySelectorAll('a.rm-ext')).toHaveLength(1);
+		expect(bd.querySelector('a.rm-ext')).not.toBeNull();
+		expect(card.querySelector('.ft a.rm-ext')).toBeNull();
+		expect(card.querySelector('.ft a.pri')).not.toBeNull();
+		expect(bd.clientHeight).toBeGreaterThanOrEqual(Math.min(120, bd.scrollHeight) - 0.5);
+		r.unmount();
+		// 더 높으면 시트 상한만 올려서(55%보다 크게, 본문 120 몫) 해결 — 링크는 고정 하단 그대로
+		const t = await mountSized(380, 540);
+		expect(t.card.classList.contains('dock')).toBe(true);
+		const chrome = t.card.offsetHeight - (t.card.querySelector('.bdw') as HTMLElement).offsetHeight;
+		const mx = parseFloat(t.card.style.getPropertyValue('--dock-max'));
+		expect(mx).toBeGreaterThan(Math.round(540 * 0.55));
+		expect(mx).toBe(chrome + 120);
+		expect(t.card.querySelector('.ft a.rm-ext')).not.toBeNull();
+		expect(t.bd.querySelector('a.rm-ext')).toBeNull();
+		t.r.unmount();
+	});
+	it('Nit-1·Info-1: 지도 크기가 바뀌면 넘침(탭 정지·페이드)을 다시 재고 카드를 다시 놓는다(한 번 — 되풀이 없음)', async () => {
+		const sdk = fakeSdk();
+		const { r, card, bd, host, bx } = await mountSized(960, 900, sdk);
+		expect(bd.hasAttribute('tabindex')).toBe(false);
+		for (const el of [host, bx]) el.style.height = '360px';
+		await frames();
+		flushSync();
+		await frames();
+		flushSync();
+		expect(bd.scrollHeight).toBeGreaterThan(bd.clientHeight);
+		expect(bd.getAttribute('tabindex')).toBe('0');
+		expect(card.querySelector('.bdw')!.classList.contains('more')).toBe(true);
+		const n = sdk.calls.panArgs.length;
+		await new Promise((res) => setTimeout(res, 600));
+		expect(sdk.calls.panArgs.length).toBe(n);
+		for (const el of [host, bx]) el.style.height = '900px';
+		await frames();
+		flushSync();
+		await frames();
+		flushSync();
+		expect(bd.hasAttribute('tabindex')).toBe(false);
+		r.unmount();
+	});
+	it('Nit-1: 시트인 채 PC→태블릿으로 줄이면 .dock·탭 정지가 남지 않고, 다시 PC로 오면 시트로 다시 정한다', async () => {
+		const { r, card, bd } = await mountSized(380, 360);
+		expect(card.classList.contains('dock')).toBe(true);
+		expect(bd.getAttribute('tabindex')).toBe('0');
+		await page.viewport(900, 900);
+		await frames();
+		flushSync();
+		await frames();
+		flushSync();
+		const c2 = root().querySelector('[data-testid="complex-card"]') as HTMLElement;
+		expect(c2.classList.contains('dock')).toBe(false);
+		expect(c2.querySelector('.dsub, [data-testid="dock-score"]')).toBeNull();
+		const bd2 = c2.querySelector('.bd') as HTMLElement;
+		expect(bd2.scrollHeight).toBeLessThanOrEqual(bd2.clientHeight + 1);
+		expect(bd2.hasAttribute('tabindex')).toBe(false);
+		expect(c2.querySelector('.bdw')!.classList.contains('more')).toBe(false);
+		await page.viewport(1280, 900);
+		await frames();
+		flushSync();
+		await frames();
+		flushSync();
+		await frames();
+		flushSync();
+		expect(root().querySelector('[data-testid="complex-card"]')!.classList.contains('dock')).toBe(
+			true
+		);
 		r.unmount();
 	});
 	for (const reduced of [false, true])
