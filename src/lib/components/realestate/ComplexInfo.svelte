@@ -9,7 +9,8 @@
 	import NaverLink from './NaverLink.svelte';
 	import TierGlyph from './TierGlyph.svelte';
 
-	let { item }: { item: ComplexItem } = $props();
+	/** link=false: 지도 카드가 '네이버 지도에서 보기'를 고정 하단에 따로 둘 때(F3-2) */
+	let { item, link = true }: { item: ComplexItem; link?: boolean } = $props();
 	const nf = new Intl.NumberFormat('ko-KR');
 	let meta = $derived(
 		[
@@ -46,7 +47,7 @@
 	</dd>
 </dl>
 {#if item.priceAsOf}<p class="asof">{item.priceAsOf} 기준</p>{/if}
-<div class="lk"><NaverLink {item} /></div>
+{#if link}<div class="lk"><NaverLink {item} /></div>{/if}
 
 <style>
 	.gb {

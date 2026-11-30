@@ -70,7 +70,9 @@ function fakeSdk(
 		destroy: 0,
 		maps: 0,
 		autoResize: 0,
-		setSize: 0
+		setSize: 0,
+		/** panBy에 넘긴 화면 이동량(도킹 auto-pan 목표 시험) */
+		panArgs: [] as Array<{ x: number; y: number }>
 	};
 	const holder: { current: FakeMap | null } = { current: null };
 	const roCbs: ResizeObserverCallback[] = [];
@@ -165,8 +167,9 @@ function fakeSdk(
 			const k = 2 ** this.zoom;
 			return { fromCoordToOffset: (c: LatLng) => ({ x: c.lng * k, y: -c.lat * k }) };
 		}
-		panBy() {
+		panBy(p: { x: number; y: number }) {
 			calls.panBy++;
+			calls.panArgs.push({ x: p.x, y: p.y });
 		}
 		fitBounds() {
 			calls.fitBounds++;
@@ -568,6 +571,131 @@ describe('ComplexMap 카드', () => {
 		await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
 		flushSync();
 		expect(bd.scrollHeight).toBeLessThanOrEqual(bd.clientHeight);
+		r.unmount();
+	});
+});
+
+const frames = () => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
+/** PC 카드 하나를 지정한 지도 크기로 띄운다(가짜 SDK 좌표식에서 핀은 ~(201, 201)) */
+async function mountSized(w: number, h: number, sdk = fakeSdk()) {
+	await page.viewport(1280, 900);
+	const items = [
+		item({ id: 'east', name: '동쪽', lat: 37.933, lng: 126.567, tier: 'target', score: 80.4 })
+	];
+	const m = await mount(
+		{ items, selectedId: 'east', watchHref: (id: string) => `/w?c=${id}` },
+		sdk
+	);
+	const host = root();
+	const bx = host.querySelector('.box') as HTMLElement;
+	// 테스트 환경엔 tokens.css가 없어 이 시험이 보는 라이트 값만 심는다(tokens.css와 같은 값)
+	for (const [k, v] of [
+		['--color-surface', '#ffffff'],
+		['--text-base', '0.9375rem'],
+		['--radius-md', '12px']
+	])
+		host.style.setProperty(k, v);
+	for (const el of [host, bx]) {
+		el.style.width = `${w}px`;
+		el.style.height = `${h}px`;
+	}
+	sdk.fire(sdk.map(), 'idle');
+	await frames();
+	flushSync();
+	await frames();
+	flushSync();
+	const card = host.querySelector('[data-testid="complex-card"]') as HTMLElement;
+	return { ...m, host, bx, card, bd: card.querySelector('.bd') as HTMLElement };
+}
+
+describe('ComplexMap 카드 본문·하단·도킹(디자이너 F3)', () => {
+	it('F3-1: 넘치면 하단 24px 페이드, 끝까지 내리면 없어진다 · 스크롤 영역 role=region, aria-label="단지 상세", tabindex=0 · 스크롤바 숨김', async () => {
+		const { r, card, bd } = await mountSized(960, 360);
+		const bdw = card.querySelector('.bdw') as HTMLElement;
+		expect(bd.getAttribute('role')).toBe('region');
+		expect(bd.getAttribute('aria-label')).toBe('단지 상세');
+		expect(bd.scrollHeight).toBeGreaterThan(bd.clientHeight);
+		expect(bd.getAttribute('tabindex')).toBe('0');
+		expect(getComputedStyle(bd).scrollbarWidth).toBe('none');
+		expect(bdw.classList.contains('more')).toBe(true);
+		const fade = getComputedStyle(bdw, '::after');
+		expect(fade.height).toBe('24px');
+		expect(fade.backgroundImage).toContain('linear-gradient');
+		bd.scrollTop = bd.scrollHeight;
+		bd.dispatchEvent(new Event('scroll'));
+		flushSync();
+		expect(bdw.classList.contains('more')).toBe(false);
+		expect(getComputedStyle(bdw, '::after').content).toBe('none');
+		bd.scrollTop = 0;
+		bd.dispatchEvent(new Event('scroll'));
+		flushSync();
+		expect(bdw.classList.contains('more')).toBe(true);
+		r.unmount();
+	});
+	it('F3-1: 넘치지 않으면 페이드·탭 정지 없음(라벨은 그대로)', async () => {
+		const { r, card, bd } = await mountSized(960, 900);
+		expect(bd.scrollHeight).toBeLessThanOrEqual(bd.clientHeight);
+		expect(bd.hasAttribute('tabindex')).toBe(false);
+		expect(bd.getAttribute('aria-label')).toBe('단지 상세');
+		expect(card.querySelector('.bdw')!.classList.contains('more')).toBe(false);
+		r.unmount();
+	});
+	it('F3-2: [네이버 지도에서 보기]는 스크롤 영역 밖 고정 하단 40px 한 줄, 그 아래 [점수 근거 보기] — 낮은 지도에서도 둘 다 카드 안에 온전히', async () => {
+		const { r, card, bd } = await mountSized(960, 360);
+		const ft = card.querySelector('.ft') as HTMLElement;
+		const link = ft.querySelector('a.rm-ext') as HTMLElement;
+		const cta = ft.querySelector('a.pri') as HTMLElement;
+		expect(link?.textContent).toContain('네이버 지도에서 보기');
+		expect(bd.querySelector('a.rm-ext')).toBeNull();
+		expect(card.querySelectorAll('a.rm-ext')).toHaveLength(1);
+		const row = link.parentElement!.getBoundingClientRect();
+		expect(row.height).toBe(40);
+		const lr = link.getBoundingClientRect();
+		const br = cta.getBoundingClientRect();
+		const cr = card.getBoundingClientRect();
+		expect(lr.bottom).toBeLessThanOrEqual(br.top);
+		expect(lr.top).toBeGreaterThanOrEqual(bd.getBoundingClientRect().bottom);
+		expect(br.bottom).toBeLessThanOrEqual(cr.bottom);
+		expect(getComputedStyle(link.parentElement!).fontSize).toBe('15px');
+		r.unmount();
+	});
+	it('F3-3: 좁은 지도(폭 < 320 + (핀 폭/2 + 16)×2)는 지도 안 하단 도킹 시트 — 좌우 8px, 위 모서리만 12, 화살표 없음, 55% 상한, 카운터·컨트롤 안 가림', async () => {
+		const sdk = fakeSdk();
+		const { r, card, bx, host } = await mountSized(380, 600, sdk);
+		expect(card.classList.contains('dock')).toBe(true);
+		expect(card.classList.contains('pending')).toBe(false);
+		expect(card.style.left).toBe('');
+		const b = bx.getBoundingClientRect();
+		const c = card.getBoundingClientRect();
+		expect(Math.round(c.left - b.left)).toBe(8);
+		expect(Math.round(b.right - c.right)).toBe(8);
+		expect(Math.round(b.bottom - c.bottom)).toBe(0);
+		expect(c.height).toBeLessThanOrEqual(Math.round(600 * 0.55));
+		const cs = getComputedStyle(card);
+		expect(cs.borderTopLeftRadius).toBe(cs.borderTopRightRadius);
+		expect(cs.borderTopLeftRadius).not.toBe('0px');
+		expect(cs.borderBottomLeftRadius).toBe('0px');
+		expect(getComputedStyle(card, '::after').display).toBe('none');
+		for (const sel of ['[data-testid="map-count"]', '.ctls']) {
+			const e = host.querySelector(sel)!.getBoundingClientRect();
+			expect(e.bottom, sel).toBeLessThanOrEqual(c.top);
+		}
+		// 고정 하단 두 동작은 시트에도
+		expect(card.querySelector('.ft a.rm-ext')).not.toBeNull();
+		expect(card.querySelector('.ft a.pri')).not.toBeNull();
+		// auto-pan: 핀 중심이 시트 위 남은 영역(0 … 시트 윗변)의 세로 가운데로
+		const pin = host.querySelector('.rm-pin[aria-pressed="true"]') ?? host.querySelector('.rm-pin');
+		const pr = pin!.getBoundingClientRect();
+		expect(sdk.calls.panArgs.length).toBeGreaterThan(0);
+		const moved = -sdk.calls.panArgs.reduce((a, p) => a + p.y, 0);
+		const pinCy = pr.top + pr.height / 2 - b.top; // 가짜 SDK는 panBy로 핀을 옮기지 않는다 → 옮길 양으로 확인
+		expect(Math.abs(pinCy + moved - (c.top - b.top) / 2)).toBeLessThanOrEqual(24);
+		r.unmount();
+	});
+	it('F3-3: 넓은 지도에서는 도킹하지 않는다(핀 카드 그대로)', async () => {
+		const { r, card } = await mountSized(960, 640);
+		expect(card.classList.contains('dock')).toBe(false);
+		expect(card.style.left).not.toBe('');
 		r.unmount();
 	});
 });

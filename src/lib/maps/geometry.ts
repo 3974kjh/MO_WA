@@ -67,7 +67,8 @@ export interface PinGeom {
 }
 
 export interface CardPlace {
-	cls: 'up' | 'down' | 'l' | 'r';
+	/** dock: 좁은 지도의 하단 도킹 시트(F3-3, left·top 안 씀) */
+	cls: 'up' | 'down' | 'l' | 'r' | 'dock';
 	left: number;
 	top: number;
 	ax?: number;
@@ -194,3 +195,40 @@ export function autoPanDy(pin: PinGeom, card: { h: number }, map: MapGeom, pc: b
 	if (y + dy - pinH < 64) dy = 64 + pinH - y;
 	return dy;
 }
+
+/**
+ * 좁은 지도의 '지도 하단 도킹 시트'(디자이너 F3-3). 세 번째 카드 형태 대신 카드 내용을 지도 안 아래에 붙여 보인다.
+ * 판정 ①(디자이너 식): 지도 폭 < 320 + (핀 폭/2 + 16) × 2.
+ * 판정 ②(식의 뜻 '좌우 어디에도 카드 폭 + 핀 여백이 안 들어감'을 핀 자리마다): 자동 팬 뒤 옆 자리 카드가 핀을 가리면.
+ *   실측 PC 지도(415·565 폭)는 ①에 안 걸리지만 ②가 예전 '핀 가림' 자리(1024 42곳·1280 14곳)를 모두 넘겨받는다.
+ */
+export const DOCK_CARD_W = 320;
+const pinHalf = (tear: boolean) => (tear ? 20 : 16);
+/** 카드 자리가 핀 몸통(물방울: 폭 40·높이 pinH×1.14, 동그라미·마름모: 32×32)과 겹치는가 */
+export function coversPin(p: CardPlace, h: number, pin: PinGeom): boolean {
+	const half = pinHalf(pin.tear);
+	const pt = pin.tear ? pin.y - pin.pinH * 1.14 : pin.y - 16;
+	const pb = pin.tear ? pin.y : pin.y + 16;
+	return p.left < pin.x + half && p.left + CARD_W > pin.x - half && p.top < pb && p.top + h > pt;
+}
+export function shouldDock(pin: PinGeom, card: { h: number }, map: MapGeom): boolean {
+	if (map.w < DOCK_CARD_W + (pinHalf(pin.tear) + 16) * 2) return true;
+	const q = { ...pin, y: pin.y + autoPanDy(pin, card, map, true) };
+	const p = placeCard(q, card, map);
+	return (p.cls === 'l' || p.cls === 'r') && coversPin(p, card.h, q);
+}
+/**
+ * 시트 최대 높이: 지도 높이의 55%(최소 200). 단 위쪽 카운터·줌 컨트롤(아래 끝 + 8)은 가리지 않는다(그쪽이 우선).
+ * reserveTop = max(카운터 아래 끝, 컨트롤 아래 끝) + 8
+ */
+export function dockMaxH(mapH: number, reserveTop = 0): number {
+	return Math.max(0, Math.min(Math.max(200, Math.round(mapH * 0.55)), mapH - reserveTop));
+}
+/** 시트가 열리면 선택 핀 중심이 시트 위 남은 영역(0 … 지도 높이 − 시트 높이)의 세로 가운데에 오도록 미는 양(px, +는 아래로) */
+export function dockPanDy(pin: PinGeom, sheetH: number, mapH: number): number {
+	const cy = pin.y - (pin.tear ? pin.pinH / 2 : 0);
+	return Math.round((mapH - sheetH) / 2 - cy);
+}
+/** 스크롤 영역 아래에 더 볼 내용이 남았는가(1px 반올림 여유) — 하단 페이드 표시 기준(F3-1) */
+export const moreBelow = (el: { scrollTop: number; scrollHeight: number; clientHeight: number }) =>
+	el.scrollHeight - el.scrollTop - el.clientHeight > 1;

@@ -33,10 +33,14 @@
 	import { CLUSTER_MAX_ZOOM, clusterByDistance, worldPixel } from '$lib/maps/cluster';
 	import {
 		autoPanDy,
+		dockMaxH,
+		dockPanDy,
 		isDir,
+		moreBelow,
 		nearestInDirection,
 		panDelta,
 		placeCard,
+		shouldDock,
 		type CardPlace,
 		type PinGeom
 	} from '$lib/maps/geometry';
@@ -49,7 +53,8 @@
 	} from '$lib/maps/naverLoader';
 	import { clusterZIndex, pinZIndex } from '$lib/maps/markerZ';
 	import { createClusterEl, createPinEl, PIN_SIZE } from '$lib/maps/pinDom';
-	import type { ComplexTier, LocatedItem } from '$lib/maps/points';
+	import { isAllowedMapLink, type ComplexTier, type LocatedItem } from '$lib/maps/points';
+	import NaverLink from './NaverLink.svelte';
 	import ComplexInfo from './ComplexInfo.svelte';
 	import ComplexList from './ComplexList.svelte';
 	import MapFallback from './MapFallback.svelte';
@@ -117,6 +122,18 @@
 	let box: HTMLDivElement;
 	let canvas: HTMLDivElement;
 	let iwEl = $state<HTMLDivElement>();
+	/** 좁은 지도에서 카드 대신 지도 하단 도킹 시트(F3-3). 단지를 고를 때마다 한 번 정하고, 닫거나 바꿀 때까지 유지 */
+	let docked = $state(false);
+	let dockMax = $state(0);
+	/** 카드 본문 스크롤 영역(F3-1): 넘치면 tabindex=0, 아래에 더 있으면 24px 페이드 */
+	let bdEl = $state<HTMLDivElement>();
+	let bdMore = $state(false);
+	let bdScroll = $state(false);
+	function updMore() {
+		if (!bdEl) return;
+		bdMore = moreBelow(bdEl);
+		bdScroll = bdEl.scrollHeight - bdEl.clientHeight > 1;
+	}
 	let cardPos = $state<CardPlace | null>(null);
 	let boxH = $state(0);
 	let countH = $state(0);
@@ -647,13 +664,18 @@
 			cardPos = null;
 			return;
 		}
-		cardPos = isPc.current
-			? placeCard(
-					g,
-					{ h: iwEl.offsetHeight },
-					{ w: b.width, h: b.height, top: cardTop(b), ctl: ctlZone(b), cnt: counterBox(b) }
-				)
-			: { cls: 'down', left: 0, top: 0 };
+		if (isPc.current && docked && cardItem) {
+			dockMax = dockMaxH(b.height, Math.max(cardTop(b), ctlZone(b)?.bottom ?? 0));
+			cardPos = { cls: 'dock', left: 0, top: 0 };
+		} else
+			cardPos = isPc.current
+				? placeCard(
+						g,
+						{ h: iwEl.offsetHeight },
+						{ w: b.width, h: b.height, top: cardTop(b), ctl: ctlZone(b), cnt: counterBox(b) }
+					)
+				: { cls: 'down', left: 0, top: 0 };
+		requestAnimationFrame(updMore);
 	}
 
 	function placeCardSoon() {
@@ -666,12 +688,27 @@
 		const g = anchorGeom();
 		if (!g) return;
 		const b = box.getBoundingClientRect();
-		const dy = autoPanDy(
-			g,
-			{ h: iwEl.offsetHeight },
-			{ w: b.width, h: b.height, top: cardTop(b), ctl: ctlZone(b), cnt: counterBox(b) },
-			isPc.current
-		);
+		const geom = { w: b.width, h: b.height, top: cardTop(b), ctl: ctlZone(b), cnt: counterBox(b) };
+		if (isPc.current && cardItem) {
+			// 이미 시트면 다시 밀지 않는다(닫아도 원위치하지 않음 — F3-3)
+			if (docked) return;
+			if (shouldDock(g, { h: iwEl.offsetHeight }, geom)) {
+				docked = true;
+				// 시트가 그려진 높이로: 핀을 시트 위 남은 영역의 세로 가운데로(panBy는 즉시 이동 — reduced-motion도 그대로)
+				void tick().then(() =>
+					requestAnimationFrame(() => {
+						placeCardNow();
+						const g2 = anchorGeom();
+						if (!g2 || !iwEl || !map) return;
+						const dy = dockPanDy(g2, iwEl.offsetHeight, box.getBoundingClientRect().height);
+						if (dy) map.panBy(new ns!.Point(0, -dy));
+						placeCardNow();
+					})
+				);
+				return;
+			}
+		}
+		const dy = autoPanDy(g, { h: iwEl.offsetHeight }, geom, isPc.current);
 		// 핀을 dy만큼 내리려면 지도 중심을 반대로 민다
 		if (dy) map.panBy(new ns!.Point(0, -dy));
 	}
@@ -689,6 +726,8 @@
 	});
 	$effect(() => {
 		const it = hasCard ? (cardItem?.id ?? 'stack') : null;
+		// 단지가 바뀌면 카드 자리부터 다시 정한다(도킹 여부도 그 자리의 카드 높이로 새로)
+		docked = false;
 		if (!it || !iwEl) return;
 		void tick().then(() =>
 			requestAnimationFrame(() => {
@@ -981,13 +1020,14 @@
 		{#if cardItem}
 			<div
 				class="iw {cardPos?.cls ?? ''}"
-				class:pending={!cardPos}
+				class:pending={!cardPos || (cardPos.cls === 'dock') !== docked}
 				role="group"
 				aria-labelledby="rm-iw-t"
 				data-testid="complex-card"
 				style:--iw-max={iwMax ? `${iwMax}px` : undefined}
+				style:--dock-max={docked && dockMax ? `${dockMax}px` : undefined}
 				bind:this={iwEl}
-				style={cardPos && isPc.current
+				style={cardPos && isPc.current && cardPos.cls !== 'dock'
 					? `left:${cardPos.left}px;top:${cardPos.top}px;--ax:${cardPos.ax ?? 50}px;--ay:${cardPos.ay ?? 50}px`
 					: undefined}
 			>
@@ -997,20 +1037,41 @@
 						><X size={20} aria-hidden="true" /></button
 					>
 				</div>
-				<div class="bd"><ComplexInfo item={cardItem} /></div>
-				{#if watchHref || (stackItems.length > 1 && onbackstack)}
-					<div class="acts">
-						{#if watchHref}
-							<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- 주소는 page의 href()가 resolve('/(app)/realestate')에 ?tab을 붙여 만든 것 -->
-							<a class="pri btn" href={watchHref(cardItem.id)}>점수 근거 보기</a>
-						{/if}
-						{#if stackItems.length > 1 && onbackstack}
-							<button type="button" class="back btn" data-testid="stack-back" onclick={onbackstack}
-								>겹친 단지 {stackItems.length}곳으로</button
-							>
-						{/if}
+				<div class="bdw" class:more={bdMore}>
+					<!-- 스크롤 영역은 키보드로 내릴 수 있게 넘칠 때만 탭 정지(F3-1, WCAG 2.1.1) -->
+					<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+					<div
+						class="bd"
+						role="region"
+						aria-label="단지 상세"
+						tabindex={bdScroll ? 0 : undefined}
+						bind:this={bdEl}
+						onscroll={updMore}
+					>
+						<ComplexInfo item={cardItem} link={false} />
 					</div>
-				{/if}
+				</div>
+				<div class="ft">
+					{#if isAllowedMapLink(cardItem.naverUrl)}
+						<div class="lkrow"><NaverLink item={cardItem} /></div>
+					{/if}
+					{#if watchHref || (stackItems.length > 1 && onbackstack)}
+						<div class="acts">
+							{#if watchHref}
+								<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- 주소는 page의 href()가 resolve('/(app)/realestate')에 ?tab을 붙여 만든 것 -->
+								<a class="pri btn" href={watchHref(cardItem.id)}>점수 근거 보기</a>
+							{/if}
+							{#if stackItems.length > 1 && onbackstack}
+								<button
+									type="button"
+									class="back btn"
+									data-testid="stack-back"
+									onclick={onbackstack}>겹친 단지 {stackItems.length}곳으로</button
+								>
+							{/if}
+						</div>
+					{/if}
+				</div>
 			</div>
 		{:else if stackCard}
 			<div
@@ -1494,15 +1555,68 @@
 			flex-direction: column;
 		}
 		.iw:not(.stack) > .hd,
-		.iw:not(.stack) > .acts {
+		.iw:not(.stack) > .ft {
 			flex: none;
 		}
-		.iw:not(.stack) > .bd {
+		/* 가운데만 스크롤(F3-1): 스크롤바는 숨기고, 아래에 더 있으면 24px 페이드(카드 배경 → 투명) */
+		.iw:not(.stack) > .bdw {
+			position: relative;
+			flex: 1 1 auto;
+			min-height: 0;
+			display: flex;
+			flex-direction: column;
+		}
+		.bd {
 			flex: 1 1 auto;
 			min-height: 0;
 			overflow-y: auto;
 			overscroll-behavior: contain;
+			scrollbar-width: none;
 		}
+		.bd::-webkit-scrollbar {
+			display: none;
+		}
+		.bdw.more::after {
+			content: '';
+			position: absolute;
+			left: 0;
+			right: 0;
+			bottom: 0;
+			height: 24px;
+			background: linear-gradient(to top, var(--color-surface), transparent);
+			pointer-events: none;
+		}
+		/* 좁은 지도: 지도 안 하단 도킹 시트(F3-3) — 좌우 8px, 위 모서리만 둥글게, 화살표 없음 */
+		.iw.dock {
+			left: 8px;
+			right: 8px;
+			top: auto;
+			bottom: 0;
+			width: auto;
+			max-height: var(--dock-max, 55%);
+			border-radius: var(--radius-md) var(--radius-md) 0 0;
+		}
+		.iw.dock::after {
+			display: none;
+		}
+	}
+	.bd:focus-visible {
+		outline: 2px solid var(--color-focus);
+		outline-offset: 2px;
+		border-radius: var(--radius-xs);
+	}
+	/* 고정 하단(F3-2): [네이버 지도에서 보기 ↗] 40px 한 줄 + [점수 근거 보기] */
+	.ft {
+		margin-top: 6px;
+	}
+	.lkrow {
+		display: flex;
+		align-items: center;
+		min-height: 40px;
+		font-size: var(--text-base);
+	}
+	.ft > .acts:first-child {
+		margin-top: 6px; /* 링크가 없을 때 예전 간격(12) 그대로 */
 	}
 	.hd {
 		display: flex;

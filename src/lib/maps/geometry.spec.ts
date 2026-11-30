@@ -3,9 +3,15 @@ import {
 	ARROW_INSET,
 	autoPanDy,
 	CARD_W,
+	coversPin,
+	DOCK_CARD_W,
+	dockMaxH,
+	dockPanDy,
+	moreBelow,
 	nearestInDirection,
 	panDelta,
 	placeCard,
+	shouldDock,
 	type Box
 } from './geometry';
 import { autoPanDyA94, placeCardA94 } from './geometry.a94c545e.testdata';
@@ -344,5 +350,64 @@ describe('카드 자리·자동 이동(PC)', () => {
 			expect(c.refCounter, name).toBeGreaterThan(0);
 		}
 		expect(counts['1040×900'].pin).toBe(0);
+	});
+
+	// ── 좁은 지도 도킹 시트(디자이너 F3-3) ──
+	it('F3-3 판정 ①: 지도 폭 < 320 + (핀 폭/2 + 16)×2 이면 어디서든 도킹(물방울 392, 동그라미·마름모 384)', () => {
+		const tear = { tear: true, pinH: 43 };
+		const dot = { tear: false, pinH: 0 };
+		expect(DOCK_CARD_W).toBe(320);
+		const mk = (w: number) => ({ w, h: 700, top: 64 });
+		// 위에 넉넉히 들어가는 자리라도 폭이 모자라면 도킹
+		expect(shouldDock({ x: 195, y: 600, ...tear }, { h: 200 }, mk(391))).toBe(true);
+		expect(shouldDock({ x: 195, y: 600, ...tear }, { h: 200 }, mk(392))).toBe(false);
+		expect(shouldDock({ x: 190, y: 600, ...dot }, { h: 200 }, mk(383))).toBe(true);
+		expect(shouldDock({ x: 190, y: 600, ...dot }, { h: 200 }, mk(384))).toBe(false);
+	});
+	it('F3-3 판정 ②: 자동 팬 뒤 옆 카드가 핀을 가리는 자리만 도킹 — 실제 PC 지도 3크기에서 예전 핀 가림 자리와 정확히 같다', () => {
+		const got: Record<string, { dock: number; covered: number }> = {};
+		for (const [name, m] of REAL) {
+			const c = { dock: 0, covered: 0 };
+			const ch = capped(399, m);
+			for (const q of grid(m)) {
+				const n = settle(q, ch, m);
+				const d = shouldDock(q, { h: ch }, m);
+				if (d !== n.coversPin) expect.fail(JSON.stringify({ name, q, d, n }));
+				expect(coversPin(n.p, ch, n.q2)).toBe(n.coversPin);
+				c.dock += +d;
+				c.covered += +n.coversPin;
+				if (d) {
+					// 도킹 뒤: 시트(55% 상한, 카운터·컨트롤 아래)를 놓고 핀을 시트 위 가운데로 → 핀 몸통이 시트 위·지도 안에 온전히
+					const sheetH = dockMaxH(m.h, Math.max(m.top, ctl.bottom));
+					const y2 = q.y + dockPanDy(q, sheetH, m.h);
+					const top = q.tear ? y2 - q.pinH * 1.14 : y2 - 16;
+					const bottom = q.tear ? y2 : y2 + 16;
+					if (!(top >= 0 && bottom <= m.h - sheetH))
+						expect.fail(JSON.stringify({ name, q, y2, sheetH }));
+				}
+			}
+			got[name] = c;
+		}
+		expect(got['1024×700'].dock).toBeGreaterThan(0);
+		expect(got['1280×720'].dock).toBeGreaterThan(0);
+		expect(got['1040×900'].dock).toBe(0);
+	});
+	it('F3-3 시트 높이: 지도의 55%(최소 200), 단 카운터·컨트롤 아래 끝(+8)은 가리지 않음 · auto-pan 목표 = 시트 위 남은 영역의 세로 가운데', () => {
+		expect(dockMaxH(468)).toBe(257);
+		expect(dockMaxH(300)).toBe(200);
+		expect(dockMaxH(1000, 149)).toBe(550);
+		expect(dockMaxH(300, 149)).toBe(151);
+		const dot = { tear: false, pinH: 0 };
+		expect(dockPanDy({ x: 100, y: 400, ...dot }, 257, 468)).toBe(Math.round(211 / 2 - 400));
+		// 물방울은 머리 쪽 중심(y − pinH/2)
+		expect(dockPanDy({ x: 100, y: 100, tear: true, pinH: 40 }, 200, 600)).toBe(200 - 80);
+		// 이미 가운데면 0(다시 열어도 밀지 않음)
+		expect(dockPanDy({ x: 100, y: 200, ...dot }, 200, 600)).toBe(0);
+	});
+	it('F3-1 페이드 기준: 아래에 1px 넘게 남았을 때만', () => {
+		expect(moreBelow({ scrollTop: 0, scrollHeight: 400, clientHeight: 300 })).toBe(true);
+		expect(moreBelow({ scrollTop: 99, scrollHeight: 400, clientHeight: 300 })).toBe(false);
+		expect(moreBelow({ scrollTop: 98, scrollHeight: 400, clientHeight: 300 })).toBe(true);
+		expect(moreBelow({ scrollTop: 0, scrollHeight: 300, clientHeight: 300 })).toBe(false);
 	});
 });
