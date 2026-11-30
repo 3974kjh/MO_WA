@@ -922,9 +922,10 @@ describe('ComplexMap 카드 본문·하단·도킹(디자이너 F3)', () => {
 			r.unmount();
 		}
 	});
-	it('§25 보충 5 (2): 이름표가 다른 핀의 점수 숫자를 덮으면 숨기고, 떨어져 있으면 보인다', async () => {
+	it('§25 보충 5 (2): 이름표가 다른 핀(점수 숫자가 든 몸통)에 얹히면 숨기고, 떨어져 있으면 보인다', async () => {
 		for (const [dy, hidden] of [
-			[30, true],
+			[30, true], // 숫자까지 덮음
+			[50, true], // 몸통 위쪽(머리·별)에 얹힘(dock 1024×700의 79 핀 같은 경우)
 			[160, false]
 		] as const) {
 			const other = item({
@@ -941,7 +942,7 @@ describe('ComplexMap 카드 본문·하단·도킹(디자이너 F3)', () => {
 			});
 			await frames();
 			const lab = host.querySelector('.rm-pin[aria-pressed="true"] .rm-lab') as HTMLElement;
-			const nm = host.querySelector('.rm-pin[data-id="nb"] svg .nm') as Element;
+			const nm = host.querySelector('.rm-pin[data-id="nb"] svg.sh') as Element;
 			const q = lab.getBoundingClientRect();
 			const n = nm.getBoundingClientRect();
 			const overlaps = q.left < n.right && q.right > n.left && q.top < n.bottom && q.bottom > n.top;

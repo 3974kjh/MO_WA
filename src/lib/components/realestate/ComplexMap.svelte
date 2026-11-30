@@ -894,7 +894,8 @@
 		});
 		lab.style.setProperty('--lab-dx', `${f.dx}px`);
 		if (f.maxW != null) lab.style.maxWidth = `${f.maxW}px`;
-		// 일부만 보이거나 핀에서 떨어지거나 다른 핀 점수를 덮으면 통째로 숨긴다(§25 보충 5 (1)·(2), labelShown)
+		// 일부만 보이거나 핀에서 떨어지거나 다른 핀(점수 숫자가 든 몸통·묶음 원)에 얹히면 통째로 숨긴다(§25 보충 5 (1)·(2), labelShown)
+		// 숫자 글자 상자만 보면 dock 1024×700처럼 라벨이 79 핀 머리·별에 붙어 앉는 것을 놓쳐 몸통 전체로 본다
 		const rel = (q: DOMRect) => ({
 			left: q.left - b.left,
 			top: q.top - b.top,
@@ -910,7 +911,7 @@
 			top: lt,
 			bottom: lt + lab.offsetHeight
 		};
-		const scores = [...box.querySelectorAll<Element>('.rm-pin:not(.sel) svg .nm, .rm-cl .d')].map(
+		const scores = [...box.querySelectorAll<Element>('.rm-pin:not(.sel) svg.sh, .rm-cl .d')].map(
 			(e) => rel(e.getBoundingClientRect())
 		);
 		const card = cardPos && iwEl ? rel(iwEl.getBoundingClientRect()) : null;
