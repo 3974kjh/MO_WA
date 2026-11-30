@@ -61,11 +61,15 @@
 	import { formatQty } from '$lib/format/number';
 	import {
 		DAILY_BRIEF_KIND,
+		WEEKLY_REPORT_KIND,
 		briefingDetailPath,
 		dateParts,
 		formatBriefingDate,
-		headlineText
+		formatBriefingPeriod,
+		headlineText,
+		shortBriefingDate
 	} from '$lib/routing/briefings';
+	import { pickHomeLead, metricAsOfNote } from '$lib/dashboard/homeSummary';
 
 	let { data }: { data: PageData } = $props();
 
@@ -141,13 +145,12 @@
 			}))
 			.toSorted((a, b) => compareTrigger(a.t, b.t))
 	);
-	// 오늘 요약 lead는 daily_brief만(주간 리포트가 더 최신이어도 쓰지 않는다)
-	let lead = $derived.by(() => {
-		const dailies = recentBriefings.filter((b) => b.kind === DAILY_BRIEF_KIND);
-		return dailies.find((b) => briefingDetailPath(b) != null) ?? dailies[0];
-	});
+	// 오늘 요약 lead = 가장 최근 일간(slug와 무관, 주간이 더 최신이어도 쓰지 않는다 — 묶음 5 PM 결정 ②)
+	let lead = $derived(pickHomeLead(recentBriefings, DAILY_BRIEF_KIND));
 	let leadPath = $derived(lead ? briefingDetailPath(lead) : null);
-	let leadHeadline = $derived(lead ? headlineText(lead.headline) : null);
+	let leadHeadline = $derived(lead ? headlineText(lead.headline, lead.summary) : null);
+	// 지표 기준일은 브리핑 날짜와 다를 때만(§28-A A-2). 브리핑이 없으면 코스피 기준일과 비교.
+	let refDate = $derived(lead?.report_date ?? data.kospi?.as_of ?? null);
 	let series = $derived(sb?.kospiSeries ?? []);
 	let seriesRange = $derived(
 		series.length >= 2 ? `${shortDate(series[0].as_of)}~${shortDate(series.at(-1)!.as_of)}` : ''
@@ -291,6 +294,11 @@
 
 	<!-- 오늘 요약(최근 일간 브리핑 + 지수·환율) -->
 	<Card class="c-8 t-12 summary" title="오늘 요약">
+		{#snippet aside()}
+			{#if lead}<span class="lead-date num" data-testid="home-lead-date"
+					>{shortBriefingDate(lead.report_date)} 브리핑</span
+				>{/if}
+		{/snippet}
 		{#if !bb}
 			<div class="stream-slot hl-slot" data-testid="home-headline-pending">
 				<LoadingShimmer lines={1} label="오늘 요약 불러오는 중" />
@@ -304,7 +312,16 @@
 		{:else if !lead || !leadHeadline}
 			<EmptyState title="아직 브리핑이 없어요" />
 		{:else}
-			<p class="headline" class:missing={leadHeadline.missing} data-testid="home-headline">
+			{#if leadHeadline.source === 'summary'}
+				<p class="from-summary" data-testid="home-headline-label">요약에서 발췌</p>
+			{/if}
+			<p
+				class="headline"
+				class:excerpt={leadHeadline.source === 'summary'}
+				class:missing={leadHeadline.source === 'none'}
+				data-source={leadHeadline.source}
+				data-testid="home-headline"
+			>
 				{leadHeadline.text}
 			</p>
 		{/if}
@@ -321,8 +338,10 @@
 						<div>
 							<span class="m-label">{t.label}</span>
 							{#if v}
+								{@const note = metricAsOfNote(v.as_of, refDate)}
 								<b class="num">{tickerValue(t.key, v.value)}</b>
 								{#if v.change_pct != null && t.key !== 'ust10y'}<Delta value={v.change_pct} />{/if}
+								{#if note}<span class="m-asof num" data-testid="home-metric-asof">{note}</span>{/if}
 							{:else}
 								<b class="num none">—</b>
 							{/if}
@@ -529,13 +548,27 @@
 				{#each recentBriefings as b (b.id)}
 					{@const path = briefingDetailPath(b)}
 					{@const d = dateParts(b.report_date)}
-					{@const hl = headlineText(b.headline)}
+					{@const hl = headlineText(b.headline, b.summary)}
+					{@const weekly = b.kind === WEEKLY_REPORT_KIND}
+					{@const period = weekly ? formatBriefingPeriod(b.period_start, b.period_end) : null}
 					{#snippet row()}
 						<span class="date-col num">
 							{#if d}<b>{d.day}</b><span>{d.month}월 {d.weekday}</span>{:else}{b.report_date}{/if}
 						</span>
 						<span class="grow">
-							<span class="r-head" class:missing={hl.missing}>{hl.text}</span>
+							{#if weekly}
+								<span class="kind-row"
+									><Badge>주간</Badge>{#if period}<span class="period num">{period}</span
+										>{/if}</span
+								>
+							{/if}
+							{#if hl.source === 'summary'}<span class="from-summary">요약에서 발췌</span>{/if}
+							<span
+								class="r-head"
+								class:excerpt={hl.source === 'summary'}
+								class:missing={hl.source === 'none'}
+								data-source={hl.source}>{hl.text}</span
+							>
 							{#if b.tags.length}
 								<span class="tags"
 									>{#each uniqueValues(b.tags) as tag (tag)}<Tag>{tag}</Tag>{/each}</span
@@ -734,6 +767,43 @@
 		font-weight: 400;
 		font-size: var(--text-base);
 	}
+	/* §28-A A-1: 요약 발췌 — UI 15 보통 굵기 보조색, PC 2줄 / 모바일 3줄, 위에 13 라벨 */
+	.headline.excerpt {
+		font-size: var(--text-base);
+		line-height: 1.5rem;
+		font-weight: 400;
+		letter-spacing: normal;
+		color: var(--color-muted);
+		display: -webkit-box;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
+		overflow: hidden;
+	}
+	.from-summary {
+		display: block;
+		font-size: var(--text-sm);
+		color: var(--color-subtle);
+	}
+	.lead-date {
+		font-size: var(--text-sm);
+		color: var(--color-muted);
+	}
+	.m-asof {
+		font-size: var(--text-sm);
+		color: var(--color-subtle);
+	}
+	.kind-row {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 6px;
+		margin-bottom: 2px;
+	}
+	.period {
+		font-size: var(--text-sm);
+		color: var(--color-muted);
+	}
 	@media (max-width: 639px) {
 		.headline {
 			font-size: var(--text-base);
@@ -746,6 +816,12 @@
 		}
 		:global(.summary):has(.more[open]) .headline {
 			display: block;
+		}
+		.headline.excerpt,
+		:global(.summary):has(.more[open]) .headline.excerpt {
+			display: -webkit-box;
+			-webkit-line-clamp: 3;
+			line-clamp: 3;
 		}
 	}
 	.more {
@@ -1076,6 +1152,12 @@
 	.r-head.missing {
 		color: var(--color-muted);
 		font-weight: 400;
+	}
+	.r-head.excerpt {
+		display: block;
+		font-size: var(--text-base);
+		font-weight: 400;
+		color: var(--color-muted);
 	}
 	.r-item .tags {
 		margin-top: 4px;

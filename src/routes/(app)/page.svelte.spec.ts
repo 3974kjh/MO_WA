@@ -189,14 +189,74 @@ describe('홈 대시보드 렌더 (FE-03)', () => {
 		expect(t).toContain('3% 이내');
 		expect(t).toContain('+2.00%');
 		expect(t).toContain('이하');
-		expect(t).toContain('headline 미입력');
+		expect(t).toContain('요약이 아직 없어요');
+		expect(t).not.toMatch(/headline|미입력/);
 		expect(t).toContain('11월 20일(금) 브리핑 전체 읽기');
+		expect(container.querySelector('[data-testid="home-lead-date"]')?.textContent?.trim()).toBe(
+			'11/20(금) 브리핑'
+		);
+		// 지표 기준일이 브리핑 날짜와 같으면 따로 적지 않는다
+		expect(container.querySelector('[data-testid="home-metric-asof"]')).toBeNull();
 		const queue = container.querySelector('[data-testid="home-queue"]')!;
 		const headline = container.querySelector('[data-testid="home-headline"]')!;
 		expect(queue.compareDocumentPosition(headline) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 		const links = [...container.querySelectorAll('a')].map((a) => a.getAttribute('href'));
 		expect(links).toContain('/portfolio#queue');
 		expect(links).toContain('/briefings/2026-11-20');
+	});
+
+	it('묶음 5: lead는 최신 일간(날짜형 slug 포함), headline 없으면 요약 첫 줄 + 요약에서 발췌, 지표 기준일 다르면 표기', async () => {
+		const { container } = renderHome({
+			data: {
+				...empty,
+				kospi: { key: 'kospi', value: 2500, change_pct: -1, as_of: '2026-11-30' },
+				tickers: {
+					kospi: { key: 'kospi', value: 2500, change_pct: -1, as_of: '2026-11-30' },
+					kosdaq: null,
+					usdkrw: null,
+					ust10y: { key: 'ust10y', value: 4.1, change_pct: 0.1, as_of: '2026-11-27' }
+				},
+				recentBriefings: [
+					{
+						id: 'd2',
+						kind: 'daily_brief',
+						slug: 'daily-2026-11-30',
+						headline: null,
+						summary: '첫 줄 요약입니다\n둘째 줄',
+						title: 'd',
+						report_date: '2026-11-30',
+						tags: [],
+						kospi_change_pct: null
+					},
+					{
+						id: 'd1',
+						kind: 'daily_brief',
+						slug: 'daily',
+						headline: '예전 헤드라인',
+						title: 'o',
+						report_date: '2026-11-27',
+						tags: [],
+						kospi_change_pct: null
+					}
+				]
+			} as never
+		});
+		const h = container.querySelector('[data-testid="home-headline"]')!;
+		expect(h.textContent?.trim()).toBe('첫 줄 요약입니다');
+		expect(h.getAttribute('data-source')).toBe('summary');
+		expect(
+			container.querySelector('[data-testid="home-headline-label"]')?.textContent?.trim()
+		).toBe('요약에서 발췌');
+		expect(container.querySelector('[data-testid="home-lead-date"]')?.textContent?.trim()).toBe(
+			'11/30(월) 브리핑'
+		);
+		const notes = [...container.querySelectorAll('[data-testid="home-metric-asof"]')].map((n) =>
+			n.textContent?.trim()
+		);
+		expect(notes).toEqual(['11/27(금) 종가 기준']);
+		const links = [...container.querySelectorAll('a')].map((a) => a.getAttribute('href'));
+		expect(links).toContain('/briefings/2026-11-30/daily-2026-11-30');
+		expect(text(container)).not.toMatch(/headline|미입력/);
 	});
 
 	it('오늘 요약 lead는 daily_brief만: 주간 리포트만 있으면 요약은 빈 상태(최근 브리핑 목록에는 남는다)', async () => {

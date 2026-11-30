@@ -83,7 +83,7 @@ export const briefingGroups = [
 		label: '2026년 11월',
 		items: [
 			{ date: '11/20', title: '코스피 −5.21% 급락, 10개월 만에 4,800선' },
-			{ date: '11/19', title: 'headline 미입력' }
+			{ date: '11/19', title: '요약이 아직 없어요' }
 		]
 	},
 	{ month: '2026-10', label: '2026년 10월', items: [{ date: '10/31', title: '월말 점검' }] }

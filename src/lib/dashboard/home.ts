@@ -106,8 +106,12 @@ export type HomeBriefing = {
 	kind: string;
 	slug: string;
 	headline: string | null;
+	/** 헤드라인이 없을 때 첫 줄을 '요약에서 발췌'로(묶음 5) */
+	summary: string | null;
 	title: string;
 	report_date: string;
+	period_start: string | null;
+	period_end: string | null;
 	tags: string[];
 	kospi_change_pct: number | null;
 };
