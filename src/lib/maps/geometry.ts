@@ -81,7 +81,8 @@ const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v
  * map.top: 카드 윗변 최소값(기본 8). 지도 왼쪽 위 '단지 n곳 표시 중' 카운터를 가리지 않게 그 높이를 더해 넘긴다.
  * map.ctl: 오른쪽 위 확대·축소·전체 보기 컨트롤 자리(컨트롤 폭 + 8px 여백, 지도 오른쪽 끝에서 잰 폭 w와 아래 끝 bottom).
  *   카드가 그 높이에 걸치면 그 폭만큼 왼쪽으로 비켜 놓는다(디자이너 규칙, 리뷰 Info-1). 위·아래 자리는 핀과 겹치지 않으므로
- *   가로로만 비켜도 핀·카운터를 가리지 않는다(§25).
+ *   가로로만 비켜도 핀·카운터를 가리지 않는다(§25). 옆 자리는 핀을 가리지 않는 것이 우선이라, ctl 없이 계산한
+ *   43545acf 자리보다 핀을 더 가리는 일은 없다(리뷰 Nit-G).
  */
 export interface CtlZone {
 	w: number;
@@ -116,9 +117,21 @@ export function placeCard(
 	const cy = y - (tear ? pinH / 2 : 0);
 	const top = clamp(cy - h / 2, top0, Math.max(top0, map.h - h - 34));
 	const ay = clamp(cy - top, 22, h - 22);
-	const rEdge = map.w - (rightGap(top, h, map.ctl) > 12 ? map.ctl!.w : 8);
-	if (x + half + 14 + w <= rEdge) return { cls: 'r', left: x + half + 14, top, ay };
-	return { cls: 'l', left: Math.max(8, x - half - 14 - w), top, ay };
+	const rLeft = x + half + 14;
+	const lLeft = x - half - 14 - w;
+	// 오른쪽이 지도 안(여백 8)에 들어가는가 — 43545acf와 같은 판정
+	if (rLeft + w > map.w - 8) return { cls: 'l', left: Math.max(8, lLeft), top, ay };
+	const zoned = rightGap(top, h, map.ctl) > 12;
+	if (!zoned || rLeft + w <= map.w - map.ctl!.w) return { cls: 'r', left: rLeft, top, ay };
+	// 오른쪽이 컨트롤 자리 때문에만 안 될 때(§25: 핀을 가리지 않음 > 컨트롤을 피함, 리뷰 Nit-G)
+	// ① 왼쪽이 온전히 들어가면(핀을 안 가림) 왼쪽
+	if (lLeft >= 8) return { cls: 'l', left: lLeft, top, ay };
+	// ② 오른쪽을 컨트롤 자리 아래로 내려서 들어가면 그 자리
+	const top2 = Math.max(top, map.ctl!.bottom);
+	if (top2 + h <= map.h - 34)
+		return { cls: 'r', left: rLeft, top: top2, ay: clamp(cy - top2, 22, h - 22) };
+	// ③ 그래도 안 되면 예전 오른쪽 자리(컨트롤에 걸치는 편이 핀을 가리는 것보다 낫다)
+	return { cls: 'r', left: rLeft, top, ay };
 }
 
 /**
@@ -139,8 +152,9 @@ export function autoPanDy(
 		const offTop = tear ? pinH * 1.14 + 18 : 28;
 		const up = y - offTop - h >= top0;
 		const down = y + 14 + 12 + h <= map.h - 30;
-		// 오른쪽 자리는 컨트롤 자리를 늘 피한다고 보고 판정(보수적): 여기서 '들어감'이면 placeCard의 오른쪽 자리도 들어간다
-		const sideR = x + 34 + CARD_W <= map.w - Math.max(8, map.ctl?.w ?? 8);
+		// 오른쪽 판정은 43545acf와 같다(여백 8). 컨트롤 자리에 걸리면 placeCard가 왼쪽·컨트롤 아래·예전 자리 순으로
+		// 핀을 가리지 않는 자리를 고르므로 지도를 밀 필요가 없다(리뷰 Nit-G: 미는 바람에 핀을 가리던 경우 제거)
+		const sideR = x + 34 + CARD_W <= map.w - 8;
 		const sideL = x - 34 - CARD_W >= 8;
 		if (up || down || sideR || sideL) return 0;
 		return Math.min(map.h - 40, top0 - 8 + offTop + h + 12) - y;

@@ -111,42 +111,144 @@ describe('카드 자리·자동 이동(PC)', () => {
 		expect(p.top).toBeGreaterThanOrEqual(ctl.bottom);
 		expect(p.left + CARD_W).toBe(640 - 12);
 	});
-	it('Info-1: 옆 자리도 컨트롤 높이에 걸치면 컨트롤 자리 밖에서만 오른쪽', () => {
-		const m = { w: 700, h: 300, ctl };
-		// 오른쪽 끝이 700−8 안이지만 컨트롤 자리(700−60)에 걸친다 → 왼쪽
-		expect(placeCard({ x: 320, y: 150, ...tear }, { h: 260 }, { w: 700, h: 300 }).cls).toBe('r');
-		expect(placeCard({ x: 320, y: 150, ...tear }, { h: 260 }, m).cls).toBe('l');
-		expect(placeCard({ x: 270, y: 150, ...tear }, { h: 260 }, m).cls).toBe('r');
+	it('Nit-G: 옆 자리 — 오른쪽이 컨트롤 자리 때문에만 안 되면 왼쪽(핀 안 가림) → 컨트롤 아래 오른쪽 → 예전 오른쪽', () => {
+		const pin = { x: 320, y: 250, tear: false, pinH: 0 };
+		const card = { h: 300 };
+		// ① 왼쪽이 온전히 들어가면 왼쪽(핀 왼쪽)
+		const l = placeCard({ ...pin, x: 400 }, card, { w: 800, h: 500, top: 64, ctl });
+		expect(l).toMatchObject({ cls: 'l', left: 400 - 16 - 14 - CARD_W });
+		// ② 왼쪽이면 핀을 가림 → 오른쪽을 컨트롤 자리 아래로
+		const below = placeCard(pin, card, { w: 700, h: 500, top: 64, ctl });
+		expect(below).toMatchObject({ cls: 'r', left: 320 + 16 + 14, top: ctl.bottom });
+		expect(below.top + 300).toBeLessThanOrEqual(500 - 34);
+		// ③ 아래에도 자리가 없으면 43545acf와 같은 오른쪽(컨트롤에 걸치는 편이 핀을 가리는 것보다 낫다)
+		const m3 = { w: 700, h: 460, top: 64 };
+		const old = placeCard(pin, card, { ...m3, ctl });
+		expect(old).toEqual(placeCard(pin, card, m3));
+		expect(old.cls).toBe('r');
+		// 컨트롤 자리에 안 걸리면 그대로 오른쪽
+		expect(placeCard({ ...pin, x: 270 }, card, { w: 700, h: 500, top: 64, ctl }).top).toBeLessThan(
+			ctl.bottom
+		);
 	});
+
+	/*
+	 * Nit-G 속성 시험. 기준(base) = ctl 없이 부른 같은 함수 = 43545acf geometry.ts와 같은 계산
+	 * (ctl이 없으면 rightGap 12, autoPan 오른쪽 여백 8 — 43545acf 그대로).
+	 * 실제 PC 지도 크기(리뷰 실측): 1024×700 → 415×468, 1280×720 → 565×488, 1040×900 → 425×640. 카드 높이 399.
+	 */
 	// 고정 시드. 기본 500건(공유 스위트 부담 최소), MOWA_FUZZ_N=2000 등으로 늘려 돌릴 수 있다
 	const FUZZ_N = Number(process.env.MOWA_FUZZ_N) || 500;
-	it(`Info-1: autoPan이 "밀 필요 없음"이면 카드는 컨트롤 자리·핀·카운터를 가리지 않는다(고정 시드 ${FUZZ_N}건)`, () => {
-		let seed = 7;
+	type M = { w: number; h: number; top: number; ctl?: typeof ctl };
+	type Pin = { x: number; y: number; tear: boolean; pinH: number };
+	const pinBox = (q: Pin) =>
+		q.tear
+			? { l: q.x - 20, r: q.x + 20, t: q.y - q.pinH * 1.14, b: q.y }
+			: { l: q.x - 16, r: q.x + 16, t: q.y - 16, b: q.y + 16 };
+	const overlap = (
+		a: { l: number; r: number; t: number; b: number },
+		c: { l: number; r: number; t: number; b: number }
+	) => a.l < c.r && a.r > c.l && a.t < c.b && a.b > c.t;
+	/** 앱과 같은 순서: 자동 팬 → 그 자리에서 카드 배치 */
+	const settle = (q: Pin, ch: number, m: M) => {
+		const dy = autoPanDy(q, { h: ch }, m, true);
+		const q2 = { ...q, y: q.y + dy };
+		const p = placeCard(q2, { h: ch }, m);
+		const box = { l: p.left, t: p.top, r: p.left + CARD_W, b: p.top + ch };
+		const zone = m.ctl ? { l: m.w - m.ctl.w, r: m.w, t: 0, b: m.ctl.bottom } : null;
+		return {
+			dy,
+			p,
+			coversPin: overlap(box, pinBox(q2)),
+			hitsCtl: !!zone && overlap(box, zone),
+			counterOk: p.top >= m.top
+		};
+	};
+	/** 왼쪽·오른쪽 어디에도 핀을 비켜 둘 가로 자리가 없음(이때만 가림 허용 — 짧은 지도, Info-1 범위 밖) */
+	const noSideRoom = (q: Pin, m: M) => {
+		const half = q.tear ? 20 : 16;
+		return q.x + half + 14 + CARD_W > m.w - 8 && q.x - half - 14 - CARD_W < 8;
+	};
+	const REAL: Array<[string, M]> = [
+		['1024×700', { w: 415, h: 468, top: 64, ctl }],
+		['1280×720', { w: 565, h: 488, top: 64, ctl }],
+		['1040×900', { w: 425, h: 640, top: 64, ctl }]
+	];
+	function* grid(m: M) {
+		for (let x = 8; x <= m.w - 8; x += 4)
+			for (let y = m.top; y <= m.h - 8; y += 8)
+				for (const tear of [true, false]) yield { x, y, tear, pinH: tear ? 43 : 0 };
+	}
+	function check(q: Pin, ch: number, m: M) {
+		const base = { w: m.w, h: m.h, top: m.top };
+		const n = settle(q, ch, m);
+		const b0 = settle(q, ch, base);
+		// 자동 팬은 43545acf와 같다 · 카운터를 안 가림
+		// · 핀 가림은 비켜 둘 가로 자리가 아예 없을 때만, 그리고 43545acf도 똑같이 가릴 때만
+		// · 남은 컨트롤 겹침은 43545acf와 같은 자리일 때만(핀을 가리지 않으려고 고른 예전 자리)
+		const ok =
+			n.dy === b0.dy &&
+			n.counterOk &&
+			(!n.coversPin || (noSideRoom({ ...q, y: q.y + n.dy }, m) && b0.coversPin)) &&
+			(!n.hitsCtl || JSON.stringify(n.p) === JSON.stringify(b0.p));
+		if (!ok) expect.fail(JSON.stringify({ m, q, ch, n, base: b0 }));
+		return { n, b0 };
+	}
+
+	it('Nit-G: 자동 팬 뒤 카드는 핀을 가리지 않는다 — 실제 PC 지도 3크기, 핀 x 전 구간(8…w−8), 팬 경우 포함', () => {
+		let cases = 0;
+		let panned = 0;
+		for (const [, m] of REAL)
+			for (const q of grid(m)) {
+				const { n } = check(q, 399, m);
+				cases++;
+				if (n.dy !== 0) panned++;
+			}
+		expect(cases).toBeGreaterThan(5000);
+		expect(panned).toBeGreaterThan(100);
+	});
+
+	it(`Nit-G: 무작위 지도·카드·핀(고정 시드 ${FUZZ_N}건)에서도 같은 속성`, () => {
+		let seed = 11;
+		let panned = 0;
 		const rnd = () => (seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31;
-		let checked = 0;
 		for (let i = 0; i < FUZZ_N; i++) {
-			const w = 560 + Math.round(rnd() * 400);
-			const h = 420 + Math.round(rnd() * 300);
-			const m = { w, h, top: 64, ctl };
-			const isTear = rnd() < 0.6;
-			const pin = {
-				x: 20 + rnd() * (w - ctl.w - 60),
-				y: 70 + rnd() * (h - 100),
-				tear: isTear,
-				pinH: isTear ? 43 : 0
+			const w = 415 + Math.round(rnd() * 685);
+			const h = 400 + Math.round(rnd() * 500);
+			const top = 56 + Math.round(rnd() * 20);
+			const m = { w, h, top, ctl: { w: 60, bottom: 110 + Math.round(rnd() * 55) } };
+			const tear = rnd() < 0.6;
+			const q = {
+				x: 8 + rnd() * (w - 16),
+				y: top + rnd() * (h - top - 8),
+				tear,
+				pinH: tear ? 43 : 0
 			};
-			const ch = 160 + Math.round(rnd() * 200);
-			if (autoPanDy(pin, { h: ch }, m, true) !== 0) continue;
-			checked++;
-			const p = placeCard(pin, { h: ch }, m);
-			const r = { l: p.left, t: p.top, r: p.left + CARD_W, b: p.top + ch };
-			const hitsCtl = r.r > w - ctl.w && r.t < ctl.bottom;
-			expect(hitsCtl, JSON.stringify({ w, h, pin, ch, p })).toBe(false);
-			expect(r.t).toBeGreaterThanOrEqual(64); // 카운터 아래
-			const py = pin.tear ? pin.y - pin.pinH / 2 : pin.y;
-			const covers = pin.x > r.l && pin.x < r.r && py > r.t && py < r.b;
-			expect(covers, JSON.stringify({ pin, p, ch })).toBe(false);
+			if (check(q, 160 + Math.round(rnd() * 260), m).n.dy !== 0) panned++;
 		}
-		expect(checked).toBeGreaterThan(FUZZ_N / 4);
+		expect(panned).toBeGreaterThan(0);
+	});
+
+	it('Nit-G: 핀 가림·컨트롤 겹침 수는 43545acf 이하, 1040×900은 핀 가림 0', () => {
+		const counts: Record<string, { pin: number; basePin: number; ctl: number; baseCtl: number }> =
+			{};
+		for (const [name, m] of REAL) {
+			const c = { pin: 0, basePin: 0, ctl: 0, baseCtl: 0 };
+			const zone = { l: m.w - ctl.w, r: m.w, t: 0, b: ctl.bottom };
+			for (const q of grid(m)) {
+				const { n, b0 } = check(q, 399, m);
+				if (n.coversPin) c.pin++;
+				if (b0.coversPin) c.basePin++;
+				if (n.hitsCtl) c.ctl++;
+				const bb = { l: b0.p.left, t: b0.p.top, r: b0.p.left + CARD_W, b: b0.p.top + 399 };
+				if (overlap(bb, zone)) c.baseCtl++;
+			}
+			counts[name] = c;
+			expect(c.pin, name).toBeLessThanOrEqual(c.basePin);
+			expect(c.ctl, name).toBeLessThanOrEqual(c.baseCtl);
+		}
+		// 1040×900: 핀 가림 0. 남은 컨트롤 겹침은 핀이 지도 오른쪽 끝 30px 안일 때의 왼쪽 자리뿐(43545acf와 같은 자리, 위 check가 보장)
+		expect(counts['1040×900'].pin).toBe(0);
+		expect(counts['1040×900'].ctl).toBeLessThan(counts['1040×900'].baseCtl / 20);
 	});
 });
