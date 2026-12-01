@@ -15,6 +15,7 @@ import {
 import { INFO_LOAD_ERROR, publicListError } from '$lib/server/web/listError';
 import { requireUser } from '$lib/server/web/requireUser';
 import { isHoliday } from '$lib/server/mcp/marketCalendar';
+import { parseStoredProfilePayload } from '$lib/server/mcp/tools/stockProfileSchema';
 import { isProfileStale, normalizePayload, type StockProfileState } from '$lib/stocks/profile';
 import { isStockAsset, isTickerParam, latestBySlug, stockMemo } from '$lib/stocks/view';
 
@@ -57,10 +58,15 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 	const value = valuation?.data?.positions.find((v) => v.id === holding?.id)?.valueKrw ?? null;
 	const err = (scope: string, e: Error | null | undefined) =>
 		publicListError(`stock.${scope}`, e, INFO_LOAD_ERROR);
-	const payload = prof.data ? normalizePayload(prof.data.payload) : null;
+	// L-3: 읽을 때도 쓰기와 같은 strict 스키마로 검사. 깨진 행은 이 종목 리포트 카드만 'error'(페이지는 200).
+	const stored = prof.data ? parseStoredProfilePayload(prof.data.payload) : null;
+	const payload = stored ? normalizePayload(stored) : null;
 	let profile: StockProfileState = { status: 'none' };
 	if (prof.error) {
 		err('profile', prof.error);
+		profile = { status: 'error' };
+	} else if (prof.data && !payload) {
+		err('profile', new Error('stored stock profile failed validation'));
 		profile = { status: 'error' };
 	} else if (prof.data && payload) {
 		profile = {

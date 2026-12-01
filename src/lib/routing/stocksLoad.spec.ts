@@ -3,6 +3,7 @@
  * repo는 목(mock)이다. 운영 DB·네트워크를 쓰지 않는다.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { sampleKrProfile } from '$lib/fixtures/stockProfile';
 
 const ok = <T>(data: T) => ({ data, error: null });
 const fail = (data: unknown) => ({ data, error: { message: 'db down', code: 'XX000' } });
@@ -266,13 +267,8 @@ describe('FE-11 /analyses/[slug] load (결정 1)', () => {
 });
 
 describe('묶음5b 종목 리포트 load', () => {
-	const PAYLOAD = {
-		role: 'hold',
-		header: { price: 200000, currency: 'KRW' },
-		stance: { label: '보유 유지', source: null },
-		ohlcv: { rows: [['2026-11-30', 1, 2, 1, 2, 10]] },
-		sources: [{ label: 'x', publisher: null, accessed_at: null, url: null }]
-	};
+	// L-3: 읽기도 쓰기와 같은 strict 스키마로 검사하므로 정상 행은 송신 fixture 그대로
+	const PAYLOAD = sampleKrProfile('2026-11-20');
 	it('테이블 적용 전(missing): 상세는 none, 보드는 열 없음 — 오류 아님', async () => {
 		repoMock.getStockInstrument.mockResolvedValueOnce(ok(INST));
 		const d = await detail('035420');
@@ -309,17 +305,82 @@ describe('묶음5b 종목 리포트 load', () => {
 		const b = (await board()) as { profiles: Record<string, { stance: string }> };
 		expect(b.profiles['035420'].stance).toBe('보유 유지');
 	});
-	it('payload 모양이 깨졌으면 none(화면 안 깨짐)', async () => {
-		repoMock.getStockInstrument.mockResolvedValueOnce(ok(INST));
-		repoMock.getStockProfile.mockResolvedValueOnce(
-			ok({
-				as_of: '2026-11-20',
-				generated_at: '2026-11-20T10:05:00Z',
-				schema_version: 1,
-				payload: { header: 'x' }
-			})
+	it('L-3: 깨진 payload는 이 종목 리포트 카드만 error, 나머지 상세 데이터는 정상(예외 없음 = 200)', async () => {
+		const broken: unknown[] = [
+			{ header: 'x' },
+			{ ...PAYLOAD, metrics: [null] },
+			{
+				...PAYLOAD,
+				sources: [{ label: 'x', publisher: null, accessed_at: null, url: 'javascript:alert(1)' }]
+			},
+			{ ...PAYLOAD, research: [null] },
+			{ ...PAYLOAD, schedule: [null] },
+			{ ...PAYLOAD, plan: { fields: [null], triggers: [] } },
+			null,
+			'garbage'
+		];
+		for (const payload of broken) {
+			repoMock.getStockInstrument.mockResolvedValueOnce(ok(INST));
+			repoMock.getStockProfile.mockResolvedValueOnce(
+				ok({
+					as_of: '2026-11-20',
+					generated_at: '2026-11-20T10:05:00Z',
+					schema_version: 1,
+					payload
+				})
+			);
+			const d = (await detail('035420')) as Record<string, unknown>;
+			expect(d.profile, JSON.stringify(payload).slice(0, 60)).toEqual({ status: 'error' });
+			expect(d.instrument).toMatchObject({ ticker: '035420' });
+			expect(d.portfolioOnly).toBe(false);
+		}
+	});
+	it('L-3 보드: 좋은 행 사이 깨진 행 1개 → 그 종목 칸만 비고 나머지·보드는 정상', async () => {
+		const I2 = { ...INST, id: 'i2', ticker: 'NVDA', name: 'NVIDIA', market: 'NASDAQ' };
+		const I3 = { ...INST, id: 'i3', ticker: '000660', name: 'SK하이닉스' };
+		repoMock.listStockInstruments.mockResolvedValueOnce(ok([INST, I2, I3]));
+		const good = { stance: '보유 유지', bench: 'KOSPI', rel12m_pp: 1.5 };
+		repoMock.listStockProfileSummaries.mockResolvedValueOnce(
+			ok([
+				{
+					instrument_id: 'i1',
+					as_of: '2026-11-30',
+					generated_at: '2026-11-30T10:05:00Z',
+					summary: good
+				},
+				{
+					instrument_id: 'i2',
+					as_of: '2026-11-30',
+					generated_at: 'not-a-date',
+					summary: { stance: { x: 1 }, bench: '__proto__', rel12m_pp: 'NaN' }
+				},
+				{
+					instrument_id: 'i3',
+					as_of: '2026-11-30',
+					generated_at: '2026-11-30T10:05:00Z',
+					summary: good
+				}
+			])
 		);
-		expect((await detail('035420')).profile).toEqual({ status: 'none' });
+		const b = (await board()) as {
+			error: unknown;
+			profiles: Record<
+				string,
+				{ stance: string | null; rel12m_pp: number | null; bench: string | null }
+			>;
+		};
+		expect(b.error).toBeNull();
+		expect(b.profiles['035420']).toMatchObject({
+			stance: '보유 유지',
+			rel12m_pp: 1.5,
+			bench: '코스피'
+		});
+		expect(b.profiles['000660']).toMatchObject({
+			stance: '보유 유지',
+			rel12m_pp: 1.5,
+			bench: '코스피'
+		});
+		expect(b.profiles['NVDA']).toEqual({ stance: null, rel12m_pp: null, bench: null, stale: true });
 	});
 	it('읽기 실패: 상세는 error(원문 노출 없음), 보드는 열만 숨김', async () => {
 		repoMock.getStockInstrument.mockResolvedValueOnce(ok(INST));
