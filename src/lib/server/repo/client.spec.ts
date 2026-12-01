@@ -1,4 +1,3 @@
-import { unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
@@ -242,46 +241,45 @@ describe('restoreRow actor (Low)', () => {
 });
 
 describe('ESLint M-4 / L6 restrictions', () => {
+	/**
+	 * 프로브는 파일로 쓰지 않고 `eslint --stdin --stdin-filename`으로 검사한다(묶음 5 r1 L-1:
+	 * 실제 src/lib/server에 파일을 쓰면 병렬로 디렉터리를 훑는 brand.spec이 지워진 파일을 읽다 ENOENT).
+	 */
+	const lintStdin = (filename: string, code: string): { failed: boolean; out: string } => {
+		try {
+			execFileSync('pnpm', ['exec', 'eslint', '--stdin', '--stdin-filename', filename], {
+				encoding: 'utf8',
+				cwd: process.cwd(),
+				input: code
+			});
+			return { failed: false, out: '' };
+		} catch (err) {
+			const e = err as { stdout?: string; stderr?: string };
+			return { failed: true, out: `${e.stdout ?? ''}${e.stderr ?? ''}` };
+		}
+	};
 	it(
 		'blocks direct repo/client import and template-literal admin import',
-		{ timeout: 30_000 },
+		{ timeout: 60_000 },
 		() => {
-			const clientProbe = join(process.cwd(), 'src/lib/server/_be03_client_probe.ts');
-			const adminProbe = join(process.cwd(), 'src/lib/server/_be03_admin_probe.ts');
-			const mcpMintProbe = join(process.cwd(), 'src/lib/server/mcp/_be03_mint_probe.ts');
-			writeFileSync(
-				clientProbe,
+			const client = lintStdin(
+				join(process.cwd(), 'src/lib/server/_be03_client_probe.ts'),
 				`import { forUser } from '$lib/server/repo/client';\nvoid forUser;\n`
 			);
-			writeFileSync(adminProbe, `const x = await import(\`$lib/supabase/admin\`);\nvoid x;\n`);
-			writeFileSync(
-				mcpMintProbe,
+			expect(client.failed).toBe(true);
+			expect(client.out).toMatch(/repo\/client|M-4/);
+			const admin = lintStdin(
+				join(process.cwd(), 'src/lib/server/_be03_admin_probe.ts'),
+				`const x = await import(\`$lib/supabase/admin\`);\nvoid x;\n`
+			);
+			expect(admin.failed).toBe(true);
+			expect(admin.out).toMatch(/supabase\/admin|R-SYS-01/);
+			const mint = lintStdin(
+				join(process.cwd(), 'src/lib/server/mcp/_be03_mint_probe.ts'),
 				`import { mintBotRepoIdentity } from '$lib/server/repo/botIdentityBrand';\nvoid mintBotRepoIdentity;\n`
 			);
-			try {
-				let failed = false;
-				try {
-					execFileSync('pnpm', ['exec', 'eslint', clientProbe, adminProbe, mcpMintProbe], {
-						encoding: 'utf8',
-						cwd: process.cwd()
-					});
-				} catch (err) {
-					failed = true;
-					const out = `${(err as { stdout?: string }).stdout ?? ''}${(err as { stderr?: string }).stderr ?? ''}`;
-					expect(out).toMatch(/repo\/client|M-4/);
-					expect(out).toMatch(/supabase\/admin|R-SYS-01/);
-					expect(out).toMatch(/botIdentityBrand|mcp_authenticate|BE-04/);
-				}
-				expect(failed).toBe(true);
-			} finally {
-				for (const p of [clientProbe, adminProbe, mcpMintProbe]) {
-					try {
-						unlinkSync(p);
-					} catch {
-						/* ignore */
-					}
-				}
-			}
+			expect(mint.failed).toBe(true);
+			expect(mint.out).toMatch(/botIdentityBrand|mcp_authenticate|BE-04/);
 		}
 	);
 });
