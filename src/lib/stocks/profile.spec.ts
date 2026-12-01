@@ -14,6 +14,7 @@ import {
 	periodReturn,
 	periodStartIndex,
 	relReturnView,
+	safeHref,
 	staleThresholdMs,
 	summarizeProfile
 } from './profile';
@@ -51,7 +52,9 @@ describe('indicators', () => {
 		expect(b.lower[7]).toBe(1);
 	});
 	it('cumulative and period returns', () => {
-		expect(cumulativeReturn([null, 100, 110])).toEqual([NaN, 0, 10.000000000000009]);
+		// Nit-4: 기준은 창의 첫 값 — 비어 있으면 뒤로 밀지 않고 전부 NaN
+		expect(cumulativeReturn([null, 100, 110])).toEqual([NaN, NaN, NaN]);
+		expect(cumulativeReturn([100, null, 110])).toEqual([0, NaN, 10.000000000000009]);
 		expect(periodReturn([100, 120], 1)).toBeCloseTo(20);
 		expect(periodReturn([100], 5)).toBeNull();
 	});
@@ -165,6 +168,21 @@ describe('relReturnView (R-1: 문장 = 표 = 차트 끝값)', () => {
 		expect(v.label).toBe('');
 		expect(v.mine).toBeNull();
 	});
+	it('Nit-4: 창 첫 값이 비면 그 기간은 null(뒤로 밀지 않음), 지수 길이가 다르면 지수 값 null', () => {
+		const p = sampleKrProfile('2026-11-30', 260);
+		const v0 = relReturnView(p.ohlcv.rows, p.bench[0].close);
+		const close = [...p.bench[0].close];
+		close[v0.from] = null;
+		const v = relReturnView(p.ohlcv.rows, close);
+		expect(v.idx).toBeNull();
+		expect(v.diff).toBeNull();
+		expect(v.mine).toBe(v0.mine);
+		expect(v.table.find((r) => r.k === '12M')!.b).toBeNull();
+		expect(v.table.find((r) => r.k === '1M')!.b).toBe(v0.table.find((r) => r.k === '1M')!.b);
+		const short = relReturnView(p.ohlcv.rows, p.bench[0].close.slice(1));
+		expect(short.idx).toBeNull();
+		expect(short.table.every((r) => r.b === null)).toBe(true);
+	});
 	it('periodStartIndex: 달력 개월 + 휴장 허용 7일, 말일 보정', () => {
 		expect(periodStartIndex(['2025-11-28', '2026-03-31', '2026-11-30'], 12)).toBe(0);
 		expect(periodStartIndex(['2025-12-08', '2026-11-30'], 12)).toBeNull();
@@ -183,5 +201,75 @@ describe('R-4 flow_unit', () => {
 		expect(flowUnitLabel('shares')).toBe('주');
 		expect(flowUnitLabel('krw_million')).toBe('백만원');
 		expect(flowUnitLabel('toString')).toBeNull();
+	});
+});
+
+describe('L-4 safeHref (렌더 직전 재검사: https만)', () => {
+	it('https만 통과, 나머지는 null', () => {
+		expect(safeHref('https://finance.naver.com/research/x?a=1')).toBe(
+			'https://finance.naver.com/research/x?a=1'
+		);
+		for (const bad of [
+			'javascript:alert(1)',
+			'JAVASCRIPT:alert(1)',
+			' https://a.com',
+			'http://a.com',
+			'data:text/html,<b>',
+			'//a.com',
+			'/x',
+			'https://u:p@a.com',
+			'https://a.com/\u0000x',
+			'https://a.com/"x',
+			'https://a.com/<x',
+			null,
+			42,
+			'https://' + 'a'.repeat(300)
+		]) {
+			expect(safeHref(bad), String(bad)).toBeNull();
+		}
+	});
+});
+
+describe('L-3 board: 깨진 행 하나는 그 종목 칸만 비운다', () => {
+	it('좋은 행들 사이 깨진 행', () => {
+		const now = Date.parse('2026-12-01T12:00:00Z');
+		const ids = new Map([
+			['i1', '005930'],
+			['i2', 'NVDA'],
+			['i3', '000660'],
+			['i4', 'AAPL']
+		]);
+		const good = {
+			stance: '유지',
+			rel12m_pp: 3.2,
+			bench: 'KOSPI',
+			ret12m_pct: 10,
+			bench_ret12m_pct: 6.8
+		};
+		const cells = boardProfileCells(
+			[
+				{ instrument_id: 'i1', generated_at: '2026-12-01T19:00:00+09:00', summary: good },
+				{
+					instrument_id: 'i2',
+					generated_at: 'garbage' as string,
+					summary: { stance: 12, rel12m_pp: 'x', bench: 'toString' }
+				},
+				null as never,
+				{ instrument_id: 7 as never, generated_at: '', summary: good },
+				{ instrument_id: 'i4', generated_at: null as never, summary: [1, 2] },
+				{ instrument_id: 'i3', generated_at: '2026-12-01T19:00:00+09:00', summary: good }
+			],
+			ids,
+			now
+		);
+		expect(cells['005930']).toEqual({
+			stance: '유지',
+			rel12m_pp: 3.2,
+			bench: '코스피',
+			stale: false
+		});
+		expect(cells['000660']).toEqual(cells['005930']);
+		expect(cells['NVDA']).toEqual({ stance: null, rel12m_pp: null, bench: null, stale: true });
+		expect(cells['AAPL']).toEqual({ stance: null, rel12m_pp: null, bench: null, stale: true });
 	});
 });

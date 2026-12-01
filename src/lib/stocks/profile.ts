@@ -215,9 +215,13 @@ export function bollinger(
 	return { mid, upper, lower };
 }
 
-/** 시작점 0% 누적 수익률(%). 첫 유효값이 없으면 전부 NaN. */
+/**
+ * 시작점 0% 누적 수익률(%). 기준은 창의 첫 값 그 자체(Nit-4): 첫 값이 비었거나 0 이하면 전부 NaN —
+ * 뒤의 유효값으로 조용히 밀면 종목과 지수의 시작일이 달라진다.
+ */
 export function cumulativeReturn(values: ReadonlyArray<number | null>): number[] {
-	const base = values.find((v): v is number => v != null && Number.isFinite(v) && v > 0);
+	const b0 = values[0];
+	const base = b0 != null && Number.isFinite(b0) && b0 > 0 ? b0 : null;
 	return values.map((v) =>
 		base == null || v == null || !Number.isFinite(v) ? NaN : (v / base - 1) * 100
 	);
@@ -301,7 +305,11 @@ export function relReturnView(
 	const closes = rows.map((r) => r[4]);
 	const ret = (from: number | null) => {
 		const a = from == null ? null : windowReturn(closes, from);
-		const b = from == null || !benchClose ? null : windowReturn(benchClose, from);
+		// 지수 길이가 봉 수와 다르면 끝 날짜가 어긋나므로 지수 값 없음(Nit-4)
+		const b =
+			from == null || !benchClose || benchClose.length !== closes.length
+				? null
+				: windowReturn(benchClose, from);
 		return { a, b, d: a != null && b != null ? a - b : null };
 	};
 	const table = (Object.keys(PERIOD_MONTHS) as PeriodKey[]).map((k) => ({
@@ -382,6 +390,22 @@ export function kstStamp(ts: string): string | null {
 
 /* ---------------- 읽기 정규화(웹) ---------------- */
 
+/**
+ * L-4: 저장된 URL을 렌더 직전에 다시 검사. https:// 이고 공백·따옴표·꺾쇠·제어문자가 없으며 URL로 읽히고
+ * 사용자정보가 없을 때만 그대로 돌려준다. 그 밖(javascript:, data:, http:, 상대경로 등)은 null → 링크 없이 글자만.
+ */
+export function safeHref(url: unknown): string | null {
+	if (typeof url !== 'string' || url.length > 300) return null;
+	// eslint-disable-next-line no-control-regex
+	if (!/^https:\/\/[^\s"'<>`\\\u0000-\u001f\u007f]+$/.test(url)) return null;
+	try {
+		const u = new URL(url);
+		return u.protocol === 'https:' && !u.username && !u.password ? url : null;
+	} catch {
+		return null;
+	}
+}
+
 const arr = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
 const obj = (v: unknown): Record<string, unknown> | null =>
 	v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
@@ -450,21 +474,27 @@ export function boardProfileCells(
 ): Record<string, BoardProfileCell> {
 	const out: Record<string, BoardProfileCell> = {};
 	for (const r of rows) {
+		// L-3: 행 하나가 깨져도 그 종목 칸만 비고 보드는 그대로(행 단위로 방어).
+		if (!r || typeof r !== 'object' || typeof r.instrument_id !== 'string') continue;
 		const ticker = tickerById.get(r.instrument_id);
 		if (!ticker) continue;
 		const s = (
-			r.summary && typeof r.summary === 'object' ? r.summary : {}
+			r.summary && typeof r.summary === 'object' && !Array.isArray(r.summary) ? r.summary : {}
 		) as Partial<StockProfileSummary>;
 		const bench =
 			typeof s.bench === 'string' && (BENCH_KEYS as readonly string[]).includes(s.bench)
 				? BENCH_LABEL[s.bench]
 				: null;
 		out[ticker] = {
-			stance: typeof s.stance === 'string' && s.stance ? s.stance : null,
+			stance: typeof s.stance === 'string' && s.stance.trim() ? s.stance.trim().slice(0, 40) : null,
 			rel12m_pp:
 				typeof s.rel12m_pp === 'number' && Number.isFinite(s.rel12m_pp) ? s.rel12m_pp : null,
 			bench,
-			stale: isProfileStale(r.generated_at, nowMs, isHoliday)
+			stale: isProfileStale(
+				typeof r.generated_at === 'string' ? r.generated_at : '',
+				nowMs,
+				isHoliday
+			)
 		};
 	}
 	return out;

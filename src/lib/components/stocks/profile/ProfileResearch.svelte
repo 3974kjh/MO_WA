@@ -1,6 +1,6 @@
 <script lang="ts">
 	/** B-4 증권사 리포트 제목: 최근 5건(더 보기 10건). 링크(https만, 서버 검증)가 있으면 행 전체 외부 링크. */
-	import { dateWd, type StockProfilePayload } from '$lib/stocks/profile';
+	import { dateWd, safeHref, type StockProfilePayload } from '$lib/stocks/profile';
 	import { unitPrice } from '$lib/stocks/view';
 
 	let {
@@ -18,6 +18,7 @@
 {:else}
 	<ul class="rs">
 		{#each items as r, i (i)}
+			{@const u = safeHref(r.url)}
 			<li>
 				{#snippet body()}
 					<span class="meta num text-xs">{dateWd(r.date)} · {r.broker}</span>
@@ -31,9 +32,9 @@
 						>
 					{/if}
 				{/snippet}
-				{#if r.url}
-					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- 외부 https 링크(서버가 https만 허용) -->
-					<a class="row" href={r.url} target="_blank" rel="noopener noreferrer nofollow"
+				{#if u}
+					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- 외부 https 링크(safeHref로 다시 검사) -->
+					<a class="row" href={u} target="_blank" rel="noopener noreferrer nofollow"
 						>{@render body()}<span class="ext" aria-label="새 창">↗</span></a
 					>
 				{:else}

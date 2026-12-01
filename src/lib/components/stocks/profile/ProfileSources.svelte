@@ -1,6 +1,6 @@
 <script lang="ts">
 	/** B-4 출처·면책: 카드 아님, 회색 13px 문단. 대시보드 링크는 앱 고정 주소 + 검증된 코드(송신 값 아님). */
-	import { dashboardHref, kstStamp, type StockProfilePayload } from '$lib/stocks/profile';
+	import { dashboardHref, kstStamp, safeHref, type StockProfilePayload } from '$lib/stocks/profile';
 
 	let {
 		sources,
@@ -21,10 +21,11 @@
 	{#if sources.length}
 		<ul>
 			{#each sources as s, i (i)}
+				{@const u = safeHref(s.url)}
 				<li>
-					{#if s.url}
-						<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- 외부 https 링크(서버 검증) -->
-						<a href={s.url} target="_blank" rel="noopener noreferrer nofollow">{s.label}</a>
+					{#if u}
+						<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- 외부 https 링크(safeHref로 다시 검사) -->
+						<a href={u} target="_blank" rel="noopener noreferrer nofollow">{s.label}</a>
 					{:else}{s.label}{/if}{#if s.publisher}
 						· {s.publisher}{/if}
 				</li>
@@ -49,5 +50,11 @@
 	}
 	a {
 		color: var(--color-muted);
+	}
+	/* Nit-6: 출처 링크 터치 높이 24px 이상 */
+	li a {
+		display: inline-block;
+		min-height: 24px;
+		line-height: 24px;
 	}
 </style>
