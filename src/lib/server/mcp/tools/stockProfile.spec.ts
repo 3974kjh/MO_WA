@@ -1,11 +1,25 @@
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sampleKrProfile, sampleSgovProfile } from '$lib/fixtures/stockProfile';
 import { createAuditRecorder, createImmediateWaitUntil, createMemoryAuditSink } from '../audit';
 import { assertToolScope, importAllUnlocksTool, isKnownScope } from '../scopes';
 import { createStubMcpContext } from '../testing';
 import type { AuditSink, McpToolResult } from '../types';
-import { canonicalJson, MARKUP_RE } from './stockProfileSchema';
+import { execFileSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+import { STOCK_PROFILE_MAX_BYTES } from '$lib/stocks/profile';
+import {
+	canonicalJson,
+	jsonbText,
+	jsonbTextBytes,
+	MARKUP_RE,
+	parseStoredProfilePayload,
+	pgNumericText,
+	stockProfileInputShape
+} from './stockProfileSchema';
+import { z } from 'zod';
 import { stockProfileClock } from './stockProfile';
 
 type Row = Record<string, unknown>;
@@ -17,7 +31,8 @@ const db = vi.hoisted(() => ({
 	inserts: [] as Row[],
 	updates: [] as Array<{ id: number; expect: string; row: Row }>,
 	raceOnUpdate: false,
-	uniqueOnInsert: false
+	uniqueOnInsert: false,
+	checkOnWrite: false
 }));
 
 vi.mock('$lib/server/repo', async (importOriginal) => {
@@ -38,6 +53,7 @@ vi.mock('$lib/server/repo', async (importOriginal) => {
 				: { data: db.profile, error: null, missing: false },
 		insertStockProfile: async (_r: unknown, row: Row) => {
 			if (db.uniqueOnInsert) return { data: null, error: { code: '23505', message: 'dup' } };
+			if (db.checkOnWrite) return { data: null, error: { code: '23514', message: 'check' } };
 			db.inserts.push(row);
 			db.profile = {
 				id: 1,
@@ -48,6 +64,7 @@ vi.mock('$lib/server/repo', async (importOriginal) => {
 		},
 		updateStockProfile: async (_r: unknown, id: number, expect: string, row: Row) => {
 			if (db.raceOnUpdate) return { data: null, error: null };
+			if (db.checkOnWrite) return { data: null, error: { code: '23514', message: 'check' } };
 			db.updates.push({ id, expect, row });
 			db.profile = { id, as_of: row.as_of as string, payload_sha256: row.payload_sha256 as string };
 			return { data: { id }, error: null };
@@ -131,6 +148,7 @@ beforeEach(() => {
 	db.updates = [];
 	db.raceOnUpdate = false;
 	db.uniqueOnInsert = false;
+	db.checkOnWrite = false;
 	vi.spyOn(stockProfileClock, 'now').mockReturnValue(NOW);
 });
 afterEach(() => vi.restoreAllMocks());
@@ -413,5 +431,256 @@ describe('upsert_stock_profile — R-4 flow_unit(선택)', () => {
 				stockProfileInputSchema.safeParse({ ...base(), profile: { ...p, flow_unit: u } }).success
 			).toBe(false);
 		}
+	});
+});
+
+/* ---------------- 리뷰 수정(L-1·L-2·Nit-3·L-3) ---------------- */
+
+/** 한글 근접 상한 payload: jsonb 텍스트 바이트가 정확히 target이 되게 memo(ASCII)로 맞춘다. */
+function nearCapProfile(target: number) {
+	const p = sampleKrProfile('2026-11-30', 260);
+	p.rationale = [];
+	for (let h = 0; h < 8; h++) p.rationale.push({ heading: `근거 ${h}`, paragraphs: [] });
+	const para = (i: number) =>
+		i % 7 === 0
+			? `"따옴표" \\ 역슬래시 / 슬래시\n둘째 줄 ${'가'.repeat(740)}`
+			: i % 5 === 0
+				? `이모지 😀 섞기 ${'나'.repeat(760)}`
+				: '나'.repeat(780);
+	let i = 0;
+	while (jsonbTextBytes(p) < target - 2600 && i < 48) {
+		p.rationale[Math.floor(i / 6)].paragraphs.push(para(i));
+		i++;
+	}
+	p.memo = 'm';
+	for (let guard = 0; guard < 4 && target - jsonbTextBytes(p) > 599; guard++) {
+		const g = p.rationale.find((r) => r.paragraphs.length < 6);
+		if (!g) break;
+		const chars = Math.min(780, Math.floor((target - jsonbTextBytes(p) - 300) / 3));
+		g.paragraphs.push('다'.repeat(chars));
+	}
+	p.rationale = p.rationale.filter((r) => r.paragraphs.length);
+	const gap = target - jsonbTextBytes(p);
+	if (gap < 0 || gap > 599) throw new Error(`cannot tune near-cap payload (gap ${gap})`);
+	p.memo = 'm'.repeat(1 + gap);
+	return p;
+}
+
+/** 경계 숫자(스키마 허용 범위)를 metrics에 넣은 payload */
+function edgeNumberProfile() {
+	const p = sampleKrProfile('2026-11-30', 30);
+	const vals = [
+		1e-6,
+		0.000001234,
+		0.30000000000000004,
+		123456789012345,
+		1e15,
+		1 / 3,
+		99.99,
+		-0,
+		-1e15
+	];
+	p.metrics = vals.map((v, i) => ({
+		key: `m${i}`,
+		label: `지표${i}`,
+		value: v,
+		unit: 'x' as const,
+		sector_avg: i % 2 ? -v : null,
+		note: null
+	}));
+	return p;
+}
+
+/** PG 55451에서 잰 octet_length(payload::jsonb::text) — MOWA_PG_PARITY=1이면 실제 PG와 다시 대조 */
+const PG_PARITY = process.env.MOWA_PG_PARITY === '1';
+function pgOctets(value: unknown): number {
+	const json = JSON.stringify(value);
+	if (json.includes('$mowa$')) throw new Error('tag clash');
+	const out = execFileSync(
+		'psql',
+		['-h', '/tmp', '-p', '55451', '-U', 'postgres', '-d', 'mowa_local_b5b', '-X', '-At', '-f', '-'],
+		{ input: `select octet_length($mowa$${json}$mowa$::jsonb::text);`, encoding: 'utf8' }
+	);
+	return Number(out.trim());
+}
+
+describe('L-1 크기 기준 = DB CHECK octet_length(payload::text)', () => {
+	it('pgNumericText = PG numeric 텍스트(지수 없이 펼침)', () => {
+		expect(pgNumericText(1e-7)).toBe('0.0000001');
+		expect(pgNumericText(1.5e-7)).toBe('0.00000015');
+		expect(pgNumericText(1e21)).toBe('1000000000000000000000');
+		expect(pgNumericText(1.25e22)).toBe('12500000000000000000000');
+		expect(pgNumericText(-0)).toBe('0');
+		expect(pgNumericText(5e-324)).toBe(`0.${'0'.repeat(323)}5`);
+		expect(jsonbText({ a: [1, 'x\n"\\'], b: null, c: {} })).toBe(
+			'{"a": [1, "x\\n\\"\\\\"], "b": null, "c": {}}'
+		);
+	});
+
+	// 골든 값은 PG 17 (55451)에서 잰 값. 앱 계산이 같아야 한다.
+	const GOLD = { nearCap: 98_304, edge: 7_087, raw: 454 };
+	it('한글 근접 상한 payload: 앱 바이트 = 상한, 스키마 통과', () => {
+		const p = nearCapProfile(STOCK_PROFILE_MAX_BYTES);
+		expect(jsonbTextBytes(p)).toBe(STOCK_PROFILE_MAX_BYTES);
+		expect(parseStoredProfilePayload(p)).not.toBeNull();
+		expect(jsonbTextBytes(parseStoredProfilePayload(p))).toBe(GOLD.nearCap);
+		if (PG_PARITY) expect(pgOctets(p)).toBe(jsonbTextBytes(p));
+		// SQL 시험(실제 테이블 CHECK)용으로 상한·상한+1 payload를 파일로 남긴다
+		const dump = process.env.MOWA_PG_PARITY_DUMP;
+		if (dump) {
+			writeFileSync(`${dump}/nearcap.json`, JSON.stringify(p));
+			writeFileSync(
+				`${dump}/over.json`,
+				JSON.stringify(nearCapProfile(STOCK_PROFILE_MAX_BYTES + 1))
+			);
+		}
+	});
+	it('경계 숫자·원시 숫자(스키마 밖 포함)도 PG와 같은 바이트', () => {
+		const p = edgeNumberProfile();
+		expect(parseStoredProfilePayload(p)).not.toBeNull();
+		const raw = { tiny: 5e-324, small: 1.5e-7, huge: 1e21, big: 1.25e22, neg: -0, s: '가😀\n"\\/' };
+		expect(jsonbTextBytes(p)).toBe(GOLD.edge);
+		expect(jsonbTextBytes(raw)).toBe(GOLD.raw);
+		// 옛 기준(키 정렬 compact JSON)은 jsonb 텍스트보다 작다 = 리뷰 L-1의 원인
+		expect(new TextEncoder().encode(canonicalJson(raw)).length).toBeLessThan(GOLD.raw);
+		if (PG_PARITY) {
+			expect(pgOctets(p)).toBe(jsonbTextBytes(p));
+			expect(pgOctets(raw)).toBe(jsonbTextBytes(raw));
+		}
+	});
+
+	it('상한 정확히 = dry_run·실제 쓰기 모두 통과, bytes는 jsonb 기준', async () => {
+		const h = await harness();
+		const p = nearCapProfile(STOCK_PROFILE_MAX_BYTES);
+		const dry = ok(await h.call(args({ dry_run: true }, p)));
+		expect(dry.bytes).toBe(STOCK_PROFILE_MAX_BYTES);
+		const real = ok(await h.call(args({}, p)));
+		expect(real).toMatchObject({ status: 'created', bytes: STOCK_PROFILE_MAX_BYTES });
+		expect(jsonbTextBytes(db.inserts[0].payload)).toBe(STOCK_PROFILE_MAX_BYTES);
+	});
+	it('상한+1 = dry_run에서도 PAYLOAD_TOO_LARGE(쓰기 전에 같은 결론)', async () => {
+		const h = await harness();
+		const p = nearCapProfile(STOCK_PROFILE_MAX_BYTES + 1);
+		for (const dry_run of [true, false]) {
+			expect(err(await h.call(args({ dry_run }, p)))).toMatchObject({
+				code: 'PAYLOAD_TOO_LARGE',
+				errors: [{ rule: 'R-SP-02' }]
+			});
+		}
+		expect(db.inserts).toHaveLength(0);
+	});
+	it('지수 표기로 길어지는 작은 수(0 < |x| < 1e-6)는 VALIDATION', async () => {
+		const h = await harness();
+		for (const v of [5e-324, 1e-7, -9.99e-7]) {
+			const p = sampleKrProfile();
+			p.metrics[0].value = v;
+			expect(err(await h.call(args({ dry_run: true }, p))).code).toBe('VALIDATION');
+		}
+		const p = sampleKrProfile();
+		p.metrics[0].value = 1e-6;
+		ok(await h.call(args({ dry_run: true }, p)));
+	});
+	it('백스톱: DB CHECK 위반(23514) ⇒ PAYLOAD_TOO_LARGE(재시도 금지), INTERNAL 아님', async () => {
+		const h = await harness();
+		db.checkOnWrite = true;
+		expect(err(await h.call(args()))).toMatchObject({
+			code: 'PAYLOAD_TOO_LARGE',
+			errors: [{ rule: 'R-SP-02' }]
+		});
+	});
+});
+
+describe('L-2·Nit-3 입력 거부', () => {
+	it('URL에 NUL·제어문자·DEL·짝 없는 서러게이트 ⇒ VALIDATION(INTERNAL 아님)', async () => {
+		const h = await harness();
+		for (const url of [
+			'https://a.com/\u0000x',
+			'https://a.com/\u001fx',
+			'https://a.com/\u007fx',
+			'https://a.com/\ud800x'
+		]) {
+			const p = sampleKrProfile();
+			p.sources[0].url = url;
+			expect(err(await h.call(args({ dry_run: true }, p))).code, JSON.stringify(url)).toBe(
+				'VALIDATION'
+			);
+		}
+		const q = sampleKrProfile();
+		q.memo = '짝 없는 \udc00 서러게이트';
+		expect(err(await h.call(args({ dry_run: true }, q))).code).toBe('VALIDATION');
+	});
+	it('__proto__·constructor·prototype 키(어느 깊이든) ⇒ VALIDATION', async () => {
+		const base = JSON.stringify(args({ dry_run: true }));
+		// MCP SDK가 먼저 거는 입력 스키마(strictObject(stockProfileInputShape)): 모든 경우 거부
+		const sdk = z.strictObject(stockProfileInputShape);
+		const rootCase = base.replace('{"ticker"', '{"__proto__":{"x":1},"ticker"');
+		const cases = [
+			base.replace('"profile":{', '"profile":{"__proto__":1,'),
+			base.replace('"profile":{', '"profile":{"constructor":{"a":1},'),
+			base.replace('"header":{', '"header":{"__proto__":{"y":1},'),
+			base.replace('"metrics":[{', '"metrics":[{"constructor":2,'),
+			base.replace('"header":{', '"header":{"prototype":3,')
+		];
+		expect(sdk.safeParse(JSON.parse(base)).success).toBe(true);
+		for (const c of [rootCase, ...cases]) {
+			expect(c).not.toBe(base);
+			expect(sdk.safeParse(JSON.parse(c)).success, c.slice(0, 80)).toBe(false);
+		}
+		// 실제 MCP SDK 경로(InMemoryTransport, 직렬화 없이 객체 전달): isError + 아무것도 안 씀
+		const { registerStockProfileTools } = await import('./stockProfile');
+		const ctx = createStubMcpContext({ scopes: ['read', 'stocks:profile'] });
+		const server = new McpServer({ name: 't', version: '0' }, { capabilities: { tools: {} } });
+		const recorder = createAuditRecorder({
+			sink: createMemoryAuditSink(),
+			waitUntil: createImmediateWaitUntil()
+		});
+		registerStockProfileTools({
+			server,
+			ctx,
+			repo: {
+				actor: { kind: 'bot', ownerId: ctx.ownerId!, botClientId: ctx.botClientId }
+			} as never,
+			recorder,
+			metaBase: {}
+		});
+		const [clientT, serverT] = InMemoryTransport.createLinkedPair();
+		await server.connect(serverT);
+		const client = new Client({ name: 'c', version: '0' });
+		await client.connect(clientT);
+		const good = (await client.callTool({
+			name: 'upsert_stock_profile',
+			arguments: JSON.parse(base)
+		})) as McpToolResult;
+		expect(good.isError, JSON.stringify(good).slice(0, 200)).toBeFalsy();
+		// 루트 인자의 __proto__는 SDK의 CallToolRequest 파싱(arguments record 복사)에서 도구 코드 전에 사라진다(저장 없음, 한계로 기록).
+		for (const c of cases) {
+			const res = (await client.callTool({
+				name: 'upsert_stock_profile',
+				arguments: JSON.parse(c)
+			})) as McpToolResult;
+			expect(res.isError, c.slice(0, 80)).toBe(true);
+		}
+		expect(db.inserts).toHaveLength(0);
+		await client.close();
+	});
+});
+
+describe('L-3 읽기 검사(parseStoredProfilePayload)', () => {
+	it('정상은 통과, 깨진 모양·위험 URL·null 원소는 null(예외 없음)', () => {
+		expect(parseStoredProfilePayload(sampleKrProfile())).not.toBeNull();
+		expect(parseStoredProfilePayload(sampleSgovProfile())).not.toBeNull();
+		const bad: unknown[] = [null, 1, 'x', [], {}];
+		const mk = (f: (p: Row) => void) => {
+			const p = structuredClone(sampleKrProfile()) as unknown as Row;
+			f(p);
+			return p;
+		};
+		bad.push(mk((p) => ((p.metrics as unknown[])[0] = null)));
+		bad.push(mk((p) => ((p.sources as Row[])[0].url = 'javascript:alert(1)')));
+		bad.push(mk((p) => ((p.research as unknown[])[0] = null)));
+		bad.push(mk((p) => ((p.schedule as unknown[])[0] = null)));
+		bad.push(mk((p) => ((p.header as Row).price = 'x')));
+		bad.push(mk((p) => ((p.ohlcv as Row).rows = [[null]])));
+		for (const b of bad) expect(parseStoredProfilePayload(b)).toBeNull();
 	});
 });

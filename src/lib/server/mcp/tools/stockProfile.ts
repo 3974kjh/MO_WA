@@ -37,6 +37,7 @@ import {
 } from './register';
 import {
 	canonicalJson,
+	jsonbTextBytes,
 	SP_RULES,
 	stockProfileInputSchema,
 	stockProfileInputShape
@@ -77,8 +78,8 @@ function zodIssues(err: z.ZodError): McpRuleIssue[] {
 	});
 }
 
-function isUniqueViolation(err: unknown): boolean {
-	return !!err && typeof err === 'object' && (err as { code?: unknown }).code === '23505';
+function pgCode(err: unknown): unknown {
+	return err && typeof err === 'object' ? (err as { code?: unknown }).code : undefined;
 }
 
 type Status = 'created' | 'updated' | 'unchanged';
@@ -117,14 +118,14 @@ export async function upsertStockProfileHandler(
 	const args = parsed.data;
 	const profile = args.profile as StockProfilePayload;
 
-	// 3) 정규화 크기
+	// 3) 저장 형태 크기 — DB CHECK octet_length(payload::text)와 같은 기준(jsonb 텍스트 출력)
 	const canonical = canonicalJson(profile);
-	const bytes = enc.encode(canonical).length;
+	const bytes = jsonbTextBytes(profile);
 	if (bytes > STOCK_PROFILE_MAX_BYTES) {
 		throw new McpToolError('PAYLOAD_TOO_LARGE', [
 			issue(
 				SP_RULES.tooLarge,
-				`profile is ${bytes} bytes after normalization; max ${STOCK_PROFILE_MAX_BYTES}`,
+				`profile is ${bytes} bytes as stored (jsonb text); max ${STOCK_PROFILE_MAX_BYTES}`,
 				'profile'
 			)
 		]);
@@ -234,7 +235,17 @@ export async function upsertStockProfileHandler(
 		? await updateStockProfile(repo, cur.id, cur.payload_sha256, row)
 		: await insertStockProfile(repo, { instrument_id: inst.id, ...row });
 	if (written.error) {
-		if (isUniqueViolation(written.error)) {
+		// 백스톱: 앱 크기 기준과 DB CHECK가 같아 정상 경로에선 안 오지만, 혹시 CHECK 위반(23514)이면 재시도 무의미 → PAYLOAD_TOO_LARGE
+		if (pgCode(written.error) === '23514') {
+			throw new McpToolError('PAYLOAD_TOO_LARGE', [
+				issue(
+					SP_RULES.tooLarge,
+					'profile was rejected by the storage size/shape check; shrink it (do not resend as is)',
+					'profile'
+				)
+			]);
+		}
+		if (pgCode(written.error) === '23505') {
 			throw new McpToolError('CONFLICT', [
 				issue(
 					SP_RULES.concurrent,

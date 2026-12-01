@@ -38,6 +38,8 @@ const SCHEME_RE = /\b(?:javascript|vbscript|data)\s*:/i;
 const CTRL_INLINE_RE = /[\u0000-\u001f\u007f\u2028\u2029]/;
 // eslint-disable-next-line no-control-regex
 const CTRL_PARA_RE = /[\u0000-\u0009\u000b-\u001f\u007f\u2028\u2029]/;
+/** 짝 없는 서러게이트: PG jsonb가 거부(22P05)하므로 앱에서 먼저 VALIDATION으로 막는다. */
+const LONE_SURROGATE_RE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 
 function text(max: number, opts: { min?: number; multiline?: boolean } = {}) {
 	const ctrl = opts.multiline ? CTRL_PARA_RE : CTRL_INLINE_RE;
@@ -51,6 +53,7 @@ function text(max: number, opts: { min?: number; multiline?: boolean } = {}) {
 				.min(opts.min ?? 1)
 				.max(max)
 				.refine((s) => !ctrl.test(s), { message: 'control characters are not allowed' })
+				.refine((s) => !LONE_SURROGATE_RE.test(s), { message: 'unpaired surrogate is not allowed' })
 				.refine((s) => !MARKUP_RE.test(s), {
 					message: `${SP_RULES.markup}: markup/tag-like text is not allowed`
 				})
@@ -65,7 +68,10 @@ const httpsUrl = z
 	.max(300)
 	.refine(
 		(s) => {
-			if (!/^https:\/\/[^\s"'<>`\\]+$/.test(s)) return false;
+			// L-2: NUL 등 제어문자(\u0000-\u001f, \u007f)·짝 없는 서러게이트 제외 → DB 22P05(INTERNAL) 대신 VALIDATION
+			// eslint-disable-next-line no-control-regex
+			if (!/^https:\/\/[^\s"'<>`\\\u0000-\u001f\u007f]+$/.test(s)) return false;
+			if (LONE_SURROGATE_RE.test(s)) return false;
 			try {
 				const u = new URL(s);
 				return u.protocol === 'https:' && !u.username && !u.password && u.hostname.includes('.');
@@ -83,9 +89,17 @@ const isoDate = z
 
 const isoDateTime = z.iso.datetime({ offset: true }).max(40);
 
-const num = (min = -1e15, max = 1e15) => z.number().finite().min(min).max(max);
-const pos = () => z.number().finite().gt(0).max(1e15);
-const pct = () => z.number().finite().min(-100_000).max(100_000);
+/**
+ * L-1: 0이 아닌 |x| < 1e-6은 거부. JS가 지수 표기(1e-7)로 보내는 수는 PG numeric 텍스트에서 길게 펼쳐져
+ * (5e-324 → 300자+) 앱 크기와 DB 크기가 달라진다. 상한은 1e15라 큰 쪽 지수 표기(≥1e21)는 원래 없다.
+ */
+export const MIN_ABS_NONZERO = 1e-6;
+const plainMagnitude = (v: number) => v === 0 || Math.abs(v) >= MIN_ABS_NONZERO;
+const nz = { message: `non-zero numbers must have |x| >= ${MIN_ABS_NONZERO}` };
+const num = (min = -1e15, max = 1e15) =>
+	z.number().finite().min(min).max(max).refine(plainMagnitude, nz);
+const pos = () => z.number().finite().gt(0).max(1e15).refine(plainMagnitude, nz);
+const pct = () => z.number().finite().min(-100_000).max(100_000).refine(plainMagnitude, nz);
 
 const ohlcvRow = z
 	.tuple([
@@ -169,7 +183,7 @@ export const stockProfilePayloadSchema = z
 					foreign_net: num().nullable(),
 					inst_net: num().nullable(),
 					indiv_net: num().nullable(),
-					foreign_hold_pct: z.number().finite().min(0).max(100).nullable()
+					foreign_hold_pct: num(0, 100).nullable()
 				})
 			)
 			.max(10),
@@ -218,7 +232,7 @@ export const stockProfilePayloadSchema = z
 					.array(
 						z.strictObject({
 							label: text(30),
-							ratio_pct: z.number().finite().min(0).max(100),
+							ratio_pct: num(0, 100),
 							filled: z.boolean(),
 							condition: text(80).nullable()
 						})
@@ -284,13 +298,42 @@ export const stockProfilePayloadSchema = z
 		}
 	});
 
+/**
+ * L-3: DB에서 읽은 payload를 쓰기와 같은 strict 스키마로 다시 검사한다. 깨진 행(수동 수정·옛 스키마 등)은 null →
+ * 그 종목의 리포트 카드만 오류 상태가 되고 페이지(HTTP 200)·다른 종목은 영향 없다. 예외를 던지지 않는다.
+ */
+export function parseStoredProfilePayload(
+	raw: unknown
+): z.output<typeof stockProfilePayloadSchema> | null {
+	try {
+		const r = stockProfilePayloadSchema.safeParse(raw);
+		return r.success ? r.data : null;
+	} catch {
+		return null;
+	}
+}
+
 export const stockProfileInputShape = {
 	ticker: z.string().max(12),
 	as_of: isoDate,
 	generated_at: isoDateTime,
 	schema_version: z.literal(STOCK_PROFILE_SCHEMA_VERSION),
 	dry_run: z.boolean(),
-	profile: z.record(z.string(), z.unknown())
+	// Nit-3: `__proto__`·`constructor`·`prototype` 키는 record 복사와 신원 정리 단계(DANGEROUS_KEYS)에서 조용히
+	// 사라지므로, MCP SDK가 이 스키마로 원본을 검사할 때(핸들러보다 먼저) 거부한다. 루트 키는 strictObject가 거부.
+	profile: z.preprocess(
+		(v, ctx) => {
+			const hit = findReservedKey(v, 'profile');
+			if (hit)
+				ctx.issues.push({
+					code: 'custom',
+					message: `reserved key is not allowed: ${hit}`,
+					input: v
+				});
+			return v;
+		},
+		z.record(z.string(), z.unknown())
+	)
 };
 
 export const stockProfileInputSchema = z.strictObject({
@@ -299,6 +342,69 @@ export const stockProfileInputSchema = z.strictObject({
 });
 
 export type StockProfileInput = z.infer<typeof stockProfileInputSchema>;
+
+/** Nit-3: 프로토타입 계열 키(zod가 조용히 버림). 원본 인자에서 own key로 찾아 거부한다. */
+export const RESERVED_KEYS: ReadonlySet<string> = new Set([
+	'__proto__',
+	'constructor',
+	'prototype'
+]);
+export function findReservedKey(value: unknown, path: string, depth = 0): string | null {
+	if (depth > 16 || value === null || typeof value !== 'object') return null;
+	if (Array.isArray(value)) {
+		for (let i = 0; i < value.length; i++) {
+			const hit = findReservedKey(value[i], `${path}.${i}`, depth + 1);
+			if (hit) return hit;
+		}
+		return null;
+	}
+	for (const k of Object.keys(value)) {
+		if (RESERVED_KEYS.has(k)) return `${path}.${k}`.slice(0, 80);
+		const hit = findReservedKey((value as Record<string, unknown>)[k], `${path}.${k}`, depth + 1);
+		if (hit) return hit;
+	}
+	return null;
+}
+
+/**
+ * L-1: PG `jsonb::text` 출력과 바이트가 같은 직렬화. DB CHECK `octet_length(payload::text)`와 같은 기준으로
+ * 앱이 크기를 재므로 dry_run 통과 == 실제 쓰기 통과.
+ * - 구분자 `", "`·`": "`(jsonb 출력 규칙). 키 순서는 바이트 수와 무관해 정렬하지 않는다(jsonb는 길이→바이트 순).
+ * - 문자열: JSON.stringify와 PG escape_json의 이스케이프 집합이 같다(\" \\ \b \f \n \r \t, 기타 <0x20은 \u00XX,
+ *   비ASCII는 UTF-8 그대로). 짝 없는 서러게이트는 스키마가 막는다.
+ * - 숫자: PG numeric 텍스트(지수 없는 10진). 스키마가 |x|<1e-6을 막아 실제로는 String(x)와 같지만, 방어적으로 펼친다.
+ * - undefined 값의 키는 빠진다(JSON.stringify와 동일), 배열 안 undefined는 null.
+ */
+export function pgNumericText(n: number): string {
+	if (n === 0) return '0';
+	const s = String(n);
+	const m = /^(-?)(\d)(?:\.(\d+))?e([+-]\d+)$/.exec(s);
+	if (!m) return s;
+	const digits = m[2] + (m[3] ?? '');
+	const point = 1 + Number(m[4]);
+	if (point <= 0) return `${m[1]}0.${'0'.repeat(-point)}${digits}`;
+	if (point >= digits.length) return `${m[1]}${digits}${'0'.repeat(point - digits.length)}`;
+	return `${m[1]}${digits.slice(0, point)}.${digits.slice(point)}`;
+}
+
+export function jsonbText(value: unknown): string {
+	if (value === null || value === undefined) return 'null';
+	if (typeof value === 'number') return pgNumericText(value);
+	if (typeof value === 'boolean') return value ? 'true' : 'false';
+	if (typeof value === 'string') return JSON.stringify(value);
+	if (Array.isArray(value)) return `[${value.map(jsonbText).join(', ')}]`;
+	const obj = value as Record<string, unknown>;
+	return `{${Object.keys(obj)
+		.filter((k) => obj[k] !== undefined)
+		.map((k) => `${JSON.stringify(k)}: ${jsonbText(obj[k])}`)
+		.join(', ')}}`;
+}
+
+const utf8 = new TextEncoder();
+/** DB CHECK와 같은 기준의 바이트 수 = octet_length(payload::text) */
+export function jsonbTextBytes(value: unknown): number {
+	return utf8.encode(jsonbText(value)).length;
+}
 
 /** 키 정렬 JSON(멱등 비교용 sha256 입력). 배열 순서는 의미가 있어 유지. */
 export function canonicalJson(value: unknown): string {
