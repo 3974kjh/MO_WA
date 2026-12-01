@@ -8,6 +8,7 @@
 import { z } from 'zod';
 import {
 	BENCH_KEYS,
+	FLOW_UNITS,
 	METRIC_UNITS,
 	SCHEDULE_KINDS,
 	STOCK_PROFILE_SCHEMA_VERSION,
@@ -172,6 +173,8 @@ export const stockProfilePayloadSchema = z
 				})
 			)
 			.max(10),
+		// R-4: 수급 단위(선택, 하위 호환). 없으면 화면은 '단위 정보 없음'
+		flow_unit: z.enum(FLOW_UNITS).nullable().optional(),
 		financials: z
 			.strictObject({ quarter: financialTable.nullable(), annual: financialTable.nullable() })
 			.nullable(),

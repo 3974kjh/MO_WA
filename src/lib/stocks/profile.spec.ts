@@ -6,6 +6,7 @@ import {
 	cumulativeReturn,
 	dashboardHref,
 	dateWd,
+	flowUnitLabel,
 	kstStamp,
 	normalizePayload,
 	isProfileStale,
@@ -170,5 +171,17 @@ describe('relReturnView (R-1: 문장 = 표 = 차트 끝값)', () => {
 		expect(periodStartIndex(['2026-02-27', '2026-03-02', '2026-03-31'], 1)).toBe(0);
 		expect(periodStartIndex(['2026-02-27', '2026-03-02', '2026-03-30', '2026-04-30'], 1)).toBe(2);
 		expect(periodStartIndex(['2026-11-30'], 1)).toBeNull();
+	});
+});
+
+describe('R-4 flow_unit', () => {
+	it('알려진 단위만 통과, 나머지는 null(화면은 단위 정보 없음)', () => {
+		const h = { header: { price: 1, currency: 'KRW' } };
+		expect(normalizePayload({ ...h, flow_unit: 'shares' })?.flow_unit).toBe('shares');
+		expect(normalizePayload({ ...h, flow_unit: '<b>' })?.flow_unit).toBeNull();
+		expect(normalizePayload(h)?.flow_unit).toBeNull();
+		expect(flowUnitLabel('shares')).toBe('주');
+		expect(flowUnitLabel('krw_million')).toBe('백만원');
+		expect(flowUnitLabel('toString')).toBeNull();
 	});
 });

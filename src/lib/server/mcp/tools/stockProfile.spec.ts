@@ -391,3 +391,27 @@ describe('upsert_stock_profile — validation (XSS / size / shape)', () => {
 		expect(err(await h.call(args({ schema_version: 2 }))).code).toBe('VALIDATION');
 	});
 });
+
+describe('upsert_stock_profile — R-4 flow_unit(선택)', () => {
+	const base = () => ({
+		ticker: '035420',
+		as_of: '2026-11-30',
+		generated_at: '2026-11-30T19:05:00+09:00',
+		schema_version: 1,
+		dry_run: true
+	});
+	it("'shares'·'krw_million'·null·없음은 통과, 다른 값은 거부", async () => {
+		const { stockProfileInputSchema } = await import('./stockProfileSchema');
+		const p = sampleKrProfile('2026-11-30', 30);
+		for (const u of ['shares', 'krw_million', null, undefined]) {
+			const prof = { ...p, flow_unit: u };
+			if (u === undefined) delete (prof as { flow_unit?: unknown }).flow_unit;
+			expect(stockProfileInputSchema.safeParse({ ...base(), profile: prof }).success).toBe(true);
+		}
+		for (const u of ['won', '주', 1]) {
+			expect(
+				stockProfileInputSchema.safeParse({ ...base(), profile: { ...p, flow_unit: u } }).success
+			).toBe(false);
+		}
+	});
+});

@@ -142,4 +142,18 @@ describe('묶음5b 종목 리포트 상태', () => {
 		expect(q('.pmemo')?.textContent).toContain('<img');
 		expect(q('.pmemo img')).toBeNull();
 	});
+	it('R-4: 리포트 수급 단위(주)를 부제·합계에 표시, 개발자 문구 없음', () => {
+		render(Page, { data: full({ profile: ok(false) }) });
+		const card = q('#c-flow')!;
+		expect(card.textContent).toContain('단위 주');
+		expect(q('[data-testid="flow-sum-f"]')?.textContent).toMatch(/주\s*$/);
+		expect(text()).not.toContain('기록된 값 그대로');
+	});
+	it('R-4: 단위가 없으면 단위 정보 없음', () => {
+		const p = sampleKrProfile(kstToday(), 80);
+		delete p.flow_unit;
+		render(Page, { data: full({ profile: ok(false, p) }) });
+		expect(q('#c-flow')?.textContent).toContain('단위 정보 없음');
+		expect(q('[data-testid="flow-sum-f"]')?.textContent).not.toContain('주');
+	});
 });

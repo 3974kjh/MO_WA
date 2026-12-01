@@ -122,6 +122,7 @@ export function sampleKrProfile(asOf = '2026-11-30', n = 244): StockProfilePaylo
 				foreign_hold_pct: 35.0
 			}
 		],
+		flow_unit: 'shares',
 		financials: {
 			quarter: {
 				periods: [

@@ -23,6 +23,16 @@ export const VIEW_LENSES = [
 export const VIEW_STATUSES = ['일치', '부분일치', '상충', '판단보류'] as const;
 
 export type BenchKey = (typeof BENCH_KEYS)[number];
+/** 수급 단위: 주(수량) · 백만원(금액). 네이버 투자자별 순매수(…PureBuyQuant)는 '주' */
+export const FLOW_UNITS = ['shares', 'krw_million'] as const;
+export type FlowUnit = (typeof FLOW_UNITS)[number];
+export const FLOW_UNIT_LABEL: Record<FlowUnit, string> = { shares: '주', krw_million: '백만원' };
+/** 표시용 단위 글자, 모르면 null('단위 정보 없음') */
+export function flowUnitLabel(u: unknown): string | null {
+	return typeof u === 'string' && (FLOW_UNITS as readonly string[]).includes(u)
+		? FLOW_UNIT_LABEL[u as FlowUnit]
+		: null;
+}
 export type ScheduleKind = (typeof SCHEDULE_KINDS)[number];
 export type ViewLens = (typeof VIEW_LENSES)[number];
 export type ViewStatus = (typeof VIEW_STATUSES)[number];
@@ -63,6 +73,8 @@ export type StockProfilePayload = {
 		indiv_net: number | null;
 		foreign_hold_pct: number | null;
 	}>;
+	/** R-4: 수급 값 단위(선택). 없으면 화면은 '단위 정보 없음' */
+	flow_unit?: FlowUnit | null;
 	financials: {
 		quarter: FinancialTable | null;
 		annual: FinancialTable | null;
@@ -400,6 +412,7 @@ export function normalizePayload(raw: unknown): StockProfilePayload | null {
 		ohlcv: { rows: arr<OhlcvRow>(ohlcv?.rows).filter((r) => Array.isArray(r) && r.length === 6) },
 		bench: arr(p.bench),
 		flows: arr(p.flows),
+		flow_unit: flowUnitLabel(p.flow_unit) ? (p.flow_unit as FlowUnit) : null,
 		financials: fin ? { quarter: table(fin.quarter), annual: table(fin.annual) } : null,
 		product: product ? { fields: arr(product.fields), lines: arr(product.lines) } : null,
 		schedule: arr(p.schedule),
@@ -442,7 +455,10 @@ export function boardProfileCells(
 		const s = (
 			r.summary && typeof r.summary === 'object' ? r.summary : {}
 		) as Partial<StockProfileSummary>;
-		const bench = s.bench && s.bench in BENCH_LABEL ? BENCH_LABEL[s.bench] : null;
+		const bench =
+			typeof s.bench === 'string' && (BENCH_KEYS as readonly string[]).includes(s.bench)
+				? BENCH_LABEL[s.bench]
+				: null;
 		out[ticker] = {
 			stance: typeof s.stance === 'string' && s.stance ? s.stance : null,
 			rel12m_pp:

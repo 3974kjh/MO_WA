@@ -31,7 +31,7 @@
 	import ProfileSources from '$lib/components/stocks/profile/ProfileSources.svelte';
 	import ProfileViews from '$lib/components/stocks/profile/ProfileViews.svelte';
 	import Clock from '@lucide/svelte/icons/clock';
-	import { dateWd, kstStamp, type StockProfilePayload } from '$lib/stocks/profile';
+	import { dateWd, flowUnitLabel, kstStamp, type StockProfilePayload } from '$lib/stocks/profile';
 	// 묶음5b 종목 리포트 차트: MA·볼린저·누적 수익률 계산까지 브라우저 지연 청크(서버 CPU 보호)
 	const priceChunk = lazyImport(
 		() => import('$lib/components/stocks/profile/ProfilePriceChart.svelte')
@@ -79,6 +79,10 @@
 	);
 	let pp = $derived<StockProfilePayload | null>(prof.status === 'ok' ? prof.profile.payload : null);
 	let memoOpen = $state(false);
+	// R-4: 수급 단위는 리포트 flow_unit 기준. price_snapshots 수급·단위 없는 리포트는 '단위 정보 없음'
+	let flowFromReport = $derived(!!pp && pp.flows.length > 0);
+	let flowUnit = $derived(flowFromReport ? flowUnitLabel(pp?.flow_unit) : null);
+	let flowUnitText = $derived(flowUnit ? `단위 ${flowUnit}` : '단위 정보 없음');
 	type FlowPt = { as_of: string; foreign_net_buy: number | null; inst_net_buy: number | null };
 	const seriesFlows = (series: Full['series']): FlowPt[] =>
 		series.filter((s) => s.foreign_net_buy != null || s.inst_net_buy != null).slice(-10);
@@ -413,7 +417,10 @@
 				</div>
 			{/if}
 			<div id="c-flow" class="m8">
-				<Card title="수급" sub="외국인·기관 순매수">
+				<Card
+					title="수급"
+					sub={i.market === 'KRX' ? `외국인·기관 순매수 · ${flowUnitText}` : '외국인·기관 순매수'}
+				>
 					{#if full.seriesError}
 						{@render fail('수급 자료를 불러오지 못했어요')}
 					{:else if i.market !== 'KRX'}
@@ -423,9 +430,9 @@
 							'외국인·기관 순매수는 국내 종목만 제공돼요.'
 						)}
 					{:else if pp && pp.flows.length}
-						{@render flowCard(profileFlows(pp.flows), true)}
+						{@render flowCard(profileFlows(pp.flows), true, flowUnit)}
 					{:else}
-						{@render flowCard(seriesFlows(full.series), false)}
+						{@render flowCard(seriesFlows(full.series), false, null)}
 					{/if}
 				</Card>
 			</div>
@@ -723,7 +730,7 @@
 	{/if}
 {/snippet}
 
-{#snippet flowCard(pts: FlowPt[], fromReport: boolean)}
+{#snippet flowCard(pts: FlowPt[], fromReport: boolean, unit: string | null)}
 	{#if pts.length === 0}
 		{@render none(
 			ChartColumn,
@@ -752,23 +759,29 @@
 				items: pts.map((s) => ({ label: shortDate(s.as_of) ?? s.as_of, value: s[key] ?? 0 })),
 				ariaLabel: `${who === 'f' ? '외국인' : '기관'} 일별 순매수`,
 				digits: 0,
-				unit: '',
+				unit: unit ?? '',
 				compact: true
 			}}
 		/>
 		<p class="hint">
-			최근 {pts.length}거래일 · 순매수(+) 빨강 ▲ / 순매도(−) 파랑 ▼ · 단위는 기록된 값 그대로 ·
+			최근 {pts.length}거래일 · 순매수(+) 빨강 ▲ / 순매도(−) 파랑 ▼ · {unit
+				? `단위 ${unit}`
+				: '단위 정보 없음'} ·
 			{shortDate(pts.at(-1)!.as_of)}까지 기록{#if fromReport && prof.status === 'ok'}
 				· 리포트 {dateWd(prof.profile.as_of)} 기준{/if}
 		</p>
 		<dl class="kv">
 			<div>
 				<dt>외국인 합계</dt>
-				<dd><Delta value={sum('foreign_net_buy')} digits={0} suffix="" /></dd>
+				<dd data-testid="flow-sum-f">
+					<Delta value={sum('foreign_net_buy')} digits={0} suffix={unit ?? ''} />
+				</dd>
 			</div>
 			<div>
 				<dt>기관 합계</dt>
-				<dd><Delta value={sum('inst_net_buy')} digits={0} suffix="" /></dd>
+				<dd data-testid="flow-sum-i">
+					<Delta value={sum('inst_net_buy')} digits={0} suffix={unit ?? ''} />
+				</dd>
 			</div>
 			<div>
 				<dt>마지막 동반 순매수일</dt>
