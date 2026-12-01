@@ -309,7 +309,7 @@
 			<label>
 				<span class="sr-only">종목</span>
 				<select
-					class="select"
+					class="tk-select select"
 					name="ticker"
 					value={shown.ticker}
 					onchange={(e) => navigate({ ticker: e.currentTarget.value })}
@@ -581,6 +581,15 @@
 	}
 	.ctl {
 		display: contents;
+	}
+	/* 종목 필터: 가장 긴 이름으로 늘어나지 않게(묶음 5 r1 Nit-2). 모바일 줄은 지금처럼 전체 폭 */
+	.tk-select {
+		max-width: 14rem;
+	}
+	@media (max-width: 639px) {
+		.tk-select {
+			max-width: none;
+		}
 	}
 	/* 진행 표시: 자리는 늘 잡아 두고(visibility) 켜질 때만 돈다 → 줄 높이·폭이 밀리지 않는다 */
 	.spin {
