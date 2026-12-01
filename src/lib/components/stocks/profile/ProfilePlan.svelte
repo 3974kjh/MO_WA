@@ -14,7 +14,7 @@
 	</div>
 {:else}
 	<p class="st text-sm">
-		<b>{plan.status}</b>{#if plan.alignment}<span class="chip text-xs">{plan.alignment}</span>{/if}
+		<b>{plan.status}</b>{#if plan.alignment}<span class="pchip text-xs">{plan.alignment}</span>{/if}
 	</p>
 	{#if plan.align_reason}<p class="hint">{plan.align_reason}</p>{/if}
 	{#if plan.fields.length}
@@ -60,7 +60,7 @@
 		align-items: center;
 		margin: 0;
 	}
-	.chip {
+	.pchip {
 		padding: 1px 8px;
 		border-radius: 6px;
 		background: var(--color-surface-2);

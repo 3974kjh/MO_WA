@@ -34,7 +34,7 @@
 						<th scope="row">{v.label}</th>
 						{#if hasMine}<td>{v.mine ?? '—'}</td>{/if}
 						<td>
-							<span class="chip text-xs">{STATUS[v.status] ?? v.status}</span>
+							<span class="vchip text-xs">{STATUS[v.status] ?? v.status}</span>
 							{v.text}{#if v.source}<span class="src">{v.source}</span>{/if}
 						</td>
 					</tr>
@@ -46,7 +46,7 @@
 				<li>
 					<p class="lens">{v.label}</p>
 					<p class="txt text-sm">
-						{v.text} <span class="chip text-xs">{STATUS[v.status] ?? v.status}</span>
+						{v.text} <span class="vchip text-xs">{STATUS[v.status] ?? v.status}</span>
 					</p>
 					{#if v.mine != null}<p class="mine text-sm">
 							<span class="k">내 시장관</span>
@@ -84,7 +84,7 @@
 		color: var(--color-muted);
 		font-weight: 500;
 	}
-	.chip {
+	.vchip {
 		display: inline-block;
 		margin-right: 4px;
 		padding: 1px 8px;
