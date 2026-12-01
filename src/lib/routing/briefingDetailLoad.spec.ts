@@ -181,6 +181,29 @@ describe('묶음 5: 날짜형 slug·주간 상세와 이전·다음', () => {
 			'2026-11-29'
 		);
 	});
+	it('뒤로 경로는 예전 주소·[slug] 주소 모두 /briefings(slug만 떼지 않음)', async () => {
+		expect((await call('2026-11-20')).backHref).toBe('/briefings');
+		repoMock.getBriefingMeta.mockResolvedValueOnce({
+			data: {
+				id: 'w2',
+				kind: 'weekly_report',
+				slug: 'weekly-2026-w48',
+				title: 'w',
+				headline: null,
+				summary: null,
+				report_date: '2026-11-29',
+				period_start: null,
+				period_end: null,
+				tags: [],
+				version: 1,
+				generated_at: null,
+				updated_at: null,
+				sources: []
+			},
+			error: null
+		} as never);
+		expect((await callSlug('2026-11-29', 'weekly-2026-w48')).backHref).toBe('/briefings');
+	});
 	it('slug 형식이 틀리면 DB를 부르지 않고 404', async () => {
 		await expect(callSlug('2026-11-20', 'Daily')).rejects.toMatchObject({ status: 404 });
 		await expect(callSlug('2026-11-20', '..')).rejects.toMatchObject({ status: 404 });

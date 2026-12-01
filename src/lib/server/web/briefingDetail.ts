@@ -50,6 +50,8 @@ export async function loadBriefingDetail(event: DetailEvent) {
 	};
 	return {
 		title: '브리핑',
+		/** 모바일 상단 '뒤로'는 항상 목록(경로에서 slug만 떼면 /briefings/<date>가 되어 주간 404·다른 보고서) */
+		backHref: '/briefings',
 		mode,
 		briefing: data,
 		/** 이 리포트 자신의 정식 경로(요약·상세 전환이 같은 주소에 쿼리만 붙인다) */
