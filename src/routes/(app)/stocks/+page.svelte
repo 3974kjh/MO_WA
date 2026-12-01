@@ -216,8 +216,11 @@
 							{#if showProf}
 								{@const pc = pcells[r.ticker]}
 								<td class="st" data-label="의견"
-									>{#if pc?.stance}{pc.stance}{:else}<span class="hint">—</span>{/if}{#if pc?.stale}
-										<span class="hint">오래됨</span>{/if}</td
+									><span class="stv"
+										>{#if pc?.stance}{pc.stance}{:else}<span class="hint">—</span
+											>{/if}{#if pc?.stale}
+											<span class="hint">오래됨</span>{/if}</span
+									></td
 								>
 								<td
 									class="r num"
@@ -393,6 +396,10 @@
 	.st {
 		flex: 1 1 auto;
 		min-width: 0;
+	}
+	/* Nit-5: 의견 값과 '오래됨'을 한 덩어리로(모바일 카드에서 오른쪽 정렬 유지) */
+	.stv {
+		text-align: right;
 	}
 	.rl {
 		min-height: 40px;

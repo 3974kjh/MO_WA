@@ -33,7 +33,9 @@
 	let s = $derived(view.from);
 	let dates = $derived(rows.slice(s).map((r) => r[0]));
 	let mine = $derived(cumulativeReturn(rows.slice(s).map((r) => r[4])));
-	let idx = $derived(bench ? cumulativeReturn(bench.close.slice(s)) : []);
+	let idx = $derived(
+		bench && bench.close.length === rows.length ? cumulativeReturn(bench.close.slice(s)) : []
+	);
 	let bLabel = $derived(bench ? BENCH_LABEL[bench.key] : '지수');
 	let lastMine = $derived(view.mine ?? NaN);
 	let lastIdx = $derived(view.idx ?? NaN);

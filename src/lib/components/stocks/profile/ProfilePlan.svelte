@@ -109,7 +109,7 @@
 	}
 	.tg {
 		margin: 8px 0 0;
-		padding-left: 18px;
+		padding-left: 0;
 	}
 	.empty p {
 		margin: 0;

@@ -29,7 +29,7 @@
 		const ih = H - M.t - M.b;
 		const y = (v: number) => M.t + ((hi - v) / (hi - lo || 1)) * ih;
 		const n = Math.max(1, periods.length);
-		const slot = (width - M.x * 2) / n;
+		const slot = Math.max(0, width - M.x * 2) / n; // Nit-7: 폭 측정 전(0) 음수 방지
 		return { y, slot, bw: Math.min(40, slot * 0.6), y0: y(0) };
 	});
 	const short = (v: number, unit: string) =>
