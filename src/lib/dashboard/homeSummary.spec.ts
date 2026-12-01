@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { metricAsOfNote, pickHomeLead } from './homeSummary';
+import { homeDate, metricAsOfNote, pickHomeLead } from './homeSummary';
 
 describe('묶음 5: 홈 오늘 요약', () => {
 	it('lead = 가장 최근 일간(slug 무관), 주간이 더 최신이어도 쓰지 않음', () => {
@@ -17,7 +17,14 @@ describe('묶음 5: 홈 오늘 요약', () => {
 		expect(metricAsOfNote('2026-11-27', '2026-11-30')).toBe('11/27(금) 종가 기준');
 		expect(metricAsOfNote('2026-11-27', null)).toBe('11/27(금) 종가 기준');
 		expect(metricAsOfNote(null, '2026-11-30')).toBeNull();
-		// 시각이 있으면 KST 표기
-		expect(metricAsOfNote('2026-11-27T06:30:00Z', '2026-11-30')).toMatch(/기준$/);
+		// 시각이 있으면 KST 날짜·시각(UTC 11-27 21:30 = KST 11-28 06:30)
+		expect(metricAsOfNote('2026-11-27T21:30:00Z', '2026-11-30')).toBe('11/28(토) 06:30 KST 기준');
+		expect(metricAsOfNote('2026-11-29T16:00:00+00:00', '2026-11-30')).toBeNull(); // KST 11-30 01:00
+		expect(metricAsOfNote('2026-11-27T06:30:00', '2026-11-30')).toBeNull(); // 오프셋 없음 → 지어내지 않음
+	});
+	it('홈 요약 날짜 글자는 모두 M/D(요일)', () => {
+		expect(homeDate('2026-11-28')).toBe('11/28(토)');
+		expect(homeDate('2026-11-28T00:00:00Z')).toBe('11/28(토)');
+		expect(homeDate('bad')).toBe('bad');
 	});
 });

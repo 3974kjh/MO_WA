@@ -191,7 +191,10 @@ describe('홈 대시보드 렌더 (FE-03)', () => {
 		expect(t).toContain('이하');
 		expect(t).toContain('요약이 아직 없어요');
 		expect(t).not.toMatch(/headline|미입력/);
-		expect(t).toContain('11월 20일(금) 브리핑 전체 읽기');
+		expect(t).toContain('11/20(금) 브리핑 전체 읽기');
+		expect(t).toContain('11/20(금) 종가 기준');
+		// 홈 요약 날짜는 모두 M/D(요일) — 'N월 N일' 형식 없음(§28-R1 nit)
+		expect(t).not.toMatch(/\d+월 \d+일\(/);
 		expect(container.querySelector('[data-testid="home-lead-date"]')?.textContent?.trim()).toBe(
 			'11/20(금) 브리핑'
 		);

@@ -64,12 +64,11 @@
 		WEEKLY_REPORT_KIND,
 		briefingDetailPath,
 		dateParts,
-		formatBriefingDate,
 		formatBriefingPeriod,
 		headlineText,
 		shortBriefingDate
 	} from '$lib/routing/briefings';
-	import { pickHomeLead, metricAsOfNote } from '$lib/dashboard/homeSummary';
+	import { homeDate, pickHomeLead, metricAsOfNote } from '$lib/dashboard/homeSummary';
 
 	let { data }: { data: PageData } = $props();
 
@@ -198,7 +197,7 @@
 
 <div class="dash-top">
 	<p class="asof">
-		{#if data.kospi}{formatBriefingDate(data.kospi.as_of)} 종가 기준{:else}아직 시장 지표가 없어요{/if}
+		{#if data.kospi}{homeDate(data.kospi.as_of)} 종가 기준{:else}아직 시장 지표가 없어요{/if}
 	</p>
 	<a class="btn preset-outlined-surface-500 btn-sm" href={resolve('/briefings')}>전체 브리핑 보기</a
 	>
@@ -364,7 +363,7 @@
 		{:else if lead}
 			<div class="sum-link">
 				{#if leadPath}
-					<a href={resolve(leadPath)}>{formatBriefingDate(lead.report_date)} 브리핑 전체 읽기 →</a>
+					<a href={resolve(leadPath)}>{homeDate(lead.report_date)} 브리핑 전체 읽기 →</a>
 				{:else}
 					<a href={resolve('/briefings')}>브리핑 목록 보기 →</a>
 				{/if}
