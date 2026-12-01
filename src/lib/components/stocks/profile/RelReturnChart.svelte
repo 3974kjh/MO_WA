@@ -2,6 +2,7 @@
 	/**
 	 * 묶음5b B-3(3) 상대수익률·지수비교 12M(지연 청크). 시작점 0% 누적, 종목 chart-1 2px · 지수 chart-7 1.5px · 0% 기준선.
 	 * 위에 결과 문장 1줄(값만 부호색), 아래 1M·3M·6M·12M 표.
+	 * R-1: 문장·차트 끝값·표 12M 행은 relReturnView 한 번의 계산에서 나온다(12개월 못 채우면 '최근 N거래일', 12M 행 —).
 	 */
 	import { isMobileChart, plainNumber } from '$lib/charts/layout';
 	import { observeWidth } from '$lib/charts/observeWidth';
@@ -9,8 +10,7 @@
 	import {
 		BENCH_LABEL,
 		cumulativeReturn,
-		PERIOD_DAYS,
-		periodReturn,
+		relReturnView,
 		type BenchKey,
 		type OhlcvRow
 	} from '$lib/stocks/profile';
@@ -29,21 +29,14 @@
 	let width = $state(600);
 	let mobile = $derived(isMobileChart(width));
 	let H = $derived(mobile ? 180 : 200);
-	const N = PERIOD_DAYS['12M'] + 1;
-	let s = $derived(Math.max(0, rows.length - N));
+	let view = $derived(relReturnView(rows, bench?.close ?? null));
+	let s = $derived(view.from);
 	let dates = $derived(rows.slice(s).map((r) => r[0]));
 	let mine = $derived(cumulativeReturn(rows.slice(s).map((r) => r[4])));
 	let idx = $derived(bench ? cumulativeReturn(bench.close.slice(s)) : []);
 	let bLabel = $derived(bench ? BENCH_LABEL[bench.key] : '지수');
-	let lastMine = $derived(mine.at(-1) ?? NaN);
-	let lastIdx = $derived(idx.at(-1) ?? NaN);
-	let span = $derived(
-		dates.length > 1
-			? dates.length - 1 >= PERIOD_DAYS['12M']
-				? '12개월'
-				: `${dates.length - 1}거래일`
-			: ''
-	);
+	let lastMine = $derived(view.mine ?? NaN);
+	let lastIdx = $derived(view.idx ?? NaN);
 
 	const M = { l: 8, t: 10, b: 22 };
 	let geo = $derived.by(() => {
@@ -76,21 +69,13 @@
 		return { a, b };
 	});
 	const pctTxt = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${plainNumber(Math.abs(v), 1)}%`;
-	let table = $derived(
-		(Object.keys(PERIOD_DAYS) as Array<keyof typeof PERIOD_DAYS>).map((k) => {
-			const a = periodReturn(
-				rows.map((r) => r[4]),
-				PERIOD_DAYS[k]
-			);
-			const b = bench ? periodReturn(bench.close, PERIOD_DAYS[k]) : null;
-			return { k, a, b, d: a != null && b != null ? a - b : null };
-		})
-	);
+	let table = $derived(view.table);
 </script>
 
 {#if Number.isFinite(lastMine)}
-	<p class="lead">
-		{span} 수익률 <Delta value={lastMine} digits={1} />{#if Number.isFinite(lastIdx)}, {bLabel}보다
+	<p class="lead" data-testid="relret-lead">
+		{view.label}
+		<Delta value={lastMine} digits={1} />{#if Number.isFinite(lastIdx)}, {bLabel}보다
 			<Delta value={lastMine - lastIdx} digits={1} suffix="%p" />
 			{lastMine - lastIdx >= 0 ? '높아요' : '낮아요'}{/if}
 	</p>
@@ -125,7 +110,7 @@
 		{/if}
 	</svg>
 </div>
-<table class="rt text-sm">
+<table class="rt text-sm" data-testid="relret-table">
 	<thead
 		><tr
 			><th scope="col">기간</th><th scope="col">종목</th><th scope="col">{bLabel}</th><th

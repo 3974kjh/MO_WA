@@ -222,30 +222,108 @@ export function periodReturn(values: ReadonlyArray<number | null>, days: number)
 	return (b / a - 1) * 100;
 }
 
-/** 1M·3M·6M·12M 거래일 수(근사) */
-export const PERIOD_DAYS = { '1M': 21, '3M': 63, '6M': 126, '12M': 250 } as const;
-
 function round(v: number | null, d = 2): number | null {
 	if (v == null || !Number.isFinite(v)) return null;
 	const f = 10 ** d;
 	return Math.round(v * f) / f;
 }
 
-/** 보드 요약: 12M(또는 가진 만큼) 종목·지수 수익률과 차이(%p). */
+/* ---------------- 상대수익률(R-1): 문장·표·차트·보드가 같은 계산을 쓴다 ---------------- */
+
+/** 기간 = 달력 개월. 첫 봉이 (마지막 날 − N개월 + 허용 일수) 이내여야 그 기간 값이 있다(휴장 흡수). */
+export const PERIOD_MONTHS = { '1M': 1, '3M': 3, '6M': 6, '12M': 12 } as const;
+export type PeriodKey = keyof typeof PERIOD_MONTHS;
+export const PERIOD_TOLERANCE_DAYS = 7;
+
+function minusMonths(iso: string, months: number): string {
+	const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
+	const t = y * 12 + (m - 1) - months;
+	const ny = Math.floor(t / 12);
+	const nm = t - ny * 12;
+	const last = new Date(Date.UTC(ny, nm + 1, 0)).getUTCDate();
+	return new Date(Date.UTC(ny, nm, Math.min(d, last))).toISOString().slice(0, 10);
+}
+function plusDays(iso: string, days: number): string {
+	return new Date(Date.parse(`${iso.slice(0, 10)}T00:00:00Z`) + days * 86_400_000)
+		.toISOString()
+		.slice(0, 10);
+}
+
+/** 기간 시작 봉 위치(시작일 당일 또는 그 직전 마지막 봉, 없으면 허용 범위 안 첫 봉). 못 채우면 null. */
+export function periodStartIndex(dates: readonly string[], months: number): number | null {
+	if (dates.length < 2) return null;
+	const from = minusMonths(dates[dates.length - 1], months);
+	if (dates[0] > plusDays(from, PERIOD_TOLERANCE_DAYS)) return null;
+	let i = 0;
+	for (let k = 0; k < dates.length && dates[k] <= from; k++) i = k;
+	return i < dates.length - 1 ? i : null;
+}
+
+/** from 위치부터 누적 수익률의 마지막 값 = 차트 선의 끝값과 같은 계산 */
+export function windowReturn(values: ReadonlyArray<number | null>, from: number): number | null {
+	const v = cumulativeReturn(values.slice(from)).at(-1);
+	return v != null && Number.isFinite(v) ? v : null;
+}
+
+export type RelReturnRow = { k: PeriodKey; a: number | null; b: number | null; d: number | null };
+export type RelReturnView = {
+	/** 차트·문장 창 시작 위치 */
+	from: number;
+	/** 12개월을 다 채웠는지(아니면 '최근 N거래일') */
+	full12m: boolean;
+	/** 창의 거래일 수(봉 간격 수) */
+	days: number;
+	/** 문장 머리: '12개월 수익률' | '최근 N거래일 수익률' | '' */
+	label: string;
+	mine: number | null;
+	idx: number | null;
+	diff: number | null;
+	table: RelReturnRow[];
+};
+
+export function relReturnView(
+	rows: readonly OhlcvRow[],
+	benchClose: ReadonlyArray<number | null> | null
+): RelReturnView {
+	const dates = rows.map((r) => r[0]);
+	const closes = rows.map((r) => r[4]);
+	const ret = (from: number | null) => {
+		const a = from == null ? null : windowReturn(closes, from);
+		const b = from == null || !benchClose ? null : windowReturn(benchClose, from);
+		return { a, b, d: a != null && b != null ? a - b : null };
+	};
+	const table = (Object.keys(PERIOD_MONTHS) as PeriodKey[]).map((k) => ({
+		k,
+		...ret(periodStartIndex(dates, PERIOD_MONTHS[k]))
+	}));
+	const s12 = periodStartIndex(dates, 12);
+	const from = s12 ?? 0;
+	const days = Math.max(0, rows.length - 1 - from);
+	const lead = days > 0 ? ret(from) : { a: null, b: null, d: null };
+	return {
+		from,
+		full12m: s12 != null,
+		days,
+		label: days > 0 ? (s12 != null ? '12개월 수익률' : `최근 ${days}거래일 수익률`) : '',
+		mine: lead.a,
+		idx: lead.b,
+		diff: lead.d,
+		table
+	};
+}
+
+/** 보드 요약: 상세 문장과 같은 창(12개월, 못 채우면 가진 만큼)의 종목·지수 수익률과 차이(%p). */
 export function summarizeProfile(
 	p: Pick<StockProfilePayload, 'stance' | 'ohlcv' | 'bench'>
 ): StockProfileSummary {
-	const closes = p.ohlcv.rows.map((r) => r[4]);
 	const b = p.bench[0] ?? null;
-	const span = Math.min(PERIOD_DAYS['12M'], closes.length - 1);
-	const ret = span > 0 ? periodReturn(closes, span) : null;
-	const bret = b && span > 0 ? periodReturn(b.close, span) : null;
+	const v = relReturnView(p.ohlcv.rows, b?.close ?? null);
 	return {
 		stance: p.stance?.label ?? null,
 		bench: b?.key ?? null,
-		ret12m_pct: round(ret),
-		bench12m_pct: round(bret),
-		rel12m_pp: ret != null && bret != null ? round(ret - bret) : null
+		ret12m_pct: round(v.mine),
+		bench12m_pct: round(v.idx),
+		rel12m_pp: round(v.diff)
 	};
 }
 

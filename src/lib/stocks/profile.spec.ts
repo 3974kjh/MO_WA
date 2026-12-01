@@ -11,6 +11,8 @@ import {
 	isProfileStale,
 	movingAverage,
 	periodReturn,
+	periodStartIndex,
+	relReturnView,
 	staleThresholdMs,
 	summarizeProfile
 } from './profile';
@@ -127,5 +129,46 @@ describe('boardProfileCells', () => {
 		});
 		expect(out.SGOV).toEqual({ stance: null, rel12m_pp: null, bench: null, stale: true });
 		expect(Object.keys(out)).toHaveLength(2);
+	});
+});
+
+describe('relReturnView (R-1: 문장 = 표 = 차트 끝값)', () => {
+	it('12개월을 채우면 문장은 12개월 수익률, 12M 행이 같은 값', () => {
+		const p = sampleKrProfile('2026-11-30', 260);
+		const v = relReturnView(p.ohlcv.rows, p.bench[0].close);
+		expect(v.full12m).toBe(true);
+		expect(v.label).toBe('12개월 수익률');
+		const r12 = v.table.find((r) => r.k === '12M')!;
+		expect(r12.a).not.toBeNull();
+		expect(r12.a).toBe(v.mine);
+		expect(r12.b).toBe(v.idx);
+		expect(r12.d).toBe(v.diff);
+		expect(summarizeProfile(p).ret12m_pct).toBeCloseTo(v.mine!, 2);
+	});
+	it('12개월에 못 미치면 최근 N거래일(실제 N), 12M 행은 —(null)', () => {
+		const p = sampleKrProfile('2026-11-30', 250);
+		const v = relReturnView(p.ohlcv.rows, p.bench[0].close);
+		expect(v.full12m).toBe(false);
+		expect(v.days).toBe(249);
+		expect(v.label).toBe('최근 249거래일 수익률');
+		const r12 = v.table.find((r) => r.k === '12M')!;
+		expect(r12).toEqual({ k: '12M', a: null, b: null, d: null });
+		expect(v.table.find((r) => r.k === '6M')!.a).not.toBeNull();
+		// 문장 값은 가진 창 전체의 누적 수익률(차트 끝값)
+		const c = p.ohlcv.rows.map((r) => r[4]);
+		expect(v.mine).toBeCloseTo((c.at(-1)! / c[0] - 1) * 100, 6);
+	});
+	it('봉이 1개 이하면 문장·값 없음', () => {
+		const p = sampleKrProfile('2026-11-30', 1);
+		const v = relReturnView(p.ohlcv.rows, null);
+		expect(v.label).toBe('');
+		expect(v.mine).toBeNull();
+	});
+	it('periodStartIndex: 달력 개월 + 휴장 허용 7일, 말일 보정', () => {
+		expect(periodStartIndex(['2025-11-28', '2026-03-31', '2026-11-30'], 12)).toBe(0);
+		expect(periodStartIndex(['2025-12-08', '2026-11-30'], 12)).toBeNull();
+		expect(periodStartIndex(['2026-02-27', '2026-03-02', '2026-03-31'], 1)).toBe(0);
+		expect(periodStartIndex(['2026-02-27', '2026-03-02', '2026-03-30', '2026-04-30'], 1)).toBe(2);
+		expect(periodStartIndex(['2026-11-30'], 1)).toBeNull();
 	});
 });
