@@ -671,8 +671,13 @@ describe('묶음 5: 종목 코드 대신 이름(표시만, 값·주소는 코드
 		const tks = [...tl.container.querySelectorAll('.tk')];
 		expect(tks.map((t) => text(t))).toEqual(['가나종목', '라마종목', 'ZZZ999']);
 		expect(tks.map((t) => t.getAttribute('data-ticker'))).toEqual(['000111', 'QQQX', 'ZZZ999']);
-		expect(tks[0].getAttribute('title')).toBe('000111');
-		expect(tks[2].getAttribute('title')).toBeNull();
+		expect(tks[0].getAttribute('title')).toBe('가나종목 (000111)');
+		expect(tks[2].getAttribute('title')).toBe('ZZZ999');
+		// 긴 이름은 한 줄 말줄임(묶음 5 r1 L-2)
+		const cs = getComputedStyle(tks[0]);
+		expect(cs.whiteSpace).toBe('nowrap');
+		expect(cs.textOverflow).toBe('ellipsis');
+		expect(cs.overflow).toBe('hidden');
 		const tb = render(Page, {
 			data: makeData({ query: { type: '', ticker: '', view: 'tb', q: '' } })
 		});

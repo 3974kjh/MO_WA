@@ -25,7 +25,7 @@
 	>
 	{#each itemTickers(item) as t (t)}{@const d = tickerDisplay(t, names)}<span
 			class="tk"
-			title={d.code ?? undefined}
+			title={d.code ? `${d.label} (${d.code})` : d.label}
 			data-ticker={t}>{d.label}</span
 		>{/each}
 	{#if state && item.kind !== 'review'}
@@ -45,10 +45,16 @@
 		gap: 6px;
 		align-items: center;
 	}
+	/* 긴 종목명: 한 줄 + 말줄임(390에서 행 밖으로 넘치지 않게), 전체 이름·코드는 title */
 	.tk {
-		display: inline-flex;
-		align-items: center;
+		display: inline-block;
 		height: 22px;
+		line-height: 20px;
+		max-width: min(100%, 12rem);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		vertical-align: middle;
 		padding: 0 8px;
 		border: 1px solid var(--color-line-strong);
 		border-radius: 999px;
