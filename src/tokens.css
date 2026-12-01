@@ -25,6 +25,7 @@
   --text-xl: 1.375rem;  --text-xl--line-height: 1.85rem;    /* 22 섹션 제목 */
   --text-2xl: 1.75rem;  --text-2xl--line-height: 2.2rem;    /* 28 페이지 제목 */
   --text-3xl: 2.25rem;  --text-3xl--line-height: 2.6rem;    /* 36 핵심 숫자(PC) */
+  --text-score-sm: 1.5rem; --text-score-sm--line-height: 2rem; --text-score-sm--font-weight: 700; /* 24 도킹 시트 제목 행 점수 — handoff §25 보충 3 (1) --mw-text-score-sm (ComplexInfo .hsc b, ea82656 대체값과 같은 값) */
 
   /* ── 간격 (4px 기준, Tailwind 기본 --spacing 사용) ── */
   --spacing: 0.25rem;
