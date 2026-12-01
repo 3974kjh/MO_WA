@@ -78,9 +78,35 @@ export type HeadlineView = {
 	missing: boolean;
 };
 
-/** 앞뒤 공백을 빼고 `max`자(코드 포인트, 말줄임표 포함) 안으로 자른다 */
-export function clipText(s: string, max = HEADLINE_FALLBACK_MAX): string {
-	const chars = Array.from(s.trim());
+/** 글자(grapheme) 단위로 나눈다. Intl.Segmenter가 없으면 코드 포인트(서로게이트는 안전). */
+export function graphemes(
+	s: string,
+	segmenter: Pick<Intl.Segmenter, 'segment'> | null = defaultSegmenter()
+): string[] {
+	if (!segmenter) return Array.from(s);
+	return Array.from(segmenter.segment(s), (x) => x.segment);
+}
+
+let cachedSegmenter: Intl.Segmenter | null | undefined;
+function defaultSegmenter(): Intl.Segmenter | null {
+	if (cachedSegmenter === undefined)
+		cachedSegmenter =
+			typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function'
+				? new Intl.Segmenter('ko', { granularity: 'grapheme' })
+				: null;
+	return cachedSegmenter;
+}
+
+/**
+ * 앞뒤 공백을 빼고 `max`글자(보이는 글자 = grapheme, 말줄임표 포함) 안으로 자른다.
+ * ZWJ 이모지·국기·NFD 한글이 반쪽으로 잘리지 않는다(묶음 5 r1 L-3).
+ */
+export function clipText(
+	s: string,
+	max = HEADLINE_FALLBACK_MAX,
+	segmenter?: Pick<Intl.Segmenter, 'segment'> | null
+): string {
+	const chars = segmenter === undefined ? graphemes(s.trim()) : graphemes(s.trim(), segmenter);
 	if (chars.length <= max) return chars.join('');
 	return `${chars
 		.slice(0, max - 1)

@@ -7,6 +7,7 @@ import {
 	dateParts,
 	formatBriefingDate,
 	formatBriefingPeriod,
+	graphemes,
 	groupByMonth,
 	headlineText,
 	isReportDate,
@@ -57,6 +58,25 @@ describe('FE-04 브리핑 경로 도우미', () => {
 		expect(headlineText(null, '가'.repeat(120)).text).toBe('가'.repeat(120));
 		expect(Array.from(clipText('😀'.repeat(200), 10))).toHaveLength(10);
 		expect(clipText('짧다 ')).toBe('짧다');
+	});
+	it('자르기는 보이는 글자 단위: ZWJ 이모지·국기·NFD 한글이 반쪽으로 남지 않는다(r1 L-3)', () => {
+		const family = '👨‍👩‍👧‍👦'; // ZWJ 7 코드 포인트
+		const flag = '🇰🇷'; // 지역 표시 2개
+		const nfd = '한'.normalize('NFD'); // 자모 3개
+		expect(graphemes(family + flag + nfd)).toEqual([family, flag, nfd]);
+		const clipped = clipText(family.repeat(5), 3);
+		expect(clipped).toBe(`${family}${family}…`);
+		expect(clipText(flag.repeat(4), 3)).toBe(`${flag}${flag}…`);
+		const nfdText = '한글요약'.normalize('NFD').repeat(3);
+		const c = clipText(nfdText, 5);
+		expect(c).toBe(`${'한글요약'.normalize('NFD')}…`);
+		expect(c.normalize('NFC')).toBe('한글요약…');
+		// 120 글자 한도도 grapheme 기준
+		expect(graphemes(headlineText(null, family.repeat(130)).text)).toHaveLength(120);
+	});
+	it('Intl.Segmenter가 없으면 코드 포인트로(서로게이트 쌍은 안 깨짐)', () => {
+		expect(graphemes('😀😀a', null)).toEqual(['😀', '😀', 'a']);
+		expect(clipText('😀'.repeat(5), 3, null)).toBe('😀😀…');
 	});
 	it('짧은 날짜·주간 기간(§28-A): M/D(요일), en dash 공백 없음', () => {
 		expect(shortBriefingDate('2026-11-28')).toBe('11/28(토)');
