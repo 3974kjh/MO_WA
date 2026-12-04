@@ -5,11 +5,11 @@
  * 콜드 약 10ms). payload는 쓰기 때 이미 strict 검증·정규화(NFC·trim·길이·범위·마크업 거부)를 거쳐 저장되고
  * DB CHECK(≤96KB)가 크기를 지키므로, 읽기에서는 "화면이 던지지 않을 모양인가"만 본다.
  *
- * 이 검사가 하는 것(전부 O(n) typeof·Set 조회, 정규식·NFC·클로저 생성 없음):
+ * 이 검사가 하는 것(전부 O(n) typeof·Set 조회와 날짜 칸의 짧은 고정 정규식 하나, NFC·요청마다 클로저 생성 없음):
  * - 쓰기 스키마와 같은 타입 구조(객체·배열·문자열·숫자·불리언·null 허용, 열거형 값). 배열 원소까지 본다.
  * - 화면이 인덱스로 접근하는 정합성: ohlcv 날짜 엄격 오름차순(= 각 키 유일), bench.close 길이 = ohlcv 길이,
  *   metrics.key 유일, 재무표 row.values 길이 = periods 길이, 기간·행 key 유일.
- * 하지 않는 것: 길이·범위·정규식·마크업 검사, 모르는 키 거부. 그건 쓰기 경로(zod)의 몫이고, 화면은 텍스트 보간
+ * 하지 않는 것: 길이·범위·마크업 검사, 모르는 키 거부. 그건 쓰기 경로(zod)의 몫이고, 화면은 텍스트 보간
  * (자동 이스케이프)·safeHref(링크)로만 그려서 읽기에서 다시 하지 않아도 안전하다. {@html}은 쓰지 않는다.
  * 쓰기 스키마와 타입이 어긋나지 않는지는 profileShape.spec.ts가 타입 변이 대조로 지킨다.
  */
@@ -25,11 +25,16 @@ import {
 
 type P = (v: unknown) => boolean;
 
+const ISO_DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
 const isObj = (v: unknown): v is Record<string, unknown> =>
 	v !== null && typeof v === 'object' && !Array.isArray(v);
 const str: P = (v) => typeof v === 'string';
 const num: P = (v) => typeof v === 'number' && Number.isFinite(v);
 const bool: P = (v) => typeof v === 'boolean';
+/** 달력 날짜 문자열(YYYY-MM-DD, Date가 읽을 수 있는 것). 차트·기간 계산이 Date로 바꾸므로 읽기에서도 본다 */
+const isoDay: P = (v) =>
+	typeof v === 'string' && v.length === 10 && ISO_DAY_RE.test(v) && !Number.isNaN(Date.parse(v));
 const nul =
 	(p: P): P =>
 	(v) =>
@@ -63,7 +68,7 @@ const shape = (fields: Record<string, P>): P => {
 const ohlcvRow: P = (v) =>
 	Array.isArray(v) &&
 	v.length === 6 &&
-	typeof v[0] === 'string' &&
+	isoDay(v[0]) &&
 	num(v[1]) &&
 	num(v[2]) &&
 	num(v[3]) &&
@@ -107,7 +112,7 @@ const payloadShape: P = shape({
 	bench: arrOf(shape({ key: oneOf(BENCH_KEYS), close: arrOf(nul(num)) })),
 	flows: arrOf(
 		shape({
-			date: str,
+			date: isoDay,
 			foreign_net: nul(num),
 			inst_net: nul(num),
 			indiv_net: nul(num),
@@ -117,10 +122,10 @@ const payloadShape: P = shape({
 	flow_unit: opt(oneOf(FLOW_UNITS)),
 	financials: nul(shape({ quarter: nul(financialTable), annual: nul(financialTable) })),
 	product: nul(shape({ fields: arrOf(labelValue), lines: arrOf(str) })),
-	schedule: arrOf(shape({ date: str, label: str, kind: oneOf(SCHEDULE_KINDS) })),
+	schedule: arrOf(shape({ date: isoDay, label: str, kind: oneOf(SCHEDULE_KINDS) })),
 	research: arrOf(
 		shape({
-			date: str,
+			date: isoDay,
 			broker: str,
 			title: str,
 			target_price: nul(num),

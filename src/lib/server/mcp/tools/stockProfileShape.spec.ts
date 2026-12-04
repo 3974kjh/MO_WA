@@ -130,4 +130,22 @@ describe('5c: 읽기 모양 검사 ↔ 쓰기 스키마 타입 대조', () => {
 		expect(safeHref(p.sources[0].url)).toBeNull();
 		expect(normalizePayload(p)).not.toBeNull();
 	});
+	it('날짜 칸: Date로 읽을 수 없는 문자열은 거부(차트·기간 계산이 던지지 않게)', () => {
+		for (const bad of ['x', '', '2026-13-45', '20261120', 'x'.repeat(300)]) {
+			const a = clone(sampleKrProfile('2026-11-20', 12)) as unknown as {
+				ohlcv: { rows: [string, ...number[]][] };
+				flows: { date: string }[];
+				schedule: { date: string }[];
+				research: { date: string }[];
+			};
+			a.ohlcv.rows[11][0] = bad;
+			expect(isRenderableProfile(a), `ohlcv ${bad.slice(0, 12)}`).toBe(false);
+			for (const k of ['flows', 'schedule', 'research'] as const) {
+				const b = clone(sampleKrProfile('2026-11-20', 12)) as unknown as typeof a;
+				if (!b[k].length) continue;
+				b[k][0].date = bad;
+				expect(isRenderableProfile(b), `${k} ${bad.slice(0, 12)}`).toBe(false);
+			}
+		}
+	});
 });
