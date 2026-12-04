@@ -298,21 +298,6 @@ export const stockProfilePayloadSchema = z
 		}
 	});
 
-/**
- * L-3: DB에서 읽은 payload를 쓰기와 같은 strict 스키마로 다시 검사한다. 깨진 행(수동 수정·옛 스키마 등)은 null →
- * 그 종목의 리포트 카드만 오류 상태가 되고 페이지(HTTP 200)·다른 종목은 영향 없다. 예외를 던지지 않는다.
- */
-export function parseStoredProfilePayload(
-	raw: unknown
-): z.output<typeof stockProfilePayloadSchema> | null {
-	try {
-		const r = stockProfilePayloadSchema.safeParse(raw);
-		return r.success ? r.data : null;
-	} catch {
-		return null;
-	}
-}
-
 export const stockProfileInputShape = {
 	ticker: z.string().max(12),
 	as_of: isoDate,

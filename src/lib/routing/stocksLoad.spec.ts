@@ -309,10 +309,9 @@ describe('묶음5b 종목 리포트 load', () => {
 		const broken: unknown[] = [
 			{ header: 'x' },
 			{ ...PAYLOAD, metrics: [null] },
-			{
-				...PAYLOAD,
-				sources: [{ label: 'x', publisher: null, accessed_at: null, url: 'javascript:alert(1)' }]
-			},
+			{ ...PAYLOAD, sources: [null] },
+			{ ...PAYLOAD, ohlcv: { rows: [[null]] } },
+			{ ...PAYLOAD, header: { ...(PAYLOAD as { header: object }).header, price: 'x' } },
 			{ ...PAYLOAD, research: [null] },
 			{ ...PAYLOAD, schedule: [null] },
 			{ ...PAYLOAD, plan: { fields: [null], triggers: [] } },
@@ -334,6 +333,20 @@ describe('묶음5b 종목 리포트 load', () => {
 			expect(d.instrument).toMatchObject({ ticker: '035420' });
 			expect(d.portfolioOnly).toBe(false);
 		}
+	});
+	it('5c: 지원하지 않는 schema_version 행은 이 종목 리포트 카드만 error', async () => {
+		repoMock.getStockInstrument.mockResolvedValueOnce(ok(INST));
+		repoMock.getStockProfile.mockResolvedValueOnce(
+			ok({
+				as_of: '2026-11-20',
+				generated_at: '2026-11-20T10:05:00Z',
+				schema_version: 2,
+				payload: PAYLOAD
+			})
+		);
+		const d = (await detail('035420')) as Record<string, unknown>;
+		expect(d.profile).toEqual({ status: 'error' });
+		expect(d.instrument).toMatchObject({ ticker: '035420' });
 	});
 	it('L-3 보드: 좋은 행 사이 깨진 행 1개 → 그 종목 칸만 비고 나머지·보드는 정상', async () => {
 		const I2 = { ...INST, id: 'i2', ticker: 'NVDA', name: 'NVIDIA', market: 'NASDAQ' };

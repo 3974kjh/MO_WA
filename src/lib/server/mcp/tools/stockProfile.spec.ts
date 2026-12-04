@@ -15,8 +15,8 @@ import {
 	jsonbText,
 	jsonbTextBytes,
 	MARKUP_RE,
-	parseStoredProfilePayload,
 	pgNumericText,
+	stockProfilePayloadSchema,
 	stockProfileInputShape
 } from './stockProfileSchema';
 import { z } from 'zod';
@@ -522,8 +522,8 @@ describe('L-1 크기 기준 = DB CHECK octet_length(payload::text)', () => {
 	it('한글 근접 상한 payload: 앱 바이트 = 상한, 스키마 통과', () => {
 		const p = nearCapProfile(STOCK_PROFILE_MAX_BYTES);
 		expect(jsonbTextBytes(p)).toBe(STOCK_PROFILE_MAX_BYTES);
-		expect(parseStoredProfilePayload(p)).not.toBeNull();
-		expect(jsonbTextBytes(parseStoredProfilePayload(p))).toBe(GOLD.nearCap);
+		expect(stockProfilePayloadSchema.safeParse(p).success).toBe(true);
+		expect(jsonbTextBytes(stockProfilePayloadSchema.parse(p))).toBe(GOLD.nearCap);
 		if (PG_PARITY) expect(pgOctets(p)).toBe(jsonbTextBytes(p));
 		// SQL 시험(실제 테이블 CHECK)용으로 상한·상한+1 payload를 파일로 남긴다
 		const dump = process.env.MOWA_PG_PARITY_DUMP;
@@ -537,7 +537,7 @@ describe('L-1 크기 기준 = DB CHECK octet_length(payload::text)', () => {
 	});
 	it('경계 숫자·원시 숫자(스키마 밖 포함)도 PG와 같은 바이트', () => {
 		const p = edgeNumberProfile();
-		expect(parseStoredProfilePayload(p)).not.toBeNull();
+		expect(stockProfilePayloadSchema.safeParse(p).success).toBe(true);
 		const raw = { tiny: 5e-324, small: 1.5e-7, huge: 1e21, big: 1.25e22, neg: -0, s: '가😀\n"\\/' };
 		expect(jsonbTextBytes(p)).toBe(GOLD.edge);
 		expect(jsonbTextBytes(raw)).toBe(GOLD.raw);
@@ -662,25 +662,5 @@ describe('L-2·Nit-3 입력 거부', () => {
 		}
 		expect(db.inserts).toHaveLength(0);
 		await client.close();
-	});
-});
-
-describe('L-3 읽기 검사(parseStoredProfilePayload)', () => {
-	it('정상은 통과, 깨진 모양·위험 URL·null 원소는 null(예외 없음)', () => {
-		expect(parseStoredProfilePayload(sampleKrProfile())).not.toBeNull();
-		expect(parseStoredProfilePayload(sampleSgovProfile())).not.toBeNull();
-		const bad: unknown[] = [null, 1, 'x', [], {}];
-		const mk = (f: (p: Row) => void) => {
-			const p = structuredClone(sampleKrProfile()) as unknown as Row;
-			f(p);
-			return p;
-		};
-		bad.push(mk((p) => ((p.metrics as unknown[])[0] = null)));
-		bad.push(mk((p) => ((p.sources as Row[])[0].url = 'javascript:alert(1)')));
-		bad.push(mk((p) => ((p.research as unknown[])[0] = null)));
-		bad.push(mk((p) => ((p.schedule as unknown[])[0] = null)));
-		bad.push(mk((p) => ((p.header as Row).price = 'x')));
-		bad.push(mk((p) => ((p.ohlcv as Row).rows = [[null]])));
-		for (const b of bad) expect(parseStoredProfilePayload(b)).toBeNull();
 	});
 });

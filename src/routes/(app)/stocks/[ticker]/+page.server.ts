@@ -15,8 +15,8 @@ import {
 import { INFO_LOAD_ERROR, publicListError } from '$lib/server/web/listError';
 import { requireUser } from '$lib/server/web/requireUser';
 import { isHoliday } from '$lib/server/mcp/marketCalendar';
-import { parseStoredProfilePayload } from '$lib/server/mcp/tools/stockProfileSchema';
 import { isProfileStale, normalizePayload, type StockProfileState } from '$lib/stocks/profile';
+import { isRenderableProfile } from '$lib/stocks/profileShape';
 import { isStockAsset, isTickerParam, latestBySlug, stockMemo } from '$lib/stocks/view';
 
 /**
@@ -58,9 +58,12 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 	const value = valuation?.data?.positions.find((v) => v.id === holding?.id)?.valueKrw ?? null;
 	const err = (scope: string, e: Error | null | undefined) =>
 		publicListError(`stock.${scope}`, e, INFO_LOAD_ERROR);
-	// L-3: 읽을 때도 쓰기와 같은 strict 스키마로 검사. 깨진 행은 이 종목 리포트 카드만 'error'(페이지는 200).
-	const stored = prof.data ? parseStoredProfilePayload(prof.data.payload) : null;
-	const payload = stored ? normalizePayload(stored) : null;
+	// L-3: 읽을 때는 가벼운 모양·버전 검사만(L-r1-1: zod 전체 재검증은 콜드 ~10ms라 뺐다 — 내용 검증은 쓰기 때 끝남).
+	// 깨진 행은 이 종목 리포트 카드만 'error'(페이지는 200). 예외를 던지지 않는다.
+	const payload =
+		prof.data && isRenderableProfile(prof.data.payload, prof.data.schema_version)
+			? normalizePayload(prof.data.payload)
+			: null;
 	let profile: StockProfileState = { status: 'none' };
 	if (prof.error) {
 		err('profile', prof.error);
