@@ -1,13 +1,25 @@
 import type { PageServerLoad } from './$types';
 import { buildComplexMapModel } from '$lib/maps/points';
+import { buildTrendModel, parseTrendQuery, type TrendModel } from '$lib/realestate/trend';
 import { COMPLEX_TABS, parseRealestateQuery } from '$lib/realestate/view';
-import { forUser, listRecentComplexSnapshots, listReComplexesForMap } from '$lib/server/repo';
+import {
+	forUser,
+	listReBriefs,
+	listReMarketStats,
+	listRecentComplexSnapshots,
+	listReComplexesForMap,
+	type ReBriefListItem
+} from '$lib/server/repo';
 import { INFO_LOAD_ERROR, LIST_LOAD_ERROR, publicListError } from '$lib/server/web/listError';
 import { readNaverMapKeyId } from '$lib/server/web/naverMapKey';
 import { requireUser } from '$lib/server/web/requireUser';
 
 /**
- * FE-12 `/realestate` 골격 + ④ 관심 단지·⑤ 지도 탭(읽기 전용). 단지 자료는 이 두 탭에서만 읽는다(나머지 탭은 읽지 않음).
+ * FE-12 `/realestate` ① 오늘 브리핑 · ② 시세 동향 · ④ 관심 단지 · ⑤ 지도 탭(읽기 전용). 탭마다 그 탭의 자료만 읽는다
+ * (청약 탭은 자료원이 아직 없어 아무것도 읽지 않음).
+ * - 브리핑: reports(kind=realestate_brief, 보관 제외, 최신순) 제목·요약만(본문 열 없음).
+ * - 시세 동향: re_market_stats 한 출처·주기·지표(`?src&cad&metric`)를 최신 기준일부터 필요한 열만.
+ * - 둘 다 못 읽으면 그 탭만 일반 문구 오류(원문은 서버 로그만).
  * - 단지 목록을 못 읽으면 탭 전체 오류(원문은 서버 로그만). 가격 스냅샷만 실패하면 가격 없이 보인다.
  * - 네이버 지도 Client ID는 이 load에서만 내려준다(없으면 null → 폴백). 정적 HTML·번들에 박지 않는다.
  */
@@ -15,20 +27,40 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	const user = requireUser(locals.user);
 	const repo = forUser(locals.supabase, user.id);
 	const query = parseRealestateQuery(url.searchParams);
-	const loadedAt = new Date().toISOString();
+	const now = new Date();
+	const loadedAt = now.toISOString();
+	/** 오늘(KST) 날짜 — 최신 브리핑이 오늘 것인지 구분하는 데만 쓴다 */
+	const todayKst = new Date(now.getTime() + 9 * 3600_000).toISOString().slice(0, 10);
 
 	if (!COMPLEX_TABS.has(query.tab)) {
+		let briefs: ReBriefListItem[] = [];
+		let trend: TrendModel | null = null;
+		let error: string | null = null;
+		const trendQuery = parseTrendQuery(url.searchParams);
+		if (query.tab === 'brief') {
+			const res = await listReBriefs(repo);
+			error = publicListError('realestate.briefs', res.error, LIST_LOAD_ERROR);
+			if (!error) briefs = res.data;
+		} else if (query.tab === 'trend') {
+			const res = await listReMarketStats(repo, trendQuery);
+			error = publicListError('realestate.stats', res.error, LIST_LOAD_ERROR);
+			if (!error) trend = buildTrendModel(res.data);
+		}
 		return {
 			title: '부동산',
 			query,
 			loadedAt,
-			error: null,
+			todayKst,
+			error,
 			priceError: null,
 			mapKeyId: null,
 			items: [],
 			located: 0,
 			missing: 0,
-			priceAsOf: null
+			priceAsOf: null,
+			briefs,
+			trend,
+			trendQuery
 		};
 	}
 
@@ -51,10 +83,14 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		title: '부동산',
 		query,
 		loadedAt,
+		todayKst,
 		error,
 		priceError,
 		// 키는 지도 탭에서만 내려준다(다른 탭 응답에는 없음)
 		mapKeyId: query.tab === 'map' ? readNaverMapKeyId() : null,
-		...model
+		...model,
+		briefs: [] as ReBriefListItem[],
+		trend: null as TrendModel | null,
+		trendQuery: parseTrendQuery(url.searchParams)
 	};
 };

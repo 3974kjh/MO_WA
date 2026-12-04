@@ -74,9 +74,13 @@ const data = (o: Record<string, unknown> = {}) =>
 		title: '부동산',
 		query: { tab: 'map', c: null },
 		loadedAt: '2026-11-28T12:00:00Z',
+		todayKst: '2026-12-04',
 		error: null,
 		priceError: null,
 		mapKeyId: null,
+		briefs: [],
+		trend: null,
+		trendQuery: { src: 'reb', cad: 'weekly', metric: 'sale' },
 		...buildComplexMapModel(ROWS, [
 			{ complex_id: '00000000-0000-4000-8000-000000000001', as_of: '2026-11-04', med_price: 59600 }
 		]),
@@ -115,7 +119,7 @@ describe('FE-12 /realestate 탭', () => {
 		r.unmount();
 	});
 
-	it('브리핑·시세·청약 탭은 빈 상태 골격이고 지도 코드·요청은 없다', async () => {
+	it('브리핑·시세·청약 탭은 자료가 없으면 빈 상태이고 지도 코드·요청은 없다', async () => {
 		for (const tab of ['brief', 'trend', 'subs']) {
 			const r = render(Page, {
 				data: data({ query: { tab, c: null }, items: [], located: 0, missing: 0 })
@@ -127,6 +131,216 @@ describe('FE-12 /realestate 탭', () => {
 			expect(text()).toMatch(/아직 없어요/);
 			r.unmount();
 		}
+	});
+
+	const BRIEFS = [
+		{
+			id: 'b1',
+			slug: 'daily',
+			title: '2026-12-01 수도권 부동산·청약 브리핑',
+			headline: '새 청약 공고 없음: 11/30 이후 수도권 새 공고 없음',
+			summary: '첫 줄 요약\n둘째 줄 요약',
+			report_date: '2026-12-01'
+		},
+		{
+			id: 'b2',
+			slug: 'sudogwon-brief',
+			title: '2026-11-26 수도권 부동산·청약 브리핑',
+			headline: null,
+			summary: '아르뮤제자이 2순위도 대거 미달',
+			report_date: '2026-11-26'
+		},
+		{
+			id: 'b3',
+			slug: 'daily',
+			title: '2026-10-30 수도권 부동산·청약 브리핑',
+			headline: null,
+			summary: null,
+			report_date: '2026-10-30'
+		}
+	];
+
+	it('오늘 브리핑 탭: 최근 1건은 헤드라인·요약, 나머지는 월별 날짜 목록(본문 없음) · 링크는 상세 경로', () => {
+		const r = render(Page, {
+			data: data({ query: { tab: 'brief', c: null }, items: [], briefs: BRIEFS })
+		});
+		const kicker = document.querySelector('[data-testid="re-brief-kicker"]')!.textContent!;
+		expect(kicker).toContain('가장 최근 브리핑');
+		expect(kicker).toContain('12월 1일(화)');
+		// 오늘(12/04) 것이 아니면 그렇게 알려 준다
+		expect(document.querySelector('[data-testid="re-brief-not-today"]')!.textContent).toContain(
+			'오늘 12/4(금) 브리핑은 아직 없어요'
+		);
+		expect(text()).toContain('새 청약 공고 없음');
+		expect(text()).toContain('첫 줄 요약');
+		expect(text()).toContain('둘째 줄 요약');
+		const open = document.querySelector<HTMLAnchorElement>('[data-testid="re-brief-open"]')!;
+		expect(new URL(open.href).pathname).toBe('/realestate/briefs/2026-12-01/daily');
+		const det = document.querySelector<HTMLAnchorElement>('[data-testid="re-brief-open-detail"]')!;
+		expect(new URL(det.href).search).toBe('?mode=detail');
+		const rows = [...document.querySelectorAll('[data-testid="re-brief-list"] a.row')];
+		expect(rows.map((a) => new URL((a as HTMLAnchorElement).href).pathname)).toEqual([
+			'/realestate/briefs/2026-11-26/sudogwon-brief',
+			'/realestate/briefs/2026-10-30/daily'
+		]);
+		// 헤드라인 없음 → 요약 첫 줄, 둘 다 없음 → 안내 문구
+		expect(rows[0].textContent).toContain('아르뮤제자이 2순위도 대거 미달');
+		expect(rows[1].textContent).toContain('요약이 아직 없어요');
+		expect(document.querySelector('.month-head')).not.toBeNull();
+		r.unmount();
+	});
+
+	it('오늘 브리핑 탭: 최신 브리핑이 오늘 것이면 "오늘 브리핑", 안내 문구 없음', () => {
+		const r = render(Page, {
+			data: data({
+				query: { tab: 'brief', c: null },
+				items: [],
+				todayKst: '2026-12-01',
+				briefs: BRIEFS
+			})
+		});
+		expect(document.querySelector('[data-testid="re-brief-kicker"]')!.textContent).toContain(
+			'오늘 브리핑'
+		);
+		expect(document.querySelector('[data-testid="re-brief-not-today"]')).toBeNull();
+		r.unmount();
+	});
+
+	it('오늘 브리핑 탭: 오류면 일반 문구와 다시 시도(목록은 없음)', async () => {
+		const r = render(Page, {
+			data: data({
+				query: { tab: 'brief', c: null },
+				items: [],
+				briefs: [],
+				error: '목록을 불러오지 못했어요.'
+			})
+		});
+		expect(text()).toContain('부동산 브리핑을 불러오지 못했어요');
+		expect(document.querySelector('[data-testid="re-brief-tab"]')).toBeNull();
+		await page.getByRole('button', { name: '다시 시도하기' }).click();
+		expect(nav.invalidateAll).toHaveBeenCalled();
+		r.unmount();
+	});
+
+	const TREND = {
+		columns: [
+			{ asOf: '2026-11-23', publishedAt: '2026-11-26' },
+			{ asOf: '2026-11-16', publishedAt: '2026-11-19' }
+		],
+		rows: [
+			{ region: '서울', sido: true, cells: [0.01, 0.03] },
+			{ region: '경기', sido: true, cells: [0.17, 0.21] },
+			{ region: '서울 송파', sido: false, cells: [-0.5, -0.42] },
+			{ region: '경기 이천', sido: false, cells: [null, -0.18] }
+		],
+		tiles: [
+			{ region: '서울', value: 0.01, prev: 0.03 },
+			{ region: '경기', value: 0.17, prev: 0.21 }
+		],
+		links: [{ href: 'https://example.com/a', host: 'example.com' }],
+		asOf: '2026-11-23',
+		publishedAt: '2026-11-26'
+	};
+
+	it('시세 동향 탭: 큰 숫자 칸 · 지역×기준일 표(최신 먼저, 빈 칸 –) · 기준일·발표일 · 출처 링크', () => {
+		const r = render(Page, {
+			data: data({
+				query: { tab: 'trend', c: null },
+				items: [],
+				trend: TREND,
+				trendQuery: { src: 'reb', cad: 'weekly', metric: 'sale' }
+			})
+		});
+		const tiles = [...document.querySelectorAll('[data-testid="re-trend-tiles"] .tile')];
+		expect(tiles.map((t) => t.querySelector('.tl')!.textContent)).toEqual(['서울', '경기']);
+		expect(tiles[0].querySelector('.tv')!.textContent).toBe('+0.01');
+		expect(tiles[0].querySelector('.tp')!.textContent).toBe('전주 +0.03');
+		const heads = [...document.querySelectorAll('[data-testid="re-trend-table"] thead th')].map(
+			(t) => t.textContent
+		);
+		expect(heads).toEqual(['지역', '11/23', '11/16']);
+		const body = [...document.querySelectorAll('[data-testid="re-trend-table"] tbody tr')].map(
+			(tr) => [...tr.children].map((c) => c.textContent)
+		);
+		expect(body).toEqual([
+			['서울', '+0.01', '+0.03'],
+			['경기', '+0.17', '+0.21'],
+			['서울 송파', '\u22120.50', '\u22120.42'],
+			['경기 이천', '–', '\u22120.18']
+		]);
+		const meta = document.querySelector('[data-testid="re-trend-meta"]')!.textContent!;
+		expect(meta).toContain('기준일 11/23');
+		expect(meta).toContain('발표 11/26');
+		expect(meta).toContain('전주 대비 변동률(%)');
+		const a = document.querySelector<HTMLAnchorElement>('[data-testid="re-trend-links"] a')!;
+		expect(a.getAttribute('href')).toBe('https://example.com/a');
+		expect(a.rel).toContain('noopener');
+		// 이모지·색 배지 없음
+		expect(document.querySelector('[data-testid="re-trend-tab"] .badge')).toBeNull();
+		r.unmount();
+	});
+
+	it('시세 동향 탭: 출처·주기·지표 링크는 주소로 바뀌고 현재 선택만 aria-current, 매수우위는 KB 주간에만', () => {
+		const r = render(Page, {
+			data: data({
+				query: { tab: 'trend', c: null },
+				items: [],
+				trend: TREND,
+				trendQuery: { src: 'reb', cad: 'weekly', metric: 'sale' }
+			})
+		});
+		const group = (label: string) => [
+			...document.querySelectorAll<HTMLAnchorElement>(`nav[aria-label="${label}"] a`)
+		];
+		expect(group('출처').map((a) => a.textContent)).toEqual(['부동산원', 'KB']);
+		expect(group('출처').map((a) => a.getAttribute('aria-current'))).toEqual(['true', null]);
+		expect(group('지표').map((a) => a.textContent)).toEqual(['매매', '전세']);
+		expect(new URL(group('출처')[1].href).search).toBe('?tab=trend&src=kb');
+		expect(new URL(group('주기')[1].href).search).toBe('?tab=trend&cad=monthly');
+		r.unmount();
+		const r2 = render(Page, {
+			data: data({
+				query: { tab: 'trend', c: null },
+				items: [],
+				trend: TREND,
+				trendQuery: { src: 'kb', cad: 'weekly', metric: 'buyer_dominance' }
+			})
+		});
+		expect(group('지표').map((a) => a.textContent)).toEqual(['매매', '전세', '매수우위']);
+		expect(document.querySelector('[data-testid="re-trend-meta"]')!.textContent).toContain(
+			'100 미만이면 매도자 우위'
+		);
+		r2.unmount();
+	});
+
+	it('시세 동향 탭: 오류·빈 조합 상태에서도 선택 링크는 남는다', () => {
+		const r = render(Page, {
+			data: data({
+				query: { tab: 'trend', c: null },
+				items: [],
+				trend: null,
+				error: '목록을 불러오지 못했어요.'
+			})
+		});
+		expect(text()).toContain('시세 자료를 불러오지 못했어요');
+		expect(document.querySelectorAll('nav[aria-label="출처"] a')).toHaveLength(2);
+		r.unmount();
+		const r2 = render(Page, {
+			data: data({
+				query: { tab: 'trend', c: null },
+				items: [],
+				trend: { ...TREND, rows: [], tiles: [], columns: [], links: [] }
+			})
+		});
+		expect(text()).toContain('시세 동향 자료가 아직 없어요');
+		expect(document.querySelectorAll('nav[aria-label="출처"] a')).toHaveLength(2);
+		r2.unmount();
+	});
+
+	it('청약 탭은 그대로 빈 상태', () => {
+		const r = render(Page, { data: data({ query: { tab: 'subs', c: null }, items: [] }) });
+		expect(text()).toContain('청약 일정이 아직 없어요');
+		r.unmount();
 	});
 
 	it('관심 단지 탭: 단지 카드(태블릿 2열)·지도 보기 링크, 위치 없는 단지는 지도 링크 없음', async () => {

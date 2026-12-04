@@ -1,7 +1,8 @@
 <script lang="ts">
 	/**
 	 * FE-12 `/realestate`: 하위 탭 5개(오늘 브리핑 · 시세 동향 · 청약 · 관심 단지 · 지도, 시안 realestate.html)와
-	 * ④ 관심 단지·⑤ 지도 탭(시안 realestate-map.html). 브리핑·시세·청약은 자료원이 아직 없어 빈 상태 골격이다.
+	 * ④ 관심 단지·⑤ 지도 탭(시안 realestate-map.html). 오늘 브리핑(BriefTab)·시세 동향(TrendTab)은 DB 자료를 보여 주고,
+	 * 청약은 자료원이 아직 없어 빈 상태 골격이다.
 	 * - 지도 코드(ComplexMap)는 지도 탭을 열 때, 키와 좌표가 있을 때만 import()한다 → 이 라우트 동기 클로저에 지도 코드·SDK 없음.
 	 * - 표시 전용: 쓰기 액션 없음.
 	 * - v1.7.9 지도↔카드 연동(handoff §25): `?sel=<id>`가 지속 선택(지도 핀·관심 단지 카드), `&go=1`은 다른 탭 버튼에서
@@ -22,7 +23,9 @@
 	import Card from '$lib/components/ui/Card.svelte';
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import ErrorState from '$lib/components/ui/ErrorState.svelte';
+	import BriefTab from '$lib/components/realestate/BriefTab.svelte';
 	import MapTab from '$lib/components/realestate/MapTab.svelte';
+	import TrendTab from '$lib/components/realestate/TrendTab.svelte';
 	import WatchTab from '$lib/components/realestate/WatchTab.svelte';
 	import { formatKstShort } from '$lib/format/datetime';
 	import {
@@ -116,19 +119,9 @@
 		if (data.query.c && !st?.noC) writeState({ noC: true });
 	}
 
-	const EMPTY: Record<'brief' | 'trend' | 'subs', { title: string; desc: string }> = {
-		brief: {
-			title: '오늘 브리핑이 아직 없어요',
-			desc: '수도권 부동산·청약 브리핑이 만들어지면 이 탭에서 요약과 상세로 읽을 수 있어요.'
-		},
-		trend: {
-			title: '시세 동향 자료가 아직 없어요',
-			desc: '지역별 주간 변동률이 들어오면 출처와 지역을 바꿔 가며 볼 수 있어요.'
-		},
-		subs: {
-			title: '청약 일정이 아직 없어요',
-			desc: '청약 공고가 들어오면 달력과 목록으로 보여요.'
-		}
+	const SUBS_EMPTY = {
+		title: '청약 일정이 아직 없어요',
+		desc: '청약 공고가 들어오면 달력과 목록으로 보여요.'
 	};
 </script>
 
@@ -141,9 +134,23 @@
 	{/each}
 </nav>
 
-{#if tab === 'brief' || tab === 'trend' || tab === 'subs'}
+{#if tab === 'brief'}
+	<BriefTab
+		briefs={data.briefs}
+		todayKst={data.todayKst}
+		error={data.error}
+		onretry={() => invalidateAll()}
+	/>
+{:else if tab === 'trend'}
+	<TrendTab
+		trend={data.trend}
+		query={data.trendQuery}
+		error={data.error}
+		onretry={() => invalidateAll()}
+	/>
+{:else if tab === 'subs'}
 	<Card>
-		<EmptyState icon="🗂" title={EMPTY[tab].title} desc={EMPTY[tab].desc} />
+		<EmptyState icon="🗂" title={SUBS_EMPTY.title} desc={SUBS_EMPTY.desc} />
 	</Card>
 {:else if data.error}
 	<Card>
