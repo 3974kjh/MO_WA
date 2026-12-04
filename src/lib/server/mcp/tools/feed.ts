@@ -23,6 +23,7 @@ import {
 } from '$lib/server/repo';
 import type { InstrumentRow } from '$lib/types/mowa.contract';
 import { McpToolError } from '../errors';
+import { PRICE_INDICATOR_KEYS } from '../indicatorKeys';
 import {
 	addDays,
 	CALENDAR_EXPIRY_WARN_DAYS,
@@ -75,7 +76,8 @@ export const FLOW_TICKERS = Object.freeze([
 	'005380',
 	'000660'
 ] as const);
-export const FEED_INDICATOR_KEYS = ['kospi', 'kosdaq', 'usdkrw', 'ust10y', 'vix'] as const;
+/** The daily feed carries price keys only (market-flow keys are a separate constant). */
+export const FEED_INDICATOR_KEYS = PRICE_INDICATOR_KEYS;
 type IndicatorKey = (typeof FEED_INDICATOR_KEYS)[number];
 
 const MAX_MISSING_TICKERS = 1;

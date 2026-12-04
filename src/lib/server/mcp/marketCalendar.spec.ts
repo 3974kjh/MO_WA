@@ -39,6 +39,40 @@ describe('marketCalendar', () => {
 		expect(isTradingDay('KRX', '2026-11-26')).toBe(true); // US Thanksgiving is a KRX day
 	});
 
+	it('Dec 2026 / Jan 2027 weekday closures (re-checked 2026-12-04)', () => {
+		const weekdays = (from: string, to: string) => {
+			const out: string[] = [];
+			for (
+				let t = Date.parse(`${from}T00:00:00Z`);
+				t <= Date.parse(`${to}T00:00:00Z`);
+				t += 864e5
+			) {
+				const d = new Date(t);
+				if (d.getUTCDay() !== 0 && d.getUTCDay() !== 6) out.push(d.toISOString().slice(0, 10));
+			}
+			return out;
+		};
+		const closed = (id: 'KRX' | 'NYSE' | 'SIFMA', from: string, to: string) =>
+			weekdays(from, to).filter((d) => !isTradingDay(id, d));
+		expect(closed('KRX', '2026-12-01', '2027-01-31')).toEqual([
+			'2026-12-25',
+			'2026-12-31',
+			'2027-01-01'
+		]);
+		expect(closed('NYSE', '2026-12-01', '2027-01-31')).toEqual([
+			'2026-12-25',
+			'2027-01-01',
+			'2027-01-18'
+		]);
+		expect(closed('SIFMA', '2026-12-01', '2027-01-31')).toEqual([
+			'2026-12-25',
+			'2027-01-01',
+			'2027-01-18'
+		]);
+		expect(isTradingDay('KRX', '2026-12-30')).toBe(true); // last KRX session of 2026
+		expect(isTradingDay('KRX', '2027-01-04')).toBe(true); // first KRX session of 2027
+	});
+
 	it('NYSE vs SIFMA: Good Friday 2026 is SIFMA early close only; Veterans Day is SIFMA-only', () => {
 		expect(isTradingDay('NYSE', '2026-04-03')).toBe(false);
 		expect(isTradingDay('SIFMA', '2026-04-03')).toBe(true);

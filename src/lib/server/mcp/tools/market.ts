@@ -25,6 +25,7 @@ import {
 const MAX_SNAPSHOT_BATCH = 500;
 import type { InstrumentRow } from '$lib/types/mowa.contract';
 import { McpToolError } from '../errors';
+import { REGISTERED_INDICATOR_KEYS } from '../indicatorKeys';
 import { isRealIsoDate } from '../marketCalendar';
 import { filterToolsByScopes, hasScope } from '../scopes';
 import type { McpContext, McpRuleIssue } from '../types';
@@ -48,7 +49,6 @@ const MARKET_TOOL_NAMES = [
 ] as const;
 
 const KRX_RE = /^\d{6}$/;
-const REGISTERED_INDICATOR_KEYS = new Set(['kospi', 'kosdaq', 'usdkrw', 'ust10y', 'vix']);
 const ASSET_TYPES = ['stock', 'etf', 'bond', 'cash'] as const;
 const EVENT_DOMAINS = ['stock', 'macro', 'realestate'] as const;
 

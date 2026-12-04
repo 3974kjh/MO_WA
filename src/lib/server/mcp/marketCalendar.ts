@@ -2,7 +2,7 @@
  * Market holiday calendars for the daily market feed (mcp-feed-design §2-2 / §3-5).
  *
  * Weekday full-day closures only (weekends are always closed). Early closes are trading days.
- * Sources (checked 2026-11-28 KST):
+ * Sources (checked 2026-11-28 KST; Dec 2026 / Jan 2027 re-checked 2026-12-04 KST, no change):
  * - KRX: open.krx.co.kr 증시일정 › 휴장일 (2026, 2027 official list).
  * - NYSE: nyse.com/trade/hours-calendars (2026–2028 announced 2025-12-23).
  * - SIFMA: sifma.org holiday schedule, US recommendations issued 2025-12-17
