@@ -129,12 +129,43 @@ export type StockProfileSummary = {
 	rel12m_pp: number | null;
 };
 
-/** 웹이 받는 한 종목 리포트 */
+/**
+ * 상세 페이지 data가 싣는 payload: 시세(ohlcv)·지수(bench) 배열은 뺀다.
+ * 이 배열(245~251봉)이 devalue 직렬화 CPU의 75~80%였고, 차트는 어차피 브라우저 지연 청크라 따로 받는다
+ * (GET /stocks/[ticker]/chart). 화면은 봉 수(chartRows)만 보고 차트 자리·대체 카드를 고른다.
+ */
+export type StockProfilePagePayload = Omit<StockProfilePayload, 'ohlcv' | 'bench'>;
+
+/** 웹이 받는 한 종목 리포트(차트 배열 제외) */
 export type StockProfileView = {
 	as_of: string;
 	generated_at: string;
-	payload: StockProfilePayload;
+	payload: StockProfilePagePayload;
+	/** 차트용 봉 수(배열 자체는 별도 엔드포인트) */
+	chartRows: number;
 };
+
+/** 차트 엔드포인트 응답: 최소 필드(지수는 화면이 쓰는 첫 번째 하나만). */
+export type StockChartData = {
+	generated_at: string;
+	rows: OhlcvRow[];
+	bench: StockProfilePayload['bench'][number] | null;
+};
+
+/** 정규화된 payload → 페이지용(차트 배열 뺀 것)과 봉 수. 가볍다(얕은 복사 1회). */
+export function toPageProfile(p: StockProfilePayload): {
+	payload: StockProfilePagePayload;
+	chartRows: number;
+} {
+	const { ohlcv, bench: _bench, ...payload } = p;
+	void _bench;
+	return { payload, chartRows: ohlcv.rows.length };
+}
+
+/** 정규화된 payload → 차트 엔드포인트 응답 */
+export function toChartData(p: StockProfilePayload, generatedAt: string): StockChartData {
+	return { generated_at: generatedAt, rows: p.ohlcv.rows, bench: p.bench[0] ?? null };
+}
 
 /** 'ok' = 행 있음 · 'none' = 행 없음 또는 테이블 적용 전(같게 취급, B-6) · 'error' = 읽기 실패 */
 export type StockProfileState =

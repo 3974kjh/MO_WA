@@ -288,9 +288,22 @@ describe('묶음5b 종목 리포트 load', () => {
 				payload: PAYLOAD
 			})
 		);
-		const d = (await detail('035420')) as { profile: { status: string; stale?: boolean } };
+		const d = (await detail('035420')) as {
+			profile: {
+				status: string;
+				stale?: boolean;
+				profile: { payload: Record<string, unknown>; chartRows: number };
+			};
+		};
 		expect(d.profile.status).toBe('ok');
 		expect(d.profile.stale).toBe(true);
+		// 시세·지수 배열은 page data에 싣지 않는다(직렬화 CPU). 봉 수만.
+		expect(d.profile.profile.chartRows).toBe(PAYLOAD.ohlcv.rows.length);
+		expect('ohlcv' in d.profile.profile.payload).toBe(false);
+		expect('bench' in d.profile.profile.payload).toBe(false);
+		expect(JSON.stringify(d.profile.profile.payload).length).toBeLessThan(
+			JSON.stringify(PAYLOAD).length
+		);
 		repoMock.listStockInstruments.mockResolvedValueOnce(ok([INST]));
 		repoMock.listStockProfileSummaries.mockResolvedValueOnce(
 			ok([

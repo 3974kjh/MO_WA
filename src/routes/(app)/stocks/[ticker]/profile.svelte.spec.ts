@@ -2,9 +2,11 @@
  * 묶음5b /stocks/[ticker] 종목 리포트 상태(B-6): 정상 · 오래됨 · 없음(테이블 적용 전 포함) · 읽기 실패.
  * 텍스트는 자동 이스케이프 — 태그 문자열이 요소가 되지 않는지도 본다.
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { kstToday } from '$lib/stocks/view';
+import { toPageProfile, type StockProfilePayload } from '$lib/stocks/profile';
+import { resetStockChartCache } from '$lib/stocks/chartFetch';
 import Page from './+page.svelte';
 import { sampleKrProfile, sampleSgovProfile } from '$lib/fixtures/stockProfile';
 
@@ -76,10 +78,29 @@ const full = (o: Record<string, unknown> = {}) =>
 const q = (sel: string) => document.querySelector(sel);
 const text = () => document.body.textContent ?? '';
 
-const ok = (stale = false, payload = sampleKrProfile(kstToday(), 80)) => ({
-	status: 'ok' as const,
-	stale,
-	profile: { as_of: kstToday(), generated_at: '2026-11-30T10:05:00Z', payload }
+/** 서버 load와 같은 모양: 시세·지수 배열은 빼고 봉 수만(toPageProfile). */
+const ok = (stale = false, full: StockProfilePayload = sampleKrProfile(kstToday(), 80)) => {
+	const { payload, chartRows } = toPageProfile(full);
+	return {
+		status: 'ok' as const,
+		stale,
+		profile: { as_of: kstToday(), generated_at: '2026-11-30T10:05:00Z', payload, chartRows }
+	};
+};
+const chartResponse = (n = 80) => {
+	const p = sampleKrProfile(kstToday(), n);
+	return new Response(
+		JSON.stringify({
+			generated_at: '2026-11-30T10:05:00Z',
+			rows: p.ohlcv.rows,
+			bench: p.bench[0] ?? null
+		}),
+		{ status: 200, headers: { 'content-type': 'application/json' } }
+	);
+};
+afterEach(() => {
+	vi.unstubAllGlobals();
+	resetStockChartCache();
 });
 
 describe('묶음5b 종목 리포트 상태', () => {
@@ -155,5 +176,41 @@ describe('묶음5b 종목 리포트 상태', () => {
 		render(Page, { data: full({ profile: ok(false, p) }) });
 		expect(q('#c-flow')?.textContent).toContain('단위 정보 없음');
 		expect(q('[data-testid="flow-sum-f"]')?.textContent).not.toContain('주');
+	});
+});
+
+describe('차트 배열은 page data가 아니라 /chart에서 받는다', () => {
+	it('data에는 ohlcv·bench가 없고, 시세·상대수익률 두 차트가 한 번의 요청을 같이 쓴다', async () => {
+		const state = ok(false);
+		expect('ohlcv' in state.profile.payload).toBe(false);
+		expect('bench' in state.profile.payload).toBe(false);
+		expect(state.profile.chartRows).toBe(80);
+		const f = vi.fn<(url: string) => Promise<Response>>(async () => chartResponse(80));
+		vi.stubGlobal('fetch', f);
+		render(Page, { data: full({ profile: state }) });
+		expect(q('#c-price [data-testid="chart-loading"]') ?? q('#c-price svg')).not.toBeNull();
+		await vi.waitFor(() => expect(q('#c-price svg')).not.toBeNull());
+		await vi.waitFor(() => expect(q('#c-relret svg')).not.toBeNull());
+		expect(f).toHaveBeenCalledTimes(1);
+		expect(String(f.mock.calls[0][0])).toBe('/stocks/108490/chart?v=2026-11-30T10%3A05%3A00Z');
+	});
+	it('봉이 5개 미만이면 시세 차트 자리 대신 기존 시세 카드, 2개 미만이면 상대수익률 카드 숨김', () => {
+		const f = vi.fn(async () => chartResponse(80));
+		vi.stubGlobal('fetch', f);
+		render(Page, { data: full({ profile: ok(false, sampleKrProfile(kstToday(), 1)) }) });
+		expect(q('#c-price [data-testid="chart-loading"]')).toBeNull();
+		expect(q('#c-relret')).toBeNull();
+		expect(f).not.toHaveBeenCalled();
+	});
+	it('차트 요청이 실패해도 페이지의 다른 카드는 그대로, 차트 칸에만 실패 안내', async () => {
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => new Response('{}', { status: 503 }))
+		);
+		render(Page, { data: full({ profile: ok(false) }) });
+		await vi.waitFor(() => expect(q('#c-price [data-testid="chart-fail"]')).not.toBeNull());
+		expect(q('#c-relret [data-testid="chart-fail"]')).not.toBeNull();
+		expect(q('#c-schedule')).not.toBeNull();
+		expect(q('[data-testid="profile-stamp"]')).not.toBeNull();
 	});
 });

@@ -16,7 +16,9 @@ import {
 	relReturnView,
 	safeHref,
 	staleThresholdMs,
-	summarizeProfile
+	summarizeProfile,
+	toChartData,
+	toPageProfile
 } from './profile';
 
 const kst = (s: string) => Date.parse(`${s}+09:00`);
@@ -271,5 +273,27 @@ describe('L-3 board: 깨진 행 하나는 그 종목 칸만 비운다', () => {
 		expect(cells['000660']).toEqual(cells['005930']);
 		expect(cells['NVDA']).toEqual({ stance: null, rel12m_pp: null, bench: null, stale: true });
 		expect(cells['AAPL']).toEqual({ stance: null, rel12m_pp: null, bench: null, stale: true });
+	});
+});
+
+describe('차트 배열 분리(toPageProfile·toChartData)', () => {
+	it('페이지용 payload에는 ohlcv·bench가 없고 봉 수만 남는다. 나머지 필드는 그대로', () => {
+		const full = normalizePayload(sampleKrProfile('2026-11-30', 250))!;
+		const { payload, chartRows } = toPageProfile(full);
+		expect(chartRows).toBe(250);
+		expect('ohlcv' in payload).toBe(false);
+		expect('bench' in payload).toBe(false);
+		const { ohlcv: _o, bench: _b, ...rest } = full;
+		void _o;
+		void _b;
+		expect(payload).toEqual(rest);
+		// 직렬화 크기: 봉 배열이 빠지면 눈에 띄게 작아진다(CPU의 대부분이 이 배열이었다)
+		expect(JSON.stringify(payload).length).toBeLessThan(JSON.stringify(full).length * 0.6);
+	});
+	it('차트 응답은 rows와 첫 지수 하나만', () => {
+		const full = normalizePayload(sampleKrProfile('2026-11-30', 30))!;
+		const d = toChartData(full, 'g');
+		expect(d).toEqual({ generated_at: 'g', rows: full.ohlcv.rows, bench: full.bench[0] });
+		expect(toChartData({ ...full, bench: [] }, 'g').bench).toBeNull();
 	});
 });

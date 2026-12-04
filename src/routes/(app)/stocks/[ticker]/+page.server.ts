@@ -15,12 +15,18 @@ import {
 import { INFO_LOAD_ERROR, publicListError } from '$lib/server/web/listError';
 import { requireUser } from '$lib/server/web/requireUser';
 import { isHoliday } from '$lib/server/mcp/marketCalendar';
-import { isProfileStale, normalizePayload, type StockProfileState } from '$lib/stocks/profile';
+import {
+	isProfileStale,
+	normalizePayload,
+	toPageProfile,
+	type StockProfileState
+} from '$lib/stocks/profile';
 import { isRenderableProfile } from '$lib/stocks/profileShape';
 import { isStockAsset, isTickerParam, latestBySlug, stockMemo } from '$lib/stocks/view';
 
 /**
  * FE-11 `/stocks/[ticker]` 상세(표시 전용, 기록을 고치지 않음).
+ * - 시세·지수 배열(ohlcv·bench)은 data에 싣지 않는다(devalue CPU 75~80%) — 봉 수만 싣고 차트는 /chart에서 받는다.
  * - 형식 밖 코드는 DB를 읽지 않고 404. 없는 종목·보관된 종목도 404(+error.svelte '없는 종목').
  * - bond·cash(결정 3)는 200 + 포트폴리오 안내만(다른 데이터는 읽지 않는다).
  * - 카드별로 따로 읽고 실패도 카드별(원문은 서버 로그만). 종목 행을 못 읽을 때만 전체 503.
@@ -72,9 +78,16 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 		err('profile', new Error('stored stock profile failed validation'));
 		profile = { status: 'error' };
 	} else if (prof.data && payload) {
+		// 시세·지수 배열은 data에서 뺀다(직렬화 CPU). 차트는 GET /stocks/[ticker]/chart로 따로 받는다.
+		const { payload: pagePayload, chartRows } = toPageProfile(payload);
 		profile = {
 			status: 'ok',
-			profile: { as_of: prof.data.as_of, generated_at: prof.data.generated_at, payload },
+			profile: {
+				as_of: prof.data.as_of,
+				generated_at: prof.data.generated_at,
+				payload: pagePayload,
+				chartRows
+			},
 			stale: isProfileStale(prof.data.generated_at, Date.now(), (d) => isHoliday('KRX', d))
 		};
 	}

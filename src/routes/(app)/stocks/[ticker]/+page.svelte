@@ -22,6 +22,7 @@
 	const loadLine = () => lineChunk.load();
 	import StockTrigger from '$lib/components/stocks/StockTrigger.svelte';
 	import LazyBlock from '$lib/components/stocks/profile/LazyBlock.svelte';
+	import ProfileChartBlock from '$lib/components/stocks/profile/ProfileChartBlock.svelte';
 	import ProfileMetrics from '$lib/components/stocks/profile/ProfileMetrics.svelte';
 	import ProfilePlan from '$lib/components/stocks/profile/ProfilePlan.svelte';
 	import ProfileProduct from '$lib/components/stocks/profile/ProfileProduct.svelte';
@@ -31,7 +32,12 @@
 	import ProfileSources from '$lib/components/stocks/profile/ProfileSources.svelte';
 	import ProfileViews from '$lib/components/stocks/profile/ProfileViews.svelte';
 	import Clock from '@lucide/svelte/icons/clock';
-	import { dateWd, flowUnitLabel, kstStamp, type StockProfilePayload } from '$lib/stocks/profile';
+	import {
+		dateWd,
+		flowUnitLabel,
+		kstStamp,
+		type StockProfilePagePayload
+	} from '$lib/stocks/profile';
 	// 묶음5b 종목 리포트 차트: MA·볼린저·누적 수익률 계산까지 브라우저 지연 청크(서버 CPU 보호)
 	const priceChunk = lazyImport(
 		() => import('$lib/components/stocks/profile/ProfilePriceChart.svelte')
@@ -77,7 +83,12 @@
 			? ({ status: 'none' } as const)
 			: (full.profile ?? ({ status: 'none' } as const))
 	);
-	let pp = $derived<StockProfilePayload | null>(prof.status === 'ok' ? prof.profile.payload : null);
+	let pp = $derived<StockProfilePagePayload | null>(
+		prof.status === 'ok' ? prof.profile.payload : null
+	);
+	// 시세·지수 배열은 data에 없다(직렬화 CPU). 봉 수만 보고 자리를 고르고, 배열은 ProfileChartBlock이 /chart에서 받는다.
+	let chartRows = $derived(prof.status === 'ok' ? prof.profile.chartRows : 0);
+	let chartVersion = $derived(prof.status === 'ok' ? prof.profile.generated_at : '');
 	let memoOpen = $state(false);
 	// R-4: 수급 단위는 리포트 flow_unit 기준. price_snapshots 수급·단위 없는 리포트는 '단위 정보 없음'
 	let flowFromReport = $derived(!!pp && pp.flows.length > 0);
@@ -86,7 +97,7 @@
 	type FlowPt = { as_of: string; foreign_net_buy: number | null; inst_net_buy: number | null };
 	const seriesFlows = (series: Full['series']): FlowPt[] =>
 		series.filter((s) => s.foreign_net_buy != null || s.inst_net_buy != null).slice(-10);
-	const profileFlows = (flows: StockProfilePayload['flows']): FlowPt[] =>
+	const profileFlows = (flows: StockProfilePagePayload['flows']): FlowPt[] =>
 		[...flows]
 			.sort((a, b) => a.date.localeCompare(b.date))
 			.slice(-5)
@@ -322,12 +333,14 @@
 		<div class="col">
 			<div id="c-price" class="m2">
 				<Card title="시세">
-					{#if pp && pp.ohlcv.rows.length >= 5}
-						<LazyBlock
+					{#if pp && chartRows >= 5}
+						<ProfileChartBlock
+							ticker={i.ticker}
+							version={chartVersion}
 							load={priceChunk.load}
 							height={340}
-							props={{
-								rows: pp.ohlcv.rows,
+							minRows={5}
+							chartProps={{
 								currency: pp.header.currency,
 								name: i.name,
 								refLine: chartRef(hold, pos, t.state, ccy)
@@ -384,13 +397,17 @@
 					{/if}
 				</Card>
 			</div>
-			{#if pp && pp.ohlcv.rows.length >= 2}
+			{#if pp && chartRows >= 2}
 				<div id="c-relret" class="m6">
 					<Card title="상대수익률·지수 비교" sub="최근 12개월">
-						<LazyBlock
+						<ProfileChartBlock
+							ticker={i.ticker}
+							version={chartVersion}
 							load={relChunk.load}
 							height={300}
-							props={{ rows: pp.ohlcv.rows, bench: pp.bench[0] ?? null, name: i.name }}
+							minRows={2}
+							withBench
+							chartProps={{ name: i.name }}
 						/>
 					</Card>
 				</div>
