@@ -1,8 +1,9 @@
 <script lang="ts">
+	import ContextChip, { type ChipGroup } from '$lib/components/ui/ContextChip.svelte';
+	import UpDownText from '$lib/components/ui/UpDownText.svelte';
 	// FE-04 브리핑 상세: 메타·요약/상세 모드(?mode=)·목록 링크. 상세 모드 본문(ReportView)은 검사를 통과한 저장 렌더 캐시만.
 	// 묶음 5: `/briefings/[date]`·`/briefings/[date]/[slug]`가 함께 쓴다. 주간 배지·기간(§28-A A-3), 이전·다음(A-4).
 	import { uniqueValues } from '$lib/format/unique';
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import type { BriefingDetailData } from '$lib/server/web/briefingDetail';
@@ -19,6 +20,9 @@
 		shortBriefingDate
 	} from '$lib/routing/briefings';
 	import { withDetailMode, type DetailMode } from '$lib/routing/listQuery';
+	import { createTabNav } from '$lib/nav/tabNav.svelte';
+	import ErrorState from '$lib/components/ui/ErrorState.svelte';
+	import TabLoading from '$lib/components/ui/TabLoading.svelte';
 
 	let { data }: { data: BriefingDetailData } = $props();
 
@@ -37,15 +41,36 @@
 
 	function setMode(mode: DetailMode) {
 		const search = withDetailMode(page.url.searchParams, mode);
-		if (search === page.url.search || !data.path) return;
-		// 경로는 resolve()로 만들고 쿼리만 붙인다(이 리포트의 정식 경로 — [slug] 주소도 그대로 유지).
-		// eslint-disable-next-line svelte/no-navigation-without-resolve
-		goto(`${resolve(data.path)}${search}`, {
-			replaceState: true,
-			keepFocus: true,
-			noScroll: true
-		});
+		if (!data.path) return;
+		// t484: 모드 버튼은 바로 바뀌고, 상세 본문은 서버 load 동안 진행 표시(이미 본 모드는 캐시로 바로)
+		void modeNav.go(`${resolve(data.path)}${search}`, modeKey(mode));
 	}
+	const modeKey = (m: string) => `${page.url.pathname}|${m}`;
+	const modeNav = createTabNav({
+		key: () => modeKey(data.mode),
+		data: () => data,
+		replaceState: true
+	});
+	let viewMode = $derived(modeNav.activeKey.split('|')[1] as DetailMode);
+	let vbody = $derived((modeNav.cachedView ?? data).body);
+	// t487: 요약/상세 버튼이 사라지면 위에 뜨는 컨텍스트 칩(같은 setMode) — 목차는 오른쪽 아래 슬롯
+	let modeEl = $state<HTMLDivElement>();
+	let chipGroups = $derived<ChipGroup[]>([
+		{
+			label: '보기',
+			options: (
+				[
+					['summary', '요약'],
+					['detail', '상세']
+				] as const
+			).map(([id, label]) => ({
+				id,
+				label,
+				active: viewMode === id,
+				onpick: () => setMode(id)
+			}))
+		}
+	]);
 </script>
 
 <svelte:head><title>{formatBriefingDate(b.report_date)} {kindLabel} · MO_WA</title></svelte:head>
@@ -73,22 +98,25 @@
 				{/each}
 			</div>
 		{/if}
-		<SegmentedControl
-			ariaLabel="본문 보기"
-			options={[
-				{ value: 'summary', label: '요약' },
-				{ value: 'detail', label: '상세' }
-			]}
-			value={data.mode}
-			onchange={setMode}
-		/>
+		<ContextChip watch={modeEl} groups={chipGroups} label="브리핑 보기" />
+		<div class="mode-ctl" bind:this={modeEl}>
+			<SegmentedControl
+				ariaLabel="본문 보기"
+				options={[
+					{ value: 'summary', label: '요약' },
+					{ value: 'detail', label: '상세' }
+				]}
+				value={viewMode}
+				onchange={setMode}
+			/>
+		</div>
 	</header>
 
 	{#if summaryLines.length}
 		<section class="summary" aria-label="요약">
 			<ul>
 				{#each summaryLines as line, i (i)}
-					<li>{line}</li>
+					<li><UpDownText text={line} /></li>
 				{/each}
 			</ul>
 		</section>
@@ -97,9 +125,17 @@
 	{#if !summaryLines.length}
 		<p class="pending text-sm">요약이 아직 없어요.</p>
 	{/if}
-	{#if data.mode === 'detail'}
-		{#if data.body}
-			<ReportView report={data.body} mode="detail" visual />
+	{#if viewMode === 'detail'}
+		{#if modeNav.failed}
+			<ErrorState
+				title="상세 본문을 불러오지 못했어요"
+				desc="네트워크 상태를 확인하고 다시 시도해 주세요."
+				onretry={() => modeNav.retry()}
+			/>
+		{:else if modeNav.loading}
+			<TabLoading label="상세 본문 불러오는 중" />
+		{:else if vbody}
+			<div class="mw-panel-in"><ReportView report={vbody} mode="detail" visual /></div>
 		{:else}
 			<p class="pending text-sm" data-testid="detail-pending">상세 근거 본문은 준비 중이에요.</p>
 		{/if}
@@ -140,9 +176,9 @@
 		{#if b.generated_at}<span class="num">생성 {formatKstShort(b.generated_at)}</span> ·
 		{/if}<span class="num">v{b.version}</span> · 투자 권유 아님
 	</footer>
-	{#if data.mode === 'detail' && data.body}
+	{#if viewMode === 'detail' && vbody && !modeNav.loading && !modeNav.failed}
 		<!-- 떠 있는 목차는 맨 끝(바닥 여백이 꼬리말 아래에 생긴다) -->
-		<ReportToc items={data.body.toc} />
+		<ReportToc items={vbody.toc} />
 	{/if}
 </article>
 

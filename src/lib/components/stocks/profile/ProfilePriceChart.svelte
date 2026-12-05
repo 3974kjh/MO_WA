@@ -227,6 +227,7 @@
 				<rect
 					class="vol"
 					class:upday={i > 0 ? r[4] > win.rows[i - 1][4] : win.prev != null && r[4] > win.prev}
+					class:downday={i > 0 ? r[4] < win.rows[i - 1][4] : win.prev != null && r[4] < win.prev}
 					x={geo.x(i) - geo.bw / 2}
 					y={geo.vy0 - geo.vh(r[5])}
 					width={geo.bw}
@@ -391,8 +392,14 @@
 		fill: var(--color-chart-7);
 		fill-opacity: 0.45;
 	}
+	/* t482: 거래량 막대 — 오른 날 빨강·내린 날 파랑·같은 날 회색 */
 	.vol.upday {
-		fill-opacity: 0.7;
+		fill: var(--color-up);
+		fill-opacity: 0.55;
+	}
+	.vol.downday {
+		fill: var(--color-down);
+		fill-opacity: 0.55;
 	}
 	.ref {
 		stroke: var(--color-warn-fill);

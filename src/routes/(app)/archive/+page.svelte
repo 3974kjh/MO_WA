@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ContextChip, { type ChipGroup } from '$lib/components/ui/ContextChip.svelte';
 	/**
 	 * FE-08 보관함 (DS §7-14, G-13). 공통 컴포넌트(Card·DataTable·EmptyState·Sheet 확인 시트)만 쓴다.
 	 * - 유형 칩(건수) + 제목 검색은 화면 안에서만 거른다(보관 행은 유형별 최근 N건).
@@ -92,6 +93,22 @@
 		toast.show(`복원했어요 · ${t.origin}에 다시 보여요`, { tone: 'ok' });
 		await invalidateAll();
 	}
+	// t487: 유형 칩 줄이 사라지면 위에 뜨는 컨텍스트 칩
+	let toolbarEl = $state<HTMLDivElement>();
+	let chipGroups = $derived<ChipGroup[]>([
+		{
+			label: '유형',
+			options: [
+				{ id: 'all', label: '전체', active: kind === '', onpick: () => (kind = '') },
+				...ARCHIVE_KINDS.map((k) => ({
+					id: k,
+					label: ARCHIVE_KIND_LABEL[k],
+					active: kind === k,
+					onpick: () => (kind = k)
+				}))
+			]
+		}
+	]);
 </script>
 
 {#snippet titleCell(row: ArchiveItem)}
@@ -116,7 +133,9 @@
 	</Banner>
 </div>
 
-<div class="toolbar">
+<ContextChip watch={toolbarEl} groups={chipGroups} label="보관함 보기" />
+
+<div class="toolbar" bind:this={toolbarEl}>
 	<div class="grow">
 		<SearchBox bind:this={box} bind:value={q} label="보관함 검색" placeholder="제목 검색" />
 	</div>

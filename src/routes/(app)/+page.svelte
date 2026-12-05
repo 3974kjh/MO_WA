@@ -1,4 +1,7 @@
 <script lang="ts">
+	import ScrollBox from '$lib/components/ui/ScrollBox.svelte';
+	import { TONE_COLOR, trendTone } from '$lib/charts/layout';
+	import UpDownText from '$lib/components/ui/UpDownText.svelte';
 	/**
 	 * 홈(`/`) — FE-03(I-8) 대시보드. 시안 `design/screens/dashboard.html`.
 	 * - 모바일 DOM 순서: 확인 대기 → 오늘 요약(탭 순서 = 읽는 순서, handoff §13-3). ≥640에서는 요약을 먼저 보인다.
@@ -321,7 +324,7 @@
 				data-source={leadHeadline.source}
 				data-testid="home-headline"
 			>
-				{leadHeadline.text}
+				<UpDownText text={leadHeadline.text} />
 			</p>
 		{/if}
 		<details class="more" bind:open={moreOpen} data-ssr={ssrPaint ? '' : undefined}>
@@ -461,7 +464,12 @@
 				props={{
 					labels: series.map((s) => shortDate(s.as_of) ?? s.as_of),
 					series: [
-						{ name: '코스피', values: series.map((s) => s.value), color: 'var(--color-chart-1)' }
+						{
+							name: '코스피',
+							values: series.map((s) => s.value),
+							// t482: 기간 등락으로 선 색(상승 빨강·하락 파랑·보합 회색)
+							color: TONE_COLOR[trendTone(series.map((s) => s.value))]
+						}
 					],
 					ariaLabel: '코스피 종가 추이',
 					area: true,
@@ -525,8 +533,10 @@
 			</ul>
 		{/if}
 		<p class="foot-note">
-			감시 가격과 방향은 투자 관리 봇이 정해요. 여기서는 바꿀 수 없어요. 방향: ▼ 이하로
-			내려가면(기본) / ▲ 이상으로 오르면(다시 넘으면).
+			감시 가격과 방향은 투자 관리 봇이 정해요. 여기서는 바꿀 수 없어요. 방향: <span class="mw-down"
+				>▼</span
+			>
+			이하로 내려가면(기본) / <span class="mw-up">▲</span> 이상으로 오르면(다시 넘으면).
 		</p>
 	</Card>
 
@@ -596,7 +606,7 @@
 		{:else if held.length === 0}
 			<div class="pad"><EmptyState icon="💼" title="아직 보유 종목이 없어요" /></div>
 		{:else}
-			<div class="tbl-wrap">
+			<ScrollBox label="보유 종목 표" class="tbl-wrap">
 				<table class="tbl" data-testid="home-holdings">
 					<thead>
 						<tr>
@@ -639,7 +649,7 @@
 						{/each}
 					</tbody>
 				</table>
-			</div>
+			</ScrollBox>
 		{/if}
 	</Card>
 </div>
@@ -1172,8 +1182,7 @@
 		margin-top: 4px;
 		gap: 4px;
 	}
-	.tbl-wrap {
-		overflow-x: auto;
+	:global(.mw-sbx.tbl-wrap) {
 		margin-top: 8px;
 	}
 	.tbl {

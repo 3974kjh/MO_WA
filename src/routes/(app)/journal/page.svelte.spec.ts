@@ -218,14 +218,19 @@ describe('FE-06 상세 URL(shallow routing)', () => {
 		render(Page, { data: makeData() });
 		const detail = document.querySelector('[data-testid="journal-detail"]')!;
 		expect(detail.getAttribute('data-id')).toBe(I1);
-		expect(text(detail.querySelector('[data-testid="journal-position"]'))).toBe('1 / 2');
+		// t485: 이전·다음·위치는 본문이 아니라 시트 아래 고정 칸(.sheet-foot 맨 위, 구분선)
+		expect(detail.querySelector('[data-testid="journal-position"]')).toBeNull();
+		const jnav = document.querySelector(
+			'.sheet.full.open .sheet-foot [data-testid="journal-nav"]'
+		)!;
+		expect(text(jnav.querySelector('[data-testid="journal-position"]'))).toBe('1 / 2');
 		expect(text(document.querySelector('.sheet.full.open'))).toContain('목록으로');
-		(detail.querySelector('[aria-label="다음 일지"]') as HTMLButtonElement).click();
+		(jnav.querySelector('[aria-label="다음 일지"]') as HTMLButtonElement).click();
 		expect(nav.replaceState).toHaveBeenCalledWith(`/journal/${I2}`, {
 			journalId: I2,
 			journalFromList: true
 		});
-		expect((detail.querySelector('[aria-label="이전 일지"]') as HTMLButtonElement).disabled).toBe(
+		expect((jnav.querySelector('[aria-label="이전 일지"]') as HTMLButtonElement).disabled).toBe(
 			true
 		);
 	});
@@ -425,7 +430,13 @@ describe('FE-06 작성 폼', () => {
 		render(Page, { data: makeData() });
 		flushSync();
 		const foot = document.querySelector('.sheet.full.open .sheet-foot')!;
-		expect([...foot.querySelectorAll('button')].map((b) => text(b))).toEqual(['수정', '보관']);
+		// t485: 꼬리 = 이전·다음 줄(위 구분선) + 수정·보관
+		expect([...foot.querySelectorAll('button')].map((b) => text(b))).toEqual([
+			'‹ 이전',
+			'다음 ›',
+			'수정',
+			'보관'
+		]);
 		const detail = document.querySelector('.sheet.full.open [data-testid="journal-detail"]')!;
 		expect([...detail.querySelectorAll('button')].map((b) => text(b))).not.toContain('수정');
 		expect([...detail.querySelectorAll('button')].map((b) => text(b))).not.toContain('보관');

@@ -1,4 +1,7 @@
 <script lang="ts">
+	import ContextChip, { type ChipGroup } from '$lib/components/ui/ContextChip.svelte';
+	import ScrollBox from '$lib/components/ui/ScrollBox.svelte';
+	import { upDownClass } from '$lib/format/updown';
 	/**
 	 * FE-11 `/stocks` 보드(시안 design/screens/stocks.html, DS §7-15). 표시 전용 — 관심 종목 추가·삭제 없음.
 	 * PC ≥1024 표(행 전체 클릭 + 이름 링크) / 640~1023 카드 2열 / <640 카드 1열(카드 전체 링크).
@@ -102,6 +105,34 @@
 	function rowClick(e: MouseEvent, r: BoardRow) {
 		if (!(e.target as Element).closest('a')) go(r);
 	}
+	// t487: 구분·정렬 줄이 사라지면 위에 뜨는 컨텍스트 칩(같은 상태를 바꾼다)
+	let toolsEl = $state<HTMLDivElement>();
+	const SORTS: { id: StockSort; label: string }[] = [
+		{ id: 'default', label: '기본 순서' },
+		{ id: 'chg', label: '등락률 낮은 순' },
+		{ id: 'trig', label: '감시 가격 가까운 순' }
+	];
+	let chipGroups = $derived<ChipGroup[]>([
+		{
+			label: '구분',
+			options: (
+				[
+					['all', '전체'],
+					['hold', '보유'],
+					['watch', '관심']
+				] as const
+			).map(([id, label]) => ({ id, label, active: f === id, onpick: () => (f = id) }))
+		},
+		{
+			label: '정렬',
+			options: SORTS.map((o) => ({
+				id: o.id,
+				label: o.label,
+				active: sort === o.id,
+				onpick: () => (sort = o.id)
+			}))
+		}
+	]);
 </script>
 
 <svelte:head><title>종목 · MO_WA</title></svelte:head>
@@ -144,7 +175,7 @@
 			<EmptyState title="검색 결과가 없어요" desc="다른 이름이나 코드로 찾아보세요." />
 		</div>
 	{:else}
-		<div class="tw">
+		<ScrollBox label={hold ? '보유 종목 표' : '관심 종목 표'}>
 			<table class="tbl">
 				<thead>
 					<tr>
@@ -202,9 +233,9 @@
 											aria-label="감시 가격 없음">—</span
 										>{:else}{unitPrice(r.trigger_price, r.currency)}
 										<span class="hint"
-											>{r.trigger_direction === 'above'
-												? '▲ 이상으로 오르면'
-												: '▼ 이하로 내려가면'}</span
+											>{#if r.trigger_direction === 'above'}<span class="mw-up">▲</span> 이상으로 오르면{:else}<span
+													class="mw-down">▼</span
+												> 이하로 내려가면{/if}</span
 										>{/if}</td
 								>
 							{/if}
@@ -226,8 +257,9 @@
 									class="r num"
 									data-label="12M 지수 대비"
 									title={pc?.bench ? `${pc.bench} 대비` : undefined}
-									>{#if pc?.rel12m_pp != null}{fmtPp(pc.rel12m_pp)}{:else}<span class="hint">—</span
-										>{/if}</td
+									>{#if pc?.rel12m_pp != null}<span class="pp {upDownClass(pc.rel12m_pp, 1)}"
+											>{fmtPp(pc.rel12m_pp)}</span
+										>{:else}<span class="hint">—</span>{/if}</td
 								>
 							{/if}
 							<td class="rp">{@render report(r)}</td>
@@ -235,7 +267,7 @@
 					{/each}
 				</tbody>
 			</table>
-		</div>
+		</ScrollBox>
 	{/if}
 {/snippet}
 
@@ -297,9 +329,11 @@
 		</MetricTile>
 		<MetricTile
 			label="오늘 등락"
-			value="▲{up} ▼{down}"
 			foot="전체 {rows.length}종목 · 등락 없음 {rows.length - up - down}"
-		/>
+		>
+			{#snippet value()}<span class="mw-up">▲{up}</span>
+				<span class="mw-down">▼{down}</span>{/snippet}
+		</MetricTile>
 		<MetricTile
 			label="감시 가격 3% 이내"
 			value="{near.length}종목"
@@ -314,7 +348,8 @@
 		/>
 	</div>
 
-	<div class="tools">
+	<ContextChip watch={toolsEl} groups={chipGroups} label="종목 목록 보기" />
+	<div class="tools" bind:this={toolsEl}>
 		<SearchBox bind:value={q} label="종목 검색" placeholder="종목명·코드 검색" />
 		<SegmentedControl
 			ariaLabel="구분"
@@ -426,9 +461,6 @@
 	}
 	.pad {
 		padding: 12px 16px;
-	}
-	.tw {
-		overflow-x: auto;
 	}
 	.tbl {
 		width: 100%;
@@ -553,5 +585,8 @@
 		tbody tr:nth-child(odd) {
 			border-right: 0;
 		}
+	}
+	.pp {
+		font-weight: 700;
 	}
 </style>

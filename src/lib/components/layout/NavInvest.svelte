@@ -85,7 +85,7 @@
 	<div
 		bind:this={menu}
 		id="inv-menu"
-		class="isub"
+		class="isub mw-reveal"
 		role="group"
 		aria-label="투자"
 		hidden={!open}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ContextChip, { type ChipGroup } from '$lib/components/ui/ContextChip.svelte';
 	/**
 	 * FE-12 `/realestate`: 하위 탭 5개(오늘 브리핑 · 시세 동향 · 청약 · 관심 단지 · 지도, 시안 realestate.html)와
 	 * ④ 관심 단지·⑤ 지도 탭(시안 realestate-map.html). 오늘 브리핑(BriefTab)·시세 동향(TrendTab)은 DB 자료를 보여 주고,
@@ -27,6 +28,9 @@
 	import MapTab from '$lib/components/realestate/MapTab.svelte';
 	import TrendTab from '$lib/components/realestate/TrendTab.svelte';
 	import WatchTab from '$lib/components/realestate/WatchTab.svelte';
+	import TabLoading from '$lib/components/ui/TabLoading.svelte';
+	import { createTabNav, isPlainClick } from '$lib/nav/tabNav.svelte';
+	import { slideIndicator } from '$lib/actions/slideIndicator';
 	import { formatKstShort } from '$lib/format/datetime';
 	import {
 		RE_TABS,
@@ -37,6 +41,11 @@
 
 	let { data }: { data: PageData } = $props();
 	let tab = $derived(data.query.tab);
+	/** t484: 탭을 누르면 활성 표시·패널을 먼저 바꾸고 서버 load 동안 진행 표시(이미 본 탭은 캐시로 바로) */
+	const nav = createTabNav<PageData>({ key: () => data.query.tab, data: () => data });
+	/** 패널이 그릴 자료·탭: 진행 중이면 그 탭의 캐시, 아니면 지금 자료 */
+	let vd = $derived(nav.cachedView ?? data);
+	let vt = $derived((nav.pending as RealestateTab | null) ?? tab);
 	/** 이 history 항목에서 화면이 바꾼 상태(없으면 서버가 렌더한 주소 그대로) */
 	let st = $derived(page.state.realestate);
 	let selq = $derived.by(() => {
@@ -123,81 +132,133 @@
 		title: '청약 일정이 아직 없어요',
 		desc: '청약 공고가 들어오면 달력과 목록으로 보여요.'
 	};
+	// t487: 하위 탭(시세 동향이면 출처·주기·지표 줄까지)이 사라지면 위에 뜨는 컨텍스트 칩 — 같은 nav.go/선택 함수
+	let subnavEl = $state<HTMLElement>();
+	let trendCtl = $state<HTMLElement>();
+	let trendChips = $state<ChipGroup[]>([]);
+	let chipGroups = $derived<ChipGroup[]>([
+		{
+			label: '탭',
+			options: RE_TABS.map((t) => ({
+				id: t.id,
+				label: t.label,
+				active: nav.activeKey === t.id,
+				href: tabHref(t.id),
+				onpick: () => void nav.go(tabHref(t.id), t.id)
+			}))
+		},
+		...(vt === 'trend' ? trendChips : [])
+	]);
 </script>
 
 <svelte:head><title>부동산 · MO_WA</title></svelte:head>
 
-<nav class="subnav" aria-label="부동산 하위 탭">
+<ContextChip
+	watch={vt === 'trend' && trendCtl ? trendCtl : subnavEl}
+	groups={chipGroups}
+	label="부동산 보기"
+/>
+
+<nav class="subnav" aria-label="부동산 하위 탭" use:slideIndicator={'bar'} bind:this={subnavEl}>
 	{#each RE_TABS as t (t.id)}
-		<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- 주소는 page의 href()가 resolve('/(app)/realestate')에 ?tab을 붙여 만든 것 -->
-		<a href={tabHref(t.id)} aria-current={tab === t.id ? 'page' : undefined}>{t.label}</a>
+		<!-- eslint-disable svelte/no-navigation-without-resolve -- 주소는 page의 href()가 resolve('/(app)/realestate')에 ?tab을 붙여 만든 것 -->
+		<a
+			href={tabHref(t.id)}
+			aria-current={nav.activeKey === t.id ? 'page' : undefined}
+			onclick={(e) => {
+				if (!isPlainClick(e)) return;
+				e.preventDefault();
+				void nav.go(tabHref(t.id), t.id);
+			}}>{t.label}</a
+		>
+		<!-- eslint-enable svelte/no-navigation-without-resolve -->
 	{/each}
 </nav>
 
-{#if tab === 'brief'}
-	<BriefTab
-		briefs={data.briefs}
-		todayKst={data.todayKst}
-		error={data.error}
-		onretry={() => invalidateAll()}
-	/>
-{:else if tab === 'trend'}
-	<TrendTab
-		trend={data.trend}
-		query={data.trendQuery}
-		error={data.error}
-		onretry={() => invalidateAll()}
-	/>
-{:else if tab === 'subs'}
-	<Card>
-		<EmptyState icon="🗂" title={SUBS_EMPTY.title} desc={SUBS_EMPTY.desc} />
-	</Card>
-{:else if data.error}
-	<Card>
-		<ErrorState
-			title="부동산 자료를 불러오지 못했어요"
-			desc="잠시 후 다시 시도해 주세요. 마지막으로 불러온 시각은 {formatKstShort(
-				data.loadedAt
-			)}예요."
-			onretry={() => invalidateAll()}
-		/>
-	</Card>
-{:else if data.items.length === 0}
-	<Card>
-		<EmptyState
-			icon="🗂"
-			title={tab === 'map' ? '지도에 표시할 단지가 없어요' : '관심 단지가 아직 없어요'}
-			desc="단지에 위치 정보가 들어오면 지도와 목록에 함께 보여요."
-		/>
-	</Card>
-{:else}
-	{#if data.priceError}
-		<div class="gap">
-			<Banner tone="warn">가격 자료를 불러오지 못해 가격 없이 보여요.</Banner>
-		</div>
-	{/if}
-	{#if tab === 'watch'}
-		<WatchTab
-			items={data.items}
-			openId={cq}
-			selId={selq.sel}
-			arrive={selq.go}
-			onsel={syncSel}
-			{mapHref}
-			onsheetclose={closeLegacySheet}
-		/>
+<div class="re-panel" aria-busy={nav.pending ? 'true' : undefined}>
+	{#if nav.failed}
+		<Card>
+			<ErrorState
+				title="탭 자료를 불러오지 못했어요"
+				desc="네트워크 상태를 확인하고 다시 시도해 주세요."
+				onretry={() => nav.retry()}
+			/>
+		</Card>
+	{:else if nav.loading}
+		<TabLoading label="{RE_TABS.find((t) => t.id === nav.pending)?.label ?? ''} 불러오는 중" />
 	{:else}
-		<MapTab
-			items={data.items}
-			mapKeyId={data.mapKeyId}
-			asOfText={data.priceAsOf ? `${data.priceAsOf} 기준` : ''}
-			initialId={mapInitialId}
-			arrive={selq.go}
-			onsel={syncSel}
-			{watchHref}
-		/>
+		{#key vt}
+			<div class="mw-panel-in">
+				{#if vt === 'brief'}
+					<BriefTab
+						briefs={vd.briefs}
+						todayKst={vd.todayKst}
+						error={vd.error}
+						onretry={() => invalidateAll()}
+					/>
+				{:else if vt === 'trend'}
+					<TrendTab
+						onchips={(g) => (trendChips = g)}
+						bind:ctlEl={trendCtl}
+						trend={vd.trend}
+						query={vd.trendQuery}
+						error={vd.error}
+						onretry={() => invalidateAll()}
+					/>
+				{:else if vt === 'subs'}
+					<Card>
+						<EmptyState icon="🗂" title={SUBS_EMPTY.title} desc={SUBS_EMPTY.desc} />
+					</Card>
+				{:else if vd.error}
+					<Card>
+						<ErrorState
+							title="부동산 자료를 불러오지 못했어요"
+							desc="잠시 후 다시 시도해 주세요. 마지막으로 불러온 시각은 {formatKstShort(
+								vd.loadedAt
+							)}예요."
+							onretry={() => invalidateAll()}
+						/>
+					</Card>
+				{:else if vd.items.length === 0}
+					<Card>
+						<EmptyState
+							icon="🗂"
+							title={vt === 'map' ? '지도에 표시할 단지가 없어요' : '관심 단지가 아직 없어요'}
+							desc="단지에 위치 정보가 들어오면 지도와 목록에 함께 보여요."
+						/>
+					</Card>
+				{:else}
+					{#if vd.priceError}
+						<div class="gap">
+							<Banner tone="warn">가격 자료를 불러오지 못해 가격 없이 보여요.</Banner>
+						</div>
+					{/if}
+					{#if vt === 'watch'}
+						<WatchTab
+							items={vd.items}
+							openId={cq}
+							selId={selq.sel}
+							arrive={selq.go}
+							onsel={syncSel}
+							{mapHref}
+							onsheetclose={closeLegacySheet}
+						/>
+					{:else}
+						<MapTab
+							items={vd.items}
+							mapKeyId={vd.mapKeyId}
+							asOfText={vd.priceAsOf ? `${vd.priceAsOf} 기준` : ''}
+							initialId={mapInitialId}
+							arrive={selq.go}
+							onsel={syncSel}
+							{watchHref}
+						/>
+					{/if}
+				{/if}
+			</div>
+		{/key}
 	{/if}
-{/if}
+</div>
 
 <style>
 	.subnav {

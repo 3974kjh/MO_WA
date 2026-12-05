@@ -6,6 +6,7 @@
  * - 담는 칸 폭이 바뀌면(ResizeObserver) 그 폭으로 다시 배치한다 → viewBox = 실제 폭, 가로 넘침 없음.
  * - role="img" + aria-labelledby(title·desc) — diagram-design 접근성 규칙.
  */
+import { splitUpDown } from '$lib/format/updown';
 import type { DLayout, DNode } from './layout';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -33,6 +34,8 @@ export const DIAGRAM_CSS = `
 .dg .dg-dot{fill:var(--color-muted)}
 .dg .dg-rule{stroke:var(--color-line);stroke-width:.8}
 .dg .dg-lg{fill:var(--color-muted);font-size:12px;font-weight:500}
+.dg .dg-up{fill:var(--color-up);font-weight:700}
+.dg .dg-down{fill:var(--color-down);font-weight:700}
 `;
 
 export function ensureDiagramCss(doc: Document): void {
@@ -57,6 +60,18 @@ function el<K extends keyof SVGElementTagNameMap>(
 }
 
 const f1 = (n: number) => String(Math.round(n * 10) / 10);
+
+/** t482: 상자 글 속 오르내림 값(+1.83%·−5.01%·▲▼)은 빨강·파랑 tspan으로(글자는 그대로) */
+function textLine(doc: Document, attrs: Attrs, line: string): SVGTextElement {
+	const parts = splitUpDown(line);
+	if (parts.length === 1 && !parts[0].dir) return el(doc, 'text', attrs, line);
+	const t = el(doc, 'text', attrs);
+	for (const p of parts) {
+		if (!p.dir) t.appendChild(doc.createTextNode(p.text));
+		else t.appendChild(el(doc, 'tspan', { class: `dg-${p.dir}` }, p.text));
+	}
+	return t;
+}
 
 function drawNode(doc: Document, n: DNode, g: SVGGElement): void {
 	const cls = `dg-n${n.accent ? ' ac' : ''}${n.shape === 'oval' ? ' end' : ''}`;
@@ -112,14 +127,14 @@ function drawNode(doc: Document, n: DNode, g: SVGGElement): void {
 	let y = n.y + (n.h - block) / 2 + 13;
 	for (const line of n.lines) {
 		g.appendChild(
-			el(doc, 'text', { class: 'dg-t', x: f1(tx), y: f1(y), 'text-anchor': anchor }, line)
+			textLine(doc, { class: 'dg-t', x: f1(tx), y: f1(y), 'text-anchor': anchor }, line)
 		);
 		y += 18;
 	}
 	if (n.sub.length) y += 2;
 	for (const line of n.sub) {
 		g.appendChild(
-			el(doc, 'text', { class: 'dg-s', x: f1(tx), y: f1(y), 'text-anchor': anchor }, line)
+			textLine(doc, { class: 'dg-s', x: f1(tx), y: f1(y), 'text-anchor': anchor }, line)
 		);
 		y += 16;
 	}

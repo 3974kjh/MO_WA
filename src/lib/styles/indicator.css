@@ -1,0 +1,43 @@
+/* t482 탭 활성 표시(slideIndicatorImpl이 지연 로드와 함께 가져온다).
+   컨테이너 위치 기준은 :where(0 특이도)로만 잡아 sticky 등 컴포넌트 자체 position을 덮지 않는다. */
+:where(:has(> .mw-ind)) {
+	position: relative;
+}
+/* 표시가 자리 잡은 뒤(data-ind)에는 항목의 원래 활성 배경·밑줄을 끄고 표시가 대신 그린다.
+   각 컴포넌트의 범위 지정 활성 규칙보다 앞서야 해서 !important를 쓴다(이 두 속성만). */
+[data-ind='pill'] > :not(.mw-ind) {
+	position: relative;
+	z-index: 1;
+}
+[data-ind='pill'] > [aria-pressed='true'] {
+	background: transparent !important;
+	box-shadow: none !important;
+}
+[data-ind='bar'] > [aria-current] {
+	border-bottom-color: transparent !important;
+}
+.mw-ind {
+	position: absolute;
+	left: 0;
+	top: 0;
+	pointer-events: none;
+	opacity: 0;
+	transition:
+		transform var(--mw-dur-2) var(--mw-ease-out),
+		opacity var(--mw-dur-1) linear;
+	will-change: transform;
+}
+.mw-ind-pill {
+	z-index: 0;
+	border-radius: calc(var(--radius-sm) - 1px);
+	background: var(--color-surface);
+	box-shadow: var(--shadow-card);
+}
+.mw-ind-bar {
+	top: auto;
+	bottom: -1px;
+	width: 1px;
+	height: 3px;
+	transform-origin: 0 0;
+	background: var(--color-accent);
+}

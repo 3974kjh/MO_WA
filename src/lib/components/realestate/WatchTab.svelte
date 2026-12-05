@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ScrollBox from '$lib/components/ui/ScrollBox.svelte';
 	/**
 	 * FE-12 ④ 관심 단지(시안 realestate.html '관심 단지', 사용자 제보 2026-11-29: 카드 안쪽 여백 없음).
 	 * - 카드: 안쪽 20(390 16)·카드 토큰 radius·그림자, 격자 간격 16, 1280 3열 · 640~1279 2열 · 그 아래 1열, 같은 줄 높이 맞춤.
@@ -169,82 +170,84 @@
 	{#each groups as g (g.t)}
 		<section class="grp" aria-labelledby="w-{g.t}">
 			<h2 id="w-{g.t}">{TIER_LABEL[g.t]} <span class="n">{g.rows.length}곳</span></h2>
-			<ul class="re-cards" data-testid="watch-cards">
-				{#each g.rows as it (it.id)}
-					{@const meta = metaOf(it)}
-					<li id="w-{it.id}" class:open={openId === it.id}>
-						<article
-							class="wc card"
-							class:sel={sel === it.id}
-							class:arrive={arriving === it.id}
-							aria-current={sel === it.id ? 'true' : undefined}
-							data-testid="watch-card"
-							onanimationend={() => {
-								if (arriving === it.id) arriving = null;
-							}}
-						>
-							<div class="top">
-								<h3 class="name" title={it.name} tabindex="-1">
-									<button
-										type="button"
-										class="opener"
-										aria-haspopup="dialog"
-										onclick={() => openCard(it.id)}
-										><span class="clamp">{it.name}</span><span class="sr-only">
-											점수 근거 보기</span
-										></button
+			<ScrollBox label="{TIER_LABEL[g.t]} 단지 카드" bg="var(--color-canvas)">
+				<ul class="re-cards" data-testid="watch-cards">
+					{#each g.rows as it (it.id)}
+						{@const meta = metaOf(it)}
+						<li id="w-{it.id}" class:open={openId === it.id}>
+							<article
+								class="wc card"
+								class:sel={sel === it.id}
+								class:arrive={arriving === it.id}
+								aria-current={sel === it.id ? 'true' : undefined}
+								data-testid="watch-card"
+								onanimationend={() => {
+									if (arriving === it.id) arriving = null;
+								}}
+							>
+								<div class="top">
+									<h3 class="name" title={it.name} tabindex="-1">
+										<button
+											type="button"
+											class="opener"
+											aria-haspopup="dialog"
+											onclick={() => openCard(it.id)}
+											><span class="clamp">{it.name}</span><span class="sr-only">
+												점수 근거 보기</span
+											></button
+										>
+									</h3>
+									<span class="gb"
+										><TierGlyph tier={it.tier} size={16} /><span>{TIER_LABEL[it.tier]}</span></span
 									>
-								</h3>
-								<span class="gb"
-									><TierGlyph tier={it.tier} size={16} /><span>{TIER_LABEL[it.tier]}</span></span
-								>
-							</div>
-							{#if sel === it.id}<p class="picked"><span>지도에서 선택</span></p>{/if}
-							{#if meta}<p class="meta">{meta}</p>{/if}
-							{#if it.address}<p class="meta addr" title={it.address}>{it.address}</p>{/if}
-							<dl class="vals">
-								<div>
-									<dt>점수</dt>
-									<dd class="num">
-										{#if it.score != null}{scoreText(it.score)}<small>/100</small>{:else}<span
-												class="none">점수 없음</span
-											>{/if}
-									</dd>
 								</div>
-								<div>
-									<dt>실거래 중앙값</dt>
-									<dd class="num above">
-										{#if it.medPrice != null}<Money
-												value={it.medPrice * 1e4}
-												label="{it.name} 실거래 중앙값"
-											/>{:else}<span class="none">자료 없음</span>{/if}
-									</dd>
+								{#if sel === it.id}<p class="picked"><span>지도에서 선택</span></p>{/if}
+								{#if meta}<p class="meta">{meta}</p>{/if}
+								{#if it.address}<p class="meta addr" title={it.address}>{it.address}</p>{/if}
+								<dl class="vals">
+									<div>
+										<dt>점수</dt>
+										<dd class="num">
+											{#if it.score != null}{scoreText(it.score)}<small>/100</small>{:else}<span
+													class="none">점수 없음</span
+												>{/if}
+										</dd>
+									</div>
+									<div>
+										<dt>실거래 중앙값</dt>
+										<dd class="num above">
+											{#if it.medPrice != null}<Money
+													value={it.medPrice * 1e4}
+													label="{it.name} 실거래 중앙값"
+												/>{:else}<span class="none">자료 없음</span>{/if}
+										</dd>
+									</div>
+								</dl>
+								{#if it.priceAsOf}<p class="asof">{it.priceAsOf} 기준</p>{/if}
+								<div class="acts above">
+									{#if isLocated(it)}
+										<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- 주소는 page의 href()가 resolve('/(app)/realestate')에 ?tab을 붙여 만든 것 -->
+										<a class="map btn preset-tonal-primary" href={mapHref(it.id)}
+											>지도에서 위치 보기</a
+										>
+									{/if}
+									{#if isAllowedMapLink(it.naverUrl)}
+										<a
+											class="ext btn text-muted hover:preset-tonal"
+											href={it.naverUrl}
+											target="_blank"
+											rel="noopener noreferrer external"
+											>네이버 지도<ExternalLink size={15} aria-hidden="true" /><span class="sr-only"
+												>({it.name}, 새 창)</span
+											></a
+										>
+									{/if}
 								</div>
-							</dl>
-							{#if it.priceAsOf}<p class="asof">{it.priceAsOf} 기준</p>{/if}
-							<div class="acts above">
-								{#if isLocated(it)}
-									<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- 주소는 page의 href()가 resolve('/(app)/realestate')에 ?tab을 붙여 만든 것 -->
-									<a class="map btn preset-tonal-primary" href={mapHref(it.id)}
-										>지도에서 위치 보기</a
-									>
-								{/if}
-								{#if isAllowedMapLink(it.naverUrl)}
-									<a
-										class="ext btn text-muted hover:preset-tonal"
-										href={it.naverUrl}
-										target="_blank"
-										rel="noopener noreferrer external"
-										>네이버 지도<ExternalLink size={15} aria-hidden="true" /><span class="sr-only"
-											>({it.name}, 새 창)</span
-										></a
-									>
-								{/if}
-							</div>
-						</article>
-					</li>
-				{/each}
-			</ul>
+							</article>
+						</li>
+					{/each}
+				</ul>
+			</ScrollBox>
 		</section>
 	{/each}
 {/if}

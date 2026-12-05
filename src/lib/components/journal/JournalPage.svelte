@@ -1,4 +1,8 @@
 <script lang="ts">
+	import ScrollBox from '$lib/components/ui/ScrollBox.svelte';
+	import JournalNav from './JournalNav.svelte';
+	import ContextChip, { type ChipGroup } from '$lib/components/ui/ContextChip.svelte';
+	import TabLoading from '$lib/components/ui/TabLoading.svelte';
 	/**
 	 * FE-06 매매일지 화면(`/journal`과 `/journal/[id]`가 같은 컴포넌트를 쓴다).
 	 *
@@ -105,6 +109,7 @@
 	// 다음 누름도 서버가 확정한 data.query가 아니라 지금 보이는 값(shown) 위에 쌓는다(연속 탭에서 앞 선택이 사라지지 않게).
 	// 이동이 끝나면(성공·실패·대체) pending을 비워 data.query를 따른다.
 	let pending = $state<Partial<JournalQuery> | null>(null);
+	let navFailed = $state<{ next: Partial<JournalQuery>; replace: boolean } | null>(null);
 	let shown = $derived<JournalQuery>({ ...data.query, ...pending });
 	/** 목록을 다시 받는 중이고 BUSY_AFTER_MS를 넘겼다(결과 건수 줄에 진행 표시) */
 	let slow = $state(false);
@@ -142,7 +147,12 @@
 			done();
 			if (my === seq) clearPending();
 		};
-		nav.then(settle, settle);
+		navFailed = null;
+		nav.then(settle, () => {
+			// t484: 실패하면 목록 칸 안에 오류 + 다시 시도
+			if (my === seq) navFailed = { next, replace };
+			settle();
+		});
 	}
 
 	let tickerOptions = $derived(
@@ -177,6 +187,12 @@
 
 	/** 시트가 닫히는 동안(inert) 꼬리가 비어 줄어들지 않게 마지막으로 열렸던 항목을 유지 */
 	let footItem = $state<JournalItem | null>(null);
+	let panelBody = $state<HTMLDivElement>();
+	// t485: 다른 일지로 옮기면 패널 본문을 맨 위로
+	$effect(() => {
+		void selected?.id;
+		if (panelBody) panelBody.scrollTop = 0;
+	});
 	$effect(() => {
 		if (selected) footItem = selected;
 	});
@@ -275,6 +291,48 @@
 			(data.journal.totalPages > 1 ? ` · ${data.journal.page}/${data.journal.totalPages}쪽` : '')
 	);
 
+	// t487: 필터 줄이 스크롤로 사라지면 위에 뜨는 컨텍스트 칩(같은 navigate로 바꾼다)
+	let toolbarEl = $state<HTMLDivElement>();
+	let chipGroups = $derived<ChipGroup[]>([
+		{
+			label: '보기',
+			options: VIEW_OPTIONS.map((o) => ({
+				id: o.value,
+				label: o.label,
+				active: shown.view === o.value,
+				onpick: () => navigate({ view: o.value })
+			}))
+		},
+		{
+			label: '구분',
+			options: [
+				{ id: 'all', label: '전체', active: !shown.type, onpick: () => navigate({ type: '' }) },
+				...JOURNAL_TYPES.map((t) => ({
+					id: t,
+					label: JOURNAL_TYPE_LABEL[t],
+					active: shown.type === t,
+					onpick: () => navigate({ type: t })
+				}))
+			]
+		},
+		{
+			label: '종목',
+			options: [
+				{
+					id: 'all',
+					label: '모든 종목',
+					active: !shown.ticker,
+					onpick: () => navigate({ ticker: '' })
+				},
+				...tickerChoices.map((o) => ({
+					id: o.value,
+					label: o.label,
+					active: shown.ticker === o.value,
+					onpick: () => navigate({ ticker: o.value })
+				}))
+			]
+		}
+	]);
 	function pickType(e: MouseEvent, t: JournalQuery['type']) {
 		e.preventDefault();
 		navigate({ type: t });
@@ -291,7 +349,9 @@
 
 <svelte:head><title>매매일지 · MO_WA</title></svelte:head>
 
-<div class="toolbar">
+<ContextChip watch={toolbarEl} groups={chipGroups} label="매매일지 보기" />
+
+<div class="toolbar" bind:this={toolbarEl}>
 	<div class="row">
 		<div class="grow">
 			<SearchBox
@@ -381,7 +441,16 @@
 
 <div class="split" class:with-panel={pc.current}>
 	<div class="main">
-		{#if data.error}
+		{#if navFailed}
+			<ErrorState
+				title="목록을 불러오지 못했어요"
+				desc="네트워크 상태를 확인하고 다시 시도해 주세요."
+				onretry={() => navFailed && navigate(navFailed.next, navFailed.replace)}
+			/>
+		{:else if slow}
+			<!-- t484: 필터·종목을 바꾸면 버튼은 바로 바뀌고, 새 목록이 올 때까지 이 칸에 진행 표시 -->
+			<TabLoading label="일지 목록 불러오는 중" />
+		{:else if data.error}
 			<ErrorState desc="잠시 후 다시 시도해 주세요." />
 		{:else if items.length === 0}
 			<EmptyState
@@ -401,7 +470,9 @@
 		{:else if shown.view === 'tb'}
 			<JournalTable {items} {names} onopen={open} />
 		{:else}
-			<JournalTimeline {items} {selectedId} {names} onopen={open} />
+			<ScrollBox label="일지 타임라인" bg="var(--color-canvas)" testid="journal-scroll">
+				<JournalTimeline {items} {selectedId} {names} onopen={open} />
+			</ScrollBox>
 		{/if}
 
 		{#if data.journal.totalPages > 1}
@@ -426,21 +497,36 @@
 	{#if pc.current}
 		<aside class="panel" aria-label="일지 상세" data-testid="journal-panel">
 			{#if selected}
-				<JournalDetail
-					item={selected}
-					report={selectedReport}
-					{position}
-					prev={nb.prev}
-					next={nb.next}
-					onprev={() => move(nb.prev)}
-					onnext={() => move(nb.next)}
-					onedit={() => openForm(selected)}
-					onarchive={() => (archiveTarget = selected)}
-					{names}
-				/>
-				<button type="button" class="close btn text-muted btn-sm hover:preset-tonal" onclick={close}
-					>닫기</button
-				>
+				<div class="pbody" bind:this={panelBody}>
+					<JournalDetail
+						item={selected}
+						report={selectedReport}
+						{position}
+						prev={nb.prev}
+						next={nb.next}
+						onprev={() => move(nb.prev)}
+						onnext={() => move(nb.next)}
+						onedit={() => openForm(selected)}
+						onarchive={() => (archiveTarget = selected)}
+						navInBody={false}
+						{names}
+					/>
+					<button
+						type="button"
+						class="close btn text-muted btn-sm hover:preset-tonal"
+						onclick={close}>닫기</button
+					>
+				</div>
+				<!-- t485: 이전·다음·위치는 패널 아래 고정(위 구분선), 본문만 스크롤 -->
+				<div class="pfoot">
+					<JournalNav
+						{position}
+						prev={nb.prev}
+						next={nb.next}
+						onprev={() => move(nb.prev)}
+						onnext={() => move(nb.next)}
+					/>
+				</div>
 			{:else}
 				<p class="muted">일지를 고르면 여기에 자세히 보여요.</p>
 			{/if}
@@ -455,6 +541,8 @@
 		variant="full"
 		title="일지 상세"
 		backLabel="목록으로"
+		tocKind="panel"
+		resetKey={selected?.id}
 	>
 		{#if selected}
 			<JournalDetail
@@ -468,12 +556,22 @@
 				onedit={() => openForm(selected)}
 				onarchive={() => (archiveTarget = selected)}
 				actions={false}
+				navInBody={false}
 				{names}
 			/>
 		{/if}
 		{#snippet footer()}
-			<!-- 수정·보관은 본문이 아니라 꼬리에 고정(DS v1.7.7). 동작은 PC 우측 패널과 같다. -->
+			<!-- t485: 이전·다음·위치는 본문 아래 고정 칸(위 구분선). 수정·보관은 그 아래 꼬리(DS v1.7.7). -->
 			{#if footItem}
+				<div class="sfnav">
+					<JournalNav
+						{position}
+						prev={nb.prev}
+						next={nb.next}
+						onprev={() => move(nb.prev)}
+						onnext={() => move(nb.next)}
+					/>
+				</div>
 				<button
 					type="button"
 					class="btn preset-outlined-surface-500"
@@ -629,12 +727,37 @@
 		position: sticky;
 		top: 16px;
 		max-height: calc(100dvh - 32px);
-		overflow: auto;
+		display: flex;
+		flex-direction: column;
+		overflow: hidden;
 		background: var(--color-surface);
 		border: 1px solid var(--color-card-line, var(--color-line));
 		border-radius: var(--radius-md);
 		box-shadow: var(--shadow-card);
+	}
+	.panel > .muted {
 		padding: 16px;
+	}
+	/* t485: 본문만 스크롤, 이전·다음 줄은 아래 고정 + 위 1px 구분선 */
+	.pbody {
+		flex: 1 1 auto;
+		min-height: 0;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		padding: 16px;
+	}
+	.pfoot {
+		flex: none;
+		padding: 8px 12px;
+		border-top: 1px solid var(--color-line);
+		background: var(--color-surface);
+	}
+	.sfnav {
+		flex: 0 0 calc(100% + 32px);
+		margin: -12px -16px 4px;
+		padding: 8px 12px;
+		border-top: 1px solid var(--color-line);
+		border-bottom: 1px solid var(--color-line);
 	}
 	.panel .close {
 		margin-top: 8px;

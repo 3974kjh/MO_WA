@@ -84,6 +84,10 @@
 {/if}
 
 <style>
+	/* t482: 작게 떠오름 */
+	.popover {
+		animation: mw-pop-in var(--mw-dur-2) var(--mw-ease-out) both;
+	}
 	.popover {
 		position: absolute;
 		z-index: 90;

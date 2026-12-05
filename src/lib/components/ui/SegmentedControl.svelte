@@ -1,4 +1,5 @@
 <script lang="ts" generics="V extends string">
+	import { slideIndicator } from '$lib/actions/slideIndicator';
 	let {
 		options,
 		value,
@@ -20,7 +21,7 @@
 	}
 </script>
 
-<div class="seg" role="group" aria-label={ariaLabel}>
+<div class="seg" role="group" aria-label={ariaLabel} use:slideIndicator={'pill'}>
 	{#each options as o (o.value)}
 		<button
 			type={name ? 'submit' : 'button'}
@@ -55,6 +56,9 @@
 		color: var(--color-accent);
 		font-weight: 700;
 		box-shadow: var(--shadow-card);
+	}
+	button:not([aria-pressed='true']):hover {
+		color: var(--color-text);
 	}
 	@media (pointer: coarse) {
 		button {

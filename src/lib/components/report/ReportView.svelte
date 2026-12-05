@@ -11,6 +11,7 @@
 	import { PLAIN_TRUNCATED_NOTE } from '$lib/markdown/plainNote';
 	import type { ReportMode, SanitizedHtml } from '$lib/markdown/types';
 	import { visualizeReport } from '$lib/markdown/visualize';
+	import { tintUpDown } from '$lib/format/updown';
 	import { releaseDiagrams } from '$lib/diagram/svg';
 
 	let {
@@ -37,6 +38,11 @@
 			visualizeReport(node);
 		} catch {
 			// 원래 본문 그대로
+		}
+		try {
+			tintUpDown(node); // t482: 글 속 오르내림 값 빨강·파랑
+		} catch {
+			// 색 없이 그대로
 		}
 		// 흐름도 폭 관찰 끊기(본문이 바뀌면 {#key}로 새 노드가 생긴다)
 		return { destroy: () => releaseDiagrams(node) };
@@ -119,12 +125,14 @@
 	.part :global(h3) {
 		font-size: var(--text-lg);
 		font-weight: 700;
+		color: var(--color-accent);
 		margin: 28px 0 8px;
 		scroll-margin-top: 84px;
 	}
 	.part :global(h4) {
 		font-size: var(--text-base);
 		font-weight: 700;
+		color: var(--color-label);
 		margin: 20px 0 6px;
 	}
 	.part :global(p) {
@@ -144,9 +152,21 @@
 	.part :global(li) {
 		margin: 4px 0;
 	}
+	/* t482: 굵은 글자는 강조색(링크보다 짙은 틸·밑줄 없음). 링크·배지·오르내림 안의 굵은 글자는 그 색을 따른다 */
 	.part :global(strong),
 	.part :global(b) {
 		font-weight: 700;
+		color: var(--color-emph);
+	}
+	.part :global(a strong),
+	.part :global(a b),
+	.part :global(.up strong),
+	.part :global(.down strong),
+	.part :global(.mw-up strong),
+	.part :global(.mw-down strong),
+	.part :global(.bd strong),
+	.part :global(.callout strong) {
+		color: inherit;
 	}
 	.part :global(a) {
 		color: var(--color-accent);
@@ -228,6 +248,14 @@
 	}
 	.part :global(.tbl th) {
 		background: var(--color-surface-2);
+		font-weight: 700;
+		color: var(--color-label);
+	}
+	/* 표 첫 열(항목 이름)은 굵게, 숫자 칸은 600 */
+	.part :global(.tbl td:first-child) {
+		font-weight: 600;
+	}
+	.part :global(.tbl td.num) {
 		font-weight: 600;
 	}
 	.part :global(.tbl [align='right']) {
@@ -429,11 +457,20 @@
 		line-height: 1.4;
 		color: var(--color-muted);
 	}
+	.part :global(.k-l) {
+		color: var(--color-label);
+		font-weight: 600;
+	}
 	.part :global(.k-v) {
 		font-size: var(--text-xl);
 		font-weight: 700;
 		line-height: 1.3;
 		font-family: var(--font-num);
+		font-variant-numeric: tabular-nums;
+	}
+	.part :global(.mw-up),
+	.part :global(.mw-down) {
+		font-weight: 700;
 		font-variant-numeric: tabular-nums;
 	}
 	.part :global(.up) {
@@ -714,6 +751,7 @@
 	.part :global(.vz-card-t) {
 		font-weight: 700;
 		line-height: 1.45;
+		color: var(--color-label);
 	}
 	.part :global(.vz-card-d) {
 		font-size: var(--text-base);
@@ -731,7 +769,7 @@
 	.part :global(.vz-cards.kpi .vz-card-t) {
 		font-size: var(--text-sm);
 		font-weight: 600;
-		color: var(--color-muted);
+		color: var(--color-label);
 	}
 	.part :global(.vz-cards.kpi .vz-card-d) {
 		font-size: var(--text-lg);
@@ -837,7 +875,7 @@
 	.part :global(.vz-tl-d) {
 		font-size: var(--text-sm);
 		font-weight: 700;
-		color: var(--color-muted);
+		color: var(--color-info);
 		font-variant-numeric: tabular-nums;
 		white-space: nowrap;
 	}

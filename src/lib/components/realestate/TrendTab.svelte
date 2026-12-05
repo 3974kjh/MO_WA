@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ScrollBox from '$lib/components/ui/ScrollBox.svelte';
 	/**
 	 * 시세 동향 탭: 출처(부동산원·KB) · 주기(주간·월간) · 지표(매매·전세·매수우위)를 링크로 바꿔 가며 본다(주소 `?src&cad&metric`).
 	 * 위 칸: 서울·경기·인천 최근 값(크게) + 직전 값. 아래 표: 지역 × 최근 기준일(최신 먼저). 색은 회색과 강조색 하나만.
@@ -7,12 +8,16 @@
 	import Card from '$lib/components/ui/Card.svelte';
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import ErrorState from '$lib/components/ui/ErrorState.svelte';
+	import type { ChipGroup } from '$lib/components/ui/ContextChip.svelte';
+	import TabLoading from '$lib/components/ui/TabLoading.svelte';
+	import { createTabNav, isPlainClick } from '$lib/nav/tabNav.svelte';
 	import {
 		TREND_CADENCES,
 		TREND_METRICS,
 		TREND_SOURCES,
 		formatTrendValue,
 		metricsFor,
+		normalizeTrendQuery,
 		shortDay,
 		trendHref,
 		type TrendModel,
@@ -23,8 +28,14 @@
 		trend,
 		query,
 		error,
-		onretry
+		onretry,
+		onchips,
+		ctlEl = $bindable()
 	}: {
+		/** t487: 부모의 컨텍스트 칩이 쓸 선택지(같은 pick 동작)를 알린다 */
+		onchips?: (groups: ChipGroup[]) => void;
+		/** t487: 선택 줄(칩이 사라짐을 지켜본다) */
+		ctlEl?: HTMLElement;
 		trend: TrendModel | null;
 		query: TrendQuery;
 		error: string | null;
@@ -32,10 +43,27 @@
 	} = $props();
 
 	const base = resolve('/(app)/realestate');
-	const href = (o: Partial<TrendQuery>) => trendHref(base, { ...query, ...o });
-	let metrics = $derived(
-		TREND_METRICS.filter((m) => metricsFor(query.src, query.cad).includes(m.id))
-	);
+	/** t484: 고르면 버튼은 바로 바뀌고 표 자리는 진행 표시 → 도착하면 그림(이미 본 조합은 캐시로 바로) */
+	let pq = $state<TrendQuery | null>(null);
+	const nav = createTabNav<TrendModel | null>({
+		key: () => trendHref(base, query),
+		data: () => trend
+	});
+	let aq = $derived(nav.pending || nav.failed ? (pq ?? query) : query);
+	let vtrend = $derived(nav.pending ? nav.cachedView : trend);
+	const href = (o: Partial<TrendQuery>) => trendHref(base, { ...aq, ...o });
+	function pick(e: MouseEvent, o: Partial<TrendQuery>) {
+		if (!isPlainClick(e)) return;
+		e.preventDefault();
+		choose(o);
+	}
+	function choose(o: Partial<TrendQuery>) {
+		const q = normalizeTrendQuery({ ...aq, ...o });
+		pq = q;
+		const h = trendHref(base, q);
+		void nav.go(h, h);
+	}
+	let metrics = $derived(TREND_METRICS.filter((m) => metricsFor(aq.src, aq.cad).includes(m.id)));
 	let weekly = $derived(query.cad === 'weekly');
 	let prevWord = $derived(weekly ? '전주' : '전월');
 	let unitNote = $derived(
@@ -43,37 +71,87 @@
 			? '지수 · 100 미만이면 매도자 우위(KB 정의)'
 			: `${prevWord} 대비 변동률(%)`
 	);
+	$effect(() => {
+		onchips?.([
+			{
+				label: '출처',
+				options: TREND_SOURCES.map((x) => ({
+					id: x.id,
+					label: x.label,
+					active: aq.src === x.id,
+					onpick: () => choose({ src: x.id })
+				}))
+			},
+			{
+				label: '주기',
+				options: TREND_CADENCES.map((x) => ({
+					id: x.id,
+					label: x.label,
+					active: aq.cad === x.id,
+					onpick: () => choose({ cad: x.id })
+				}))
+			},
+			{
+				label: '지표',
+				options: metrics.map((x) => ({
+					id: x.id,
+					label: x.label,
+					active: aq.metric === x.id,
+					onpick: () => choose({ metric: x.id })
+				}))
+			}
+		]);
+	});
 </script>
 
 <div class="wrap" data-testid="re-trend-tab">
-	<div class="ctl">
+	<div class="ctl" bind:this={ctlEl}>
 		<nav class="seg" aria-label="출처">
 			{#each TREND_SOURCES as s (s.id)}
-				<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolve('/(app)/realestate')에 쿼리만 붙인 주소 -->
-				<a href={href({ src: s.id })} aria-current={query.src === s.id ? 'true' : undefined}
-					>{s.label}</a
+				<!-- eslint-disable svelte/no-navigation-without-resolve -- resolve('/(app)/realestate')에 쿼리만 붙인 주소 -->
+				<a
+					href={href({ src: s.id })}
+					aria-current={aq.src === s.id ? 'true' : undefined}
+					onclick={(e) => pick(e, { src: s.id })}>{s.label}</a
 				>
+				<!-- eslint-enable svelte/no-navigation-without-resolve -->
 			{/each}
 		</nav>
 		<nav class="seg" aria-label="주기">
 			{#each TREND_CADENCES as c (c.id)}
-				<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- 위와 같음 -->
-				<a href={href({ cad: c.id })} aria-current={query.cad === c.id ? 'true' : undefined}
-					>{c.label}</a
+				<!-- eslint-disable svelte/no-navigation-without-resolve -- 위와 같음 -->
+				<a
+					href={href({ cad: c.id })}
+					aria-current={aq.cad === c.id ? 'true' : undefined}
+					onclick={(e) => pick(e, { cad: c.id })}>{c.label}</a
 				>
+				<!-- eslint-enable svelte/no-navigation-without-resolve -->
 			{/each}
 		</nav>
 		<nav class="seg" aria-label="지표">
 			{#each metrics as m (m.id)}
-				<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- 위와 같음 -->
-				<a href={href({ metric: m.id })} aria-current={query.metric === m.id ? 'true' : undefined}
-					>{m.label}</a
+				<!-- eslint-disable svelte/no-navigation-without-resolve -- 위와 같음 -->
+				<a
+					href={href({ metric: m.id })}
+					aria-current={aq.metric === m.id ? 'true' : undefined}
+					onclick={(e) => pick(e, { metric: m.id })}>{m.label}</a
 				>
+				<!-- eslint-enable svelte/no-navigation-without-resolve -->
 			{/each}
 		</nav>
 	</div>
 
-	{#if error}
+	{#if nav.failed}
+		<Card>
+			<ErrorState
+				title="시세 자료를 불러오지 못했어요"
+				desc="네트워크 상태를 확인하고 다시 시도해 주세요."
+				onretry={() => nav.retry()}
+			/>
+		</Card>
+	{:else if nav.loading}
+		<TabLoading label="시세 동향 불러오는 중" />
+	{:else if error}
 		<Card>
 			<ErrorState
 				title="시세 자료를 불러오지 못했어요"
@@ -81,7 +159,7 @@
 				{onretry}
 			/>
 		</Card>
-	{:else if !trend || trend.rows.length === 0}
+	{:else if !vtrend || vtrend.rows.length === 0}
 		<Card>
 			<EmptyState
 				icon="🗂"
@@ -91,14 +169,14 @@
 		</Card>
 	{:else}
 		<p class="meta text-sm" data-testid="re-trend-meta">
-			<span class="num">기준일 {shortDay(trend.asOf)}</span>
-			{#if trend.publishedAt}<span class="num"> · 발표 {shortDay(trend.publishedAt)}</span>{/if}
+			<span class="num">기준일 {shortDay(vtrend.asOf)}</span>
+			{#if vtrend.publishedAt}<span class="num"> · 발표 {shortDay(vtrend.publishedAt)}</span>{/if}
 			<span> · {unitNote}</span>
 		</p>
 
-		{#if trend.tiles.length}
+		{#if vtrend.tiles.length}
 			<div class="tiles" data-testid="re-trend-tiles">
-				{#each trend.tiles as t (t.region)}
+				{#each vtrend.tiles as t (t.region)}
 					<div class="tile">
 						<div class="tl">{t.region}</div>
 						<div class="tv num">{formatTrendValue(query.metric, t.value)}</div>
@@ -109,19 +187,19 @@
 		{/if}
 
 		<Card flush>
-			<div class="scroll">
+			<ScrollBox label="시세 추이 표">
 				<table data-testid="re-trend-table">
 					<caption class="sr-only">지역별 {unitNote}, 최근 기준일부터</caption>
 					<thead>
 						<tr>
 							<th scope="col" class="rg">지역</th>
-							{#each trend.columns as c, i (c.asOf)}
+							{#each vtrend.columns as c, i (c.asOf)}
 								<th scope="col" class="num" class:cur={i === 0}>{shortDay(c.asOf)}</th>
 							{/each}
 						</tr>
 					</thead>
 					<tbody>
-						{#each trend.rows as r (r.region)}
+						{#each vtrend.rows as r (r.region)}
 							<tr class:sido={r.sido}>
 								<th scope="row" class="rg">{r.region}</th>
 								{#each r.cells as v, i (i)}
@@ -131,15 +209,15 @@
 						{/each}
 					</tbody>
 				</table>
-			</div>
+			</ScrollBox>
 		</Card>
 
-		{#if trend.links.length}
+		{#if vtrend.links.length}
 			<p class="src text-xs" data-testid="re-trend-links">
 				출처(기사 인용 포함):
-				{#each trend.links as l, i (l.href)}
+				{#each vtrend.links as l, i (l.href)}
 					{#if i > 0},
-					{/if}<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- 외부 기사 주소: trend.ts safeHttpUrl이 http(s)만 통과시킨 값 --><a
+					{/if}<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- 외부 기사 주소: vtrend.ts safeHttpUrl이 http(s)만 통과시킨 값 --><a
 						href={l.href}
 						target="_blank"
 						rel="noopener noreferrer">{l.host}</a
@@ -228,9 +306,6 @@
 			font-size: var(--text-2xl);
 			line-height: var(--text-2xl--line-height);
 		}
-	}
-	.scroll {
-		overflow-x: auto;
 	}
 	table {
 		width: 100%;

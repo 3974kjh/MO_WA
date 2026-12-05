@@ -1,4 +1,6 @@
 <script lang="ts">
+	import ScrollBox from '$lib/components/ui/ScrollBox.svelte';
+	import UpDownText from '$lib/components/ui/UpDownText.svelte';
 	/**
 	 * 오늘 브리핑 탭: 가장 최근 1건은 헤드라인·요약으로, 나머지는 월별 날짜 목록으로(제목·요약만, 본문 없음).
 	 * 최신 브리핑이 오늘 것이 아니면 그렇게 알려 준다(어제 것을 오늘 것처럼 보이지 않게).
@@ -81,7 +83,7 @@
 			{/if}
 			{#if summaryLines.length}
 				<ul class="summary" aria-label="요약">
-					{#each summaryLines as line, i (i)}<li>{line}</li>{/each}
+					{#each summaryLines as line, i (i)}<li><UpDownText text={line} /></li>{/each}
 				</ul>
 			{/if}
 			<div class="actions">
@@ -100,15 +102,17 @@
 
 		{#if rest.length}
 			<div data-testid="re-brief-list">
-				<MonthGroupList {groups} itemKey={(it) => it.id}>
-					{#snippet item(it: Item)}
-						<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- href()가 resolve()로 만든 주소 -->
-						<a class="row" href={href(it)}>
-							<span class="d num">{shortBriefingDate(it.report_date)}</span>
-							<span class="t">{headlineText(it.headline, it.summary).text}</span>
-						</a>
-					{/snippet}
-				</MonthGroupList>
+				<ScrollBox label="부동산 브리핑 목록" bg="var(--color-canvas)">
+					<MonthGroupList {groups} itemKey={(it) => it.id} contained>
+						{#snippet item(it: Item)}
+							<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- href()가 resolve()로 만든 주소 -->
+							<a class="row" href={href(it)}>
+								<span class="d num">{shortBriefingDate(it.report_date)}</span>
+								<span class="t">{headlineText(it.headline, it.summary).text}</span>
+							</a>
+						{/snippet}
+					</MonthGroupList>
+				</ScrollBox>
 			</div>
 		{/if}
 	</div>

@@ -10,6 +10,7 @@
 	import type { Col } from './types';
 	import { resolveMobileMode, type MobileMode } from './dataTableMode';
 	import LoadingShimmer from './LoadingShimmer.svelte';
+	import { vscroll } from '$lib/actions/vscroll';
 
 	let {
 		columns,
@@ -22,8 +23,11 @@
 		rowLabel,
 		onrowclick,
 		empty,
-		loading = false
+		loading = false,
+		contained = true
 	}: {
+		/** t486: 표 안에서만 세로 스크롤(머리 고정 · 화면 높이 기준 최대 높이 · 위/아래 페이드). false면 예전처럼 다 펼침 */
+		contained?: boolean;
 		columns: Col<T>[];
 		rows: T[];
 		mobile?: MobileMode | 'auto';
@@ -70,11 +74,18 @@
 
 <div
 	class="tbl-outer"
+	class:mw-sbx={contained}
 	class:hint={canScrollRight && (mode === 'scroll' || nowrap)}
 	data-mode={mode}
 	data-nowrap={nowrap ? '' : undefined}
 >
-	<div class="tbl-wrap table-wrap" bind:this={wrap} onscroll={updateHint}>
+	<div
+		class="tbl-wrap table-wrap"
+		class:mw-sbx-in={contained}
+		bind:this={wrap}
+		onscroll={updateHint}
+		use:vscroll={caption ?? '표'}
+	>
 		<table
 			class="tbl table {mode}"
 			class:sticky-first={stickyFirst}
@@ -126,6 +137,10 @@
 			</tbody>
 		</table>
 	</div>
+	{#if contained}
+		<span class="mw-sbx-f t" aria-hidden="true"></span>
+		<span class="mw-sbx-f b" aria-hidden="true"></span>
+	{/if}
 </div>
 
 <style>

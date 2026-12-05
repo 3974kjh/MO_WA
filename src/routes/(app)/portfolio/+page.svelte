@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { slideIndicator } from '$lib/actions/slideIndicator';
 	/**
 	 * 포트폴리오 `/portfolio` — FE-05 지표 4·보유/매수 계획 표·자산 비중·수익률 막대 + FE-07 변경 요청(#queue).
 	 * 시안 `screens/portfolio.html`·`screens/approval-override.html`. 시안의 상태 고정 버튼·안내줄·상태 범례·샘플 데이터는 넣지 않는다.
@@ -635,7 +636,7 @@
 		/>
 	</div>
 
-	<nav class="tabs" aria-label="포트폴리오 구역">
+	<nav class="tabs" aria-label="포트폴리오 구역" use:slideIndicator={'bar'}>
 		<a href="#holdings" aria-current={section === 'holdings'} onclick={() => (section = 'holdings')}
 			>보유·매수 계획</a
 		>
@@ -977,6 +978,18 @@
 		color: var(--color-accent);
 		font-weight: 700;
 		border-bottom-color: var(--color-accent);
+	}
+	/* t487: 구역 탭(같은 화면 안 이동)은 칩 대신 상단바 아래에 붙어 늘 보인다 — 지금 구역이 항상 보이고 바로 바꿀 수 있다 */
+	.tabs {
+		position: sticky;
+		top: var(--size-topbar);
+		z-index: 6;
+		background: var(--color-canvas);
+	}
+	@media (max-width: 639px) {
+		.tabs {
+			top: var(--size-topbar-m);
+		}
 	}
 	.tabs a:hover {
 		color: var(--color-text);

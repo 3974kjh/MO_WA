@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { TONE_COLOR, trendTone } from '$lib/charts/layout';
 	/**
 	 * FE-11 `/stocks/[ticker]` 상세(시안 design/screens/stock-detail.html, DS §7-15). 표시 전용 — 이 화면에서
 	 * 보유 기록·감시 가격을 고치지 않는다(원칙 5). 카드별 오류는 그 카드에만 보인다.
@@ -709,7 +710,14 @@
 		height={260}
 		props={{
 			labels: pts.map((s) => shortDate(s.as_of) ?? s.as_of),
-			series: [{ name: '종가', values: pts.map((s) => s.close), color: 'var(--color-chart-1)' }],
+			// t482: 기간 등락으로 선 색(상승 빨강·하락 파랑·보합 회색)
+			series: [
+				{
+					name: '종가',
+					values: pts.map((s) => s.close),
+					color: TONE_COLOR[trendTone(pts.map((s) => s.close))]
+				}
+			],
 			ariaLabel: `${data.instrument.name} 종가 추이`,
 			area: true,
 			digits: ccy === 'USD' ? 2 : 0,
@@ -878,7 +886,8 @@
 					<span class="hint num">
 						{#if prev?.target_price != null && x.target_price != null && prev.target_price !== x.target_price}
 							이전 {unitPrice(prev.target_price, x.currency)}
-							{x.target_price < prev.target_price ? '▼ 하향' : '▲ 상향'} ·
+							{#if x.target_price < prev.target_price}<span class="mw-down">▼ 하향</span
+								>{:else}<span class="mw-up">▲ 상향</span>{/if} ·
 						{/if}의견 {OPINION[x.opinion]}{#if x.note}
 							· {x.note}{/if}
 					</span>

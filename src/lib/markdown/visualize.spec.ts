@@ -41,7 +41,8 @@ describe('visualize.ts·diagram: HTML 문자열 해석 금지', () => {
 				'text',
 				'circle',
 				'g',
-				'line'
+				'line',
+				'tspan'
 			]).toContain(t);
 		// 동적 속성 이름 금지: setAttribute(k, …)는 el()의 Object.entries(고정 키 객체) 한 곳만
 		expect([...src.matchAll(/\.setAttribute\(/g)]).toHaveLength(2);

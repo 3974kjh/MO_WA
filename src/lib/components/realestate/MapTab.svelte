@@ -100,6 +100,9 @@
 	let live = $state('');
 	let mapApi = $state<MapApi>();
 	let barEl = $state<HTMLDivElement>();
+	let topEl = $state<HTMLDivElement>();
+	let listEl = $state<HTMLDivElement>();
+	let rootEl = $state<HTMLDivElement>();
 	/** 지도 준비 전에 들어온 이동 요청(카드 → 지도). 준비되면 한 번 실행하고 비운다 */
 	// svelte-ignore state_referenced_locally
 	let pendingArrive = $state<string | null>(arrive && picked ? picked : null);
@@ -399,6 +402,24 @@
 			return () => window.removeEventListener('resize', measure);
 		}
 	});
+	// t483: 단지 목록은 목록 안에서만 스크롤 — 목록 칸이 문서에서 시작하는 높이(위 요소 합)를 재서
+	// 칸 높이 = 100dvh − 그 높이 − 바닥 여백(CSS). 위 요소(전환 바·범례·기준 문구) 크기가 바뀌면 다시 잰다.
+	function measureList() {
+		if (!listEl || !rootEl) return;
+		const off = Math.round(listEl.getBoundingClientRect().top + window.scrollY);
+		rootEl.style.setProperty('--rm-list-off', `${off}px`);
+	}
+	$effect(() => {
+		if (!listEl || !rootEl) return;
+		measureList();
+		const ro = new ResizeObserver(() => measureList());
+		for (const el of [barEl, topEl]) if (el) ro.observe(el);
+		window.addEventListener('resize', measureList);
+		return () => {
+			ro.disconnect();
+			window.removeEventListener('resize', measureList);
+		};
+	});
 	onMount(() => () => {
 		document.documentElement.classList.remove('rm-lock');
 		document.documentElement.style.removeProperty('--rm-top');
@@ -415,20 +436,13 @@
 
 <div
 	class="rm"
+	bind:this={rootEl}
 	data-view={effView}
 	data-fallback={fallback ? '1' : undefined}
 	data-legend={legendOpen ? 'open' : undefined}
 	data-state={failReason ?? mapStatus}
 >
 	<a class="skip" href="#re-list">지도 건너뛰고 단지 목록으로</a>
-	<div class="re-top">
-		<p class="asof" data-testid="re-asof" aria-label="데이터 기준 시각">
-			<b>단지 위치</b> 지도 {located.length}곳{#if nogeo.length}
-				{sep}위치 정보 없음 {nogeo.length}곳{/if}{#if asOfText}
-				{sep}<b>가격</b> {asOfText}{/if}
-		</p>
-	</div>
-
 	<div class="rm-bar" bind:this={barEl}>
 		<div class="seg rm-seg" role="group" aria-label="보기 방식">
 			<button type="button" aria-pressed={effView === 'list'} onclick={() => setView('list')}
@@ -450,6 +464,14 @@
 		<div id="rm-legend" class="rm-legwrap">
 			<MapLegend {counts} {hidden} ontoggle={toggleTier} />
 		</div>
+	</div>
+
+	<div class="re-top" bind:this={topEl}>
+		<p class="asof" data-testid="re-asof" aria-label="데이터 기준 시각">
+			<b>단지 위치</b> 지도 {located.length}곳{#if nogeo.length}
+				{sep}위치 정보 없음 {nogeo.length}곳{/if}{#if asOfText}
+				{sep}<b>가격</b> {asOfText}{/if}
+		</p>
 	</div>
 
 	<div class="rm-grid">
@@ -514,7 +536,7 @@
 				</p>
 			{/if}
 		</div>
-		<div class="rm-listcol">
+		<div class="rm-listcol" bind:this={listEl}>
 			<Card flush>
 				<div class="lh">
 					<h2 id="re-list" tabindex="-1">단지 목록</h2>
@@ -656,8 +678,29 @@
 		box-shadow: var(--shadow-card);
 		isolation: isolate;
 	}
+	/* t483: 목록 칸은 화면 아래(바닥 여백 위)까지 채우고 항목 영역(.lb)만 스크롤. 머리 '단지 목록'은 고정 */
 	.rm-listcol {
+		--rm-list-gap: 24px;
 		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		height: calc(100dvh - var(--rm-list-off, 260px) - var(--rm-list-gap));
+		min-height: 320px;
+	}
+	.rm-listcol > :global(.card) {
+		flex: 1 1 auto;
+		min-height: 0;
+		display: flex;
+		flex-direction: column;
+	}
+	.lh {
+		flex: none;
+	}
+	.lb {
+		flex: 1 1 auto;
+		min-height: 0;
+		overflow-y: auto;
+		overscroll-behavior: contain;
 	}
 	.lh {
 		display: flex;
@@ -684,6 +727,7 @@
 	}
 	.lb {
 		padding: 0 10px 8px;
+		scrollbar-gutter: stable;
 	}
 	.none {
 		text-align: center;
@@ -816,6 +860,9 @@
 	}
 	/* 모바일 <640: 목록 | 지도 전환, 지도 모드는 고정 높이 + 페이지 스크롤 없음 */
 	@media (max-width: 639px) {
+		.rm-listcol {
+			--rm-list-gap: calc(var(--size-tabbar) + var(--inset-b, 0px) + 12px);
+		}
 		.rm-bar {
 			display: grid;
 			grid-template-columns: minmax(0, 1fr) auto;

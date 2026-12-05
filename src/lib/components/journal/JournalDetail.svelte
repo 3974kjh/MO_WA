@@ -1,4 +1,5 @@
 <script lang="ts">
+	import JournalNav from './JournalNav.svelte';
 	/**
 	 * FE-06 일지 상세 본문(PC 우측 패널 · 태블릿 모달 · 모바일 전체 시트가 함께 쓴다).
 	 * 메모는 마크다운으로 렌더하지 않고 글자 그대로 보인다(렌더러·sanitize 경로를 쓰지 않음).
@@ -29,8 +30,11 @@
 		onarchive,
 		headingId,
 		actions = true,
+		navInBody = true,
 		names = NO_TICKER_NAMES
 	}: {
+		/** false면 이전·다음 줄을 본문에 그리지 않는다(바깥이 아래 고정 칸에 JournalNav를 둔다 — t485) */
+		navInBody?: boolean;
 		item: JournalItem;
 		report: ReportOption | null;
 		/** '3 / 30' — 목록 안에 있을 때만 */
@@ -59,23 +63,7 @@
 </script>
 
 <article class="detail" data-testid="journal-detail" data-id={item.id}>
-	<div class="nav">
-		<button
-			type="button"
-			class="btn text-muted btn-sm hover:preset-tonal"
-			disabled={!prev}
-			aria-label="이전 일지"
-			onclick={onprev}>‹ 이전</button
-		>
-		{#if position}<span class="pos num" data-testid="journal-position">{position}</span>{/if}
-		<button
-			type="button"
-			class="btn text-muted btn-sm hover:preset-tonal"
-			disabled={!next}
-			aria-label="다음 일지"
-			onclick={onnext}>다음 ›</button
-		>
-	</div>
+	{#if navInBody}<JournalNav {position} {prev} {next} {onprev} {onnext} />{/if}
 	<JournalKindBadges {item} state={false} {names} />
 	<h2 class="dp-title" id={headingId} data-toc="요약">{item.title}</h2>
 	<dl class="kv">
@@ -148,16 +136,6 @@
 		display: flex;
 		flex-direction: column;
 		gap: 10px;
-	}
-	.nav {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 8px;
-	}
-	.pos {
-		font-size: var(--text-sm);
-		color: var(--color-muted);
 	}
 	.dp-title {
 		font-size: var(--text-xl);

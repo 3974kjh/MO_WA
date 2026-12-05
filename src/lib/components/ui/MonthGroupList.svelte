@@ -5,8 +5,11 @@
 	let {
 		groups,
 		item,
-		itemKey
+		itemKey,
+		contained = false
 	}: {
+		/** 내부 스크롤 상자(ScrollBox) 안에 있으면 true — 월 헤더가 상자 맨 위에 붙는다 */
+		contained?: boolean;
 		groups: { month: string; label?: string; items: T[] }[];
 		item: Snippet<[T]>;
 		itemKey?: (it: T, i: number) => string | number;
@@ -15,7 +18,7 @@
 
 {#each groups as g (g.month)}
 	<section class="group" aria-labelledby="mg-{g.month}">
-		<h3 class="month-head" id="mg-{g.month}">
+		<h3 class="month-head" class:contained id="mg-{g.month}">
 			<span>{g.label ?? g.month}</span><span class="count num">{g.items.length}건</span>
 		</h3>
 		<ul class="list">
@@ -38,6 +41,9 @@
 		color: var(--color-muted);
 		display: flex;
 		justify-content: space-between;
+	}
+	.month-head.contained {
+		top: 0;
 	}
 	.count {
 		font-weight: 600;

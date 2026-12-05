@@ -1,4 +1,7 @@
 <script lang="ts">
+	import ContextChip, { type ChipGroup } from '$lib/components/ui/ContextChip.svelte';
+	import ScrollBox from '$lib/components/ui/ScrollBox.svelte';
+	import UpDownText from '$lib/components/ui/UpDownText.svelte';
 	// FE-10: 목록 검색·URL 상태(?q=&tag=&month=). FE-04: 월 그룹(sticky 헤더)·행 전체 링크·등락률(PC)·페이지 이동.
 	import { uniqueValues } from '$lib/format/unique';
 	import { beforeNavigate } from '$app/navigation';
@@ -100,11 +103,38 @@
 		const d = data.query.date ? dateParts(data.query.date) : null;
 		return d ? `${d.month}월 ${d.day}일 · ${data.briefings.total}건` : `${data.briefings.total}건`;
 	});
+	// t487: 필터 줄이 사라지면 위에 뜨는 컨텍스트 칩(같은 navigate)
+	let toolbarEl = $state<HTMLDivElement>();
+	let chipGroups = $derived<ChipGroup[]>(
+		tags.length
+			? [
+					{
+						label: '태그',
+						options: [
+							{
+								id: '',
+								label: '전체',
+								active: !data.query.tag,
+								onpick: () => navigate({ tag: '' })
+							},
+							...tags.map((t) => ({
+								id: t,
+								label: t,
+								active: data.query.tag === t,
+								onpick: () => navigate({ tag: t })
+							}))
+						]
+					}
+				]
+			: [{ label: '태그', options: [{ id: '', label: '전체', active: true }] }]
+	);
 </script>
 
 <svelte:head><title>브리핑 · MO_WA</title></svelte:head>
 
-<div class="toolbar">
+<ContextChip watch={toolbarEl} groups={chipGroups} label="브리핑 목록 보기" />
+
+<div class="toolbar" bind:this={toolbarEl}>
 	<div class="row">
 		<div class="grow">
 			<SearchBox
@@ -152,47 +182,49 @@
 	</EmptyState>
 {:else}
 	<div class="groups" data-testid="briefing-list">
-		<MonthGroupList {groups} itemKey={(b) => b.id}>
-			{#snippet item(b: BriefingListItem)}
-				{@const path = briefingDetailPath(b)}
-				{@const d = dateParts(b.report_date)}
-				{@const hl = headlineText(b.headline, b.summary)}
-				{@const weekly = b.kind === WEEKLY_REPORT_KIND}
-				{@const period = weekly ? formatBriefingPeriod(b.period_start, b.period_end) : null}
-				{#snippet row()}
-					<span class="date-col num">
-						{#if d}<b>{d.day}</b><span>{d.month}월 {d.weekday}</span>{:else}{b.report_date}{/if}
-					</span>
-					<span class="body">
-						{#if weekly}
-							<span class="kind-row">
-								<Badge>주간</Badge>{#if period}<span class="period num">{period}</span>{/if}
-							</span>
+		<ScrollBox label="브리핑 목록" bg="var(--color-canvas)" testid="briefings-scroll">
+			<MonthGroupList {groups} itemKey={(b) => b.id} contained>
+				{#snippet item(b: BriefingListItem)}
+					{@const path = briefingDetailPath(b)}
+					{@const d = dateParts(b.report_date)}
+					{@const hl = headlineText(b.headline, b.summary)}
+					{@const weekly = b.kind === WEEKLY_REPORT_KIND}
+					{@const period = weekly ? formatBriefingPeriod(b.period_start, b.period_end) : null}
+					{#snippet row()}
+						<span class="date-col num">
+							{#if d}<b>{d.day}</b><span>{d.month}월 {d.weekday}</span>{:else}{b.report_date}{/if}
+						</span>
+						<span class="body">
+							{#if weekly}
+								<span class="kind-row">
+									<Badge>주간</Badge>{#if period}<span class="period num">{period}</span>{/if}
+								</span>
+							{/if}
+							{#if hl.source === 'summary'}<span class="from-summary">요약에서 발췌</span>{/if}
+							<span
+								class="headline"
+								class:excerpt={hl.source === 'summary'}
+								class:missing={hl.source === 'none'}
+								data-source={hl.source}><UpDownText text={hl.text} /></span
+							>
+							{#if b.tags.length}
+								<span class="tags">
+									{#each uniqueValues(b.tags) as t (t)}<Tag>{t}</Tag>{/each}
+								</span>
+							{/if}
+						</span>
+						{#if b.kospi_change_pct != null}
+							<span class="pct hide-sm"><Delta value={b.kospi_change_pct} /></span>
 						{/if}
-						{#if hl.source === 'summary'}<span class="from-summary">요약에서 발췌</span>{/if}
-						<span
-							class="headline"
-							class:excerpt={hl.source === 'summary'}
-							class:missing={hl.source === 'none'}
-							data-source={hl.source}>{hl.text}</span
-						>
-						{#if b.tags.length}
-							<span class="tags">
-								{#each uniqueValues(b.tags) as t (t)}<Tag>{t}</Tag>{/each}
-							</span>
-						{/if}
-					</span>
-					{#if b.kospi_change_pct != null}
-						<span class="pct hide-sm"><Delta value={b.kospi_change_pct} /></span>
+					{/snippet}
+					{#if path}
+						<a class="item" href={resolve(path)}>{@render row()}</a>
+					{:else}
+						<div class="item">{@render row()}</div>
 					{/if}
 				{/snippet}
-				{#if path}
-					<a class="item" href={resolve(path)}>{@render row()}</a>
-				{:else}
-					<div class="item">{@render row()}</div>
-				{/if}
-			{/snippet}
-		</MonthGroupList>
+			</MonthGroupList>
+		</ScrollBox>
 	</div>
 	{#if totalPages > 1}
 		<nav class="pager" aria-label="페이지">

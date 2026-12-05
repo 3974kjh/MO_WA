@@ -1,4 +1,5 @@
 <script lang="ts">
+	import '$lib/styles/slots.css';
 	/**
 	 * 상세 본문 떠 있는 목차(t478). 화면 오른쪽 아래에 고정된다.
 	 * - 항목은 서버 렌더러가 만든 H2·H3 목차(RenderedReport.toc). 2개 미만이면 그리지 않는다.
@@ -13,7 +14,21 @@
 	import { onMount, tick } from 'svelte';
 	import type { TocItem } from '$lib/markdown/types';
 
-	let { items }: { items: TocItem[] } = $props();
+	let {
+		items,
+		active,
+		onpick,
+		contained = false
+	}: {
+		items: TocItem[];
+		/** 제어 모드(t485 시트 안): 현재 항목을 바깥(스크롤 상자 주인)이 정한다 */
+		active?: number;
+		/** 제어 모드: 항목을 누르면 바깥이 그 상자 안에서 스크롤한다(창 스크롤·헤딩 관찰 없음) */
+		onpick?: (i: number) => void;
+		/** 시트·패널 안(오른쪽 아래, 고정 위치가 아니라 그 상자 기준). 늘 접힌 버튼에서 시작 */
+		contained?: boolean;
+	} = $props();
+	const controlled = $derived(onpick !== undefined);
 
 	const WIDE_MQ = '(min-width: 1280px)';
 	const MOBILE_MQ = '(max-width: 639px)';
@@ -32,6 +47,9 @@
 	let rewatch: (() => void) | null = null;
 
 	let show = $derived(mounted && items.length >= 2);
+	$effect.pre(() => {
+		if (active !== undefined) cur = active;
+	});
 	let current = $derived(items[Math.min(cur, items.length - 1)]);
 
 	/**
@@ -73,6 +91,13 @@
 	}
 
 	function go(e: MouseEvent, i: number) {
+		if (onpick) {
+			e.preventDefault();
+			cur = i;
+			onpick(i);
+			if (!wide) open = false;
+			return;
+		}
 		const el = document.getElementById(items[i].id);
 		if (!el) return;
 		e.preventDefault();
@@ -124,11 +149,18 @@
 	// 목차가 바뀌면(이전·다음 리포트로 이동해 컴포넌트가 재사용될 때) 첫 항목부터 다시 관찰한다
 	$effect(() => {
 		void items;
-		cur = 0;
+		if (!controlled) cur = 0;
 		rewatch?.();
 	});
 
 	onMount(() => {
+		if (contained || controlled) {
+			// 시트 안: 늘 접힌 버튼으로 시작, 창 스크롤·헤딩 관찰은 바깥이 한다
+			wide = false;
+			open = false;
+			mounted = true;
+			return;
+		}
 		const mq = window.matchMedia(WIDE_MQ);
 		const sync = () => {
 			wide = mq.matches;
@@ -184,12 +216,13 @@
 		class="rtoc"
 		class:open
 		class:wide
+		class:contained
 		aria-label="본문 목차"
 		data-testid="report-toc"
 		{onkeydown}
 	>
 		{#if open}
-			<div class="panel" id={panelId}>
+			<div class="panel" class:mw-panel-in={!wide} id={panelId}>
 				<div class="ph">
 					<span class="pt">목차</span>
 					<span class="pn num" aria-hidden="true">{cur + 1} / {items.length}</span>
@@ -237,7 +270,7 @@
 		{:else}
 			<button
 				type="button"
-				class="pill"
+				class="pill mw-panel-in"
 				bind:this={toggle}
 				aria-expanded="false"
 				data-testid="report-toc-toggle"
@@ -254,7 +287,7 @@
 		{/if}
 	</nav>
 	<!-- 바닥 여백: 접힌 버튼이 맨 아래 꼬리말을 가리지 않게(넓은 화면 펼친 목록은 오른쪽 여백에 떠서 0) -->
-	<div class="rtoc-space" aria-hidden="true"></div>
+	{#if !contained}<div class="rtoc-space" aria-hidden="true"></div>{/if}
 {/if}
 
 <style>
@@ -271,8 +304,9 @@
 		/* 고정 너비 한 값(펼친 목록 = 접힌 버튼). 글 길이와 무관 */
 		--toc-w: min(256px, calc(100vw - 32px));
 		position: fixed;
-		right: 24px;
-		bottom: 24px;
+		/* t487: 자리는 styles/slots.css 슬롯(컨텍스트 칩은 위 가운데 — 서로 다른 모서리) */
+		right: var(--mw-toc-right, 24px);
+		bottom: var(--mw-toc-bottom, 24px);
 		z-index: 40;
 		width: var(--toc-w);
 	}
@@ -485,19 +519,10 @@
 			transition: background-color 0.15s ease;
 		}
 	}
-	/* 태블릿(레일) */
-	@media (max-width: 1023px) {
-		.rtoc {
-			right: 20px;
-			bottom: 20px;
-		}
-	}
 	/* 모바일: 하단 탭 위 */
 	@media (max-width: 639px) {
 		.rtoc {
 			--toc-w: min(256px, calc(100vw - 24px));
-			right: 12px;
-			bottom: calc(var(--size-tabbar) + var(--inset-b) + 12px);
 		}
 		.panel {
 			max-height: 56vh;
@@ -508,6 +533,22 @@
 		.pill {
 			min-height: 48px;
 		}
+	}
+	/* t485 시트·패널 안: 그 상자 오른쪽 아래(고정 위치 아님). 모바일 하단 탭 보정은 쓰지 않는다 */
+	.rtoc.contained,
+	.rtoc.contained:is(.open, .wide) {
+		position: absolute;
+		right: 12px;
+		bottom: 12px;
+		z-index: 5;
+		--toc-w: min(256px, calc(100% - 24px));
+	}
+	.rtoc.contained .panel {
+		max-height: min(52dvh, 420px);
+	}
+	.panel,
+	.pill {
+		transform-origin: 100% 100%;
 	}
 	@media print {
 		.rtoc {

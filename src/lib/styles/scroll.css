@@ -1,0 +1,56 @@
+/*
+ * t486 내부 스크롤 상자(공통). 표·목록이 페이지 세로 길이를 키우지 않고 자기 안에서 스크롤한다.
+ *  - 높이: 화면 높이(dvh) 기준 최대값. 행이 적으면 내용 높이 그대로.
+ *  - overscroll contain: 끝에 닿아도 페이지가 끌려가지 않음.
+ *  - 위/아래 옅은 페이드(토큰 색): 더 볼 내용이 있을 때만(vscroll 액션이 data-top/data-bot을 켠다).
+ *  - 표 머리(thead)는 상자 기준 sticky — 위 페이드는 머리 아래에서 시작(--sbx-head).
+ *  - 가로 스크롤 유지(overflow: auto).
+ * 모바일은 상단바·하단 탭바·안전 영역을 빼고, 상자 밖 페이지가 최소한 남게 해서 중첩 스크롤 갇힘을 피한다.
+ */
+:root {
+	/* PC: 상단바·제목·여백 / 모바일: 상단바 52 + 하단 탭 52 + 안전 영역 + 여백 — 한 식으로 둘 다 맞춘다 */
+	--mw-sbx-max: max(260px, calc(100dvh - 240px - var(--inset-b, 0px)));
+}
+
+@layer components {
+	.mw-sbx {
+		position: relative;
+		min-width: 0;
+	}
+	.mw-sbx-in {
+		max-height: var(--sbx-max, var(--mw-sbx-max));
+		overflow: auto;
+		overscroll-behavior: contain;
+		-webkit-overflow-scrolling: touch;
+	}
+	.mw-sbx-in:focus-visible {
+		outline: 2px solid var(--color-focus);
+	}
+	.mw-sbx-in thead th {
+		position: sticky;
+		top: 0;
+		z-index: 2;
+	}
+	.mw-sbx-f {
+		position: absolute;
+		left: 1px;
+		right: 1px;
+		height: 22px;
+		pointer-events: none;
+		opacity: 0;
+		z-index: 3;
+		transition: opacity var(--mw-dur-2, 180ms) var(--mw-ease-std, ease);
+	}
+	.mw-sbx-f.t {
+		top: var(--sbx-head, 1px);
+		background: linear-gradient(to bottom, var(--sbx-bg, var(--color-surface)), transparent);
+	}
+	.mw-sbx-f.b {
+		bottom: 1px;
+		background: linear-gradient(to top, var(--sbx-bg, var(--color-surface)), transparent);
+	}
+	.mw-sbx[data-top] > .mw-sbx-f.t,
+	.mw-sbx[data-bot] > .mw-sbx-f.b {
+		opacity: 1;
+	}
+}

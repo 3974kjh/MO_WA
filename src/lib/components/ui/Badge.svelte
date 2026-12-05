@@ -30,5 +30,8 @@
 </script>
 
 <span class="badge {PRESET[tone]} {className}" {title}
-	>{#if icon}<span aria-hidden="true">{icon}</span>{/if}{@render children()}</span
+	>{#if icon}<span
+			aria-hidden="true"
+			class={icon === '▲' ? 'mw-up' : icon === '▼' ? 'mw-down' : undefined}>{icon}</span
+		>{/if}{@render children()}</span
 >

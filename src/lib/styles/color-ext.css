@@ -1,0 +1,34 @@
+/*
+ * t482 글자색 단계 보강 (tokens.css 확정본은 그대로, 여기서 보탠다). 대비는 모두 AA(4.5:1) 이상 — 수치는 REVIEW.md.
+ *   --color-text    본문(기존)            --color-muted / --color-subtle 보조·캡션(기존)
+ *   --color-accent  링크·선택(기존, 밑줄)  --color-emph   굵은 강조(**bold**, 핵심 숫자) — 링크보다 짙은 틸, 밑줄 없음
+ *   --color-label   라벨·표 머리·카드 이름(바이올렛)   --color-info 날짜·정보성 보조(인디고, 기존)
+ *   --color-warn    경고·주의(기존)       --color-up 상승 빨강 / --color-down 하락 파랑 / --color-flat 보합 회색
+ * 상승·하락 색은 오르내림에만 쓴다(굵은 강조·라벨에는 쓰지 않음 — 오르내림으로 오해하지 않게).
+ */
+:root {
+	--color-emph: #0a5a55;
+	--color-label: #6a3fa8;
+	--color-flat: var(--color-muted);
+}
+:root[data-theme='dark'] {
+	--color-emph: #7fe0d5;
+	--color-label: #c3a6f2;
+}
+@media (prefers-color-scheme: dark) {
+	:root:not([data-theme='light']):not([data-theme='dark']) {
+		--color-emph: #7fe0d5;
+		--color-label: #c3a6f2;
+	}
+}
+
+/* 오르내림 공통 클래스(부호에 따라 붙인다: $lib/format/updown.ts) — 화살표 아이콘도 currentColor로 같은 색 */
+.mw-up {
+	color: var(--color-up);
+}
+.mw-down {
+	color: var(--color-down);
+}
+.mw-flat {
+	color: var(--color-flat);
+}

@@ -70,6 +70,8 @@
 		}
 		return { a, b };
 	});
+	/** t482: 끝 값 라벨의 % — 상승 빨강·하락 파랑 */
+	const tone = (v: number) => (v > 0 ? 'tu' : v < 0 ? 'td' : '');
 	const pctTxt = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${plainNumber(Math.abs(v), 1)}%`;
 	let table = $derived(view.table);
 </script>
@@ -101,10 +103,10 @@
 				class="vl idxl"
 				x={M.l + geo.iw - 4}
 				y={labels.b + 4}
-				text-anchor="end">{bLabel} {pctTxt(lastIdx)}</text
+				text-anchor="end">{bLabel} <tspan class="pt {tone(lastIdx)}">{pctTxt(lastIdx)}</tspan></text
 			>{/if}
 		{#if labels.a != null}<text class="vl" x={M.l + geo.iw - 4} y={labels.a + 4} text-anchor="end"
-				>{name} {pctTxt(lastMine)}</text
+				>{name} <tspan class="pt {tone(lastMine)}">{pctTxt(lastMine)}</tspan></text
 			>{/if}
 		{#if geo.n > 1}
 			<text class="ax" x={M.l} y={H - 6}>{md(dates[0])}</text>
@@ -200,5 +202,14 @@
 		border-top: 0;
 		color: var(--color-muted);
 		font-weight: 500;
+	}
+	.pt {
+		font-weight: 700;
+	}
+	.tu {
+		fill: var(--color-up);
+	}
+	.td {
+		fill: var(--color-down);
 	}
 </style>

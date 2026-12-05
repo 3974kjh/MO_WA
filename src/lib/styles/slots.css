@@ -1,0 +1,30 @@
+/*
+ * t487 떠 있는 표시 두 개의 자리(레이아웃 슬롯) — 한곳에서 관리한다.
+ *  - 컨텍스트 칩(지금 탭·필터): 위 가운데(상단바 바로 아래, 본문 칸 기준 가운데)
+ *  - 목차(ReportToc): 오른쪽 아래(모바일은 하단 탭 위)
+ * 서로 다른 모서리를 쓰므로 겹치지 않는다. 칩을 펼친 목록도 목차 위에서 멈추도록 최대 높이를 이 값들로 잡는다.
+ */
+:root {
+	--mw-col-left: var(--size-sidebar);
+	--mw-chip-top: calc(var(--size-topbar) + var(--safe-top, 0px) + 8px);
+	--mw-chip-h: 36px;
+	--mw-toc-right: 24px;
+	--mw-toc-bottom: 24px;
+	/* 접힌 목차 버튼 높이(48) + 여유 */
+	--mw-toc-reserve: calc(var(--mw-toc-bottom) + 60px);
+}
+@media (max-width: 1023px) {
+	:root {
+		--mw-col-left: var(--size-sidebar-rail);
+		--mw-toc-right: 20px;
+		--mw-toc-bottom: 20px;
+	}
+}
+@media (max-width: 639px) {
+	:root {
+		--mw-col-left: 0px;
+		--mw-chip-top: calc(var(--size-topbar-m) + var(--safe-top, 0px) + 8px);
+		--mw-toc-right: 12px;
+		--mw-toc-bottom: calc(var(--size-tabbar) + var(--inset-b, 0px) + 12px);
+	}
+}

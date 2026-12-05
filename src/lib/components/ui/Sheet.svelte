@@ -27,8 +27,14 @@
 		title,
 		backLabel = '목록으로',
 		footer,
+		tocKind = 'dots',
+		resetKey,
 		children
 	}: {
+		/** t485: 본문 목차 모양 — 'dots'(오른쪽 점, 기본) 또는 'panel'(종목 상세와 같은 고정 너비 목차, 본문 오른쪽 아래) */
+		tocKind?: 'dots' | 'panel';
+		/** 바뀌면 본문 스크롤을 맨 위로(같은 시트에서 이전·다음 항목으로 옮길 때) */
+		resetKey?: unknown;
 		open: boolean;
 		onclose: () => void;
 		variant?: SheetVariant;
@@ -147,6 +153,28 @@
 			mo.disconnect();
 		};
 	});
+	$effect(() => {
+		void resetKey;
+		const b = bodyEl;
+		if (!b || !open) return;
+		b.scrollTop = 0;
+		pin = null;
+	});
+	// 고정 너비 목차(ReportToc)는 'panel' 시트에서만 따로 받는다(다른 시트·화면 첫 로드 크기 그대로)
+	type TocComp = typeof import('$lib/components/report/ReportToc.svelte').default;
+	let PanelToc = $state<TocComp | null>(null);
+	$effect(() => {
+		if (tocKind !== 'panel' || !open || PanelToc) return;
+		void import('$lib/components/report/ReportToc.svelte').then((m) => (PanelToc = m.default));
+	});
+	let panelItems = $derived(
+		view.names.map((text, i) => ({
+			id: `${uid}-toc-${i}`,
+			text,
+			level: 2 as const,
+			part: 'A' as const
+		}))
+	);
 	function goToc(i: number) {
 		const b = bodyEl;
 		const e = tocSecs()[i];
@@ -221,21 +249,33 @@
 			<div
 				bind:this={bodyEl}
 				class="sheet-body"
-				class:has-toc={view.names.length >= 2}
+				class:has-toc={tocKind === 'dots' && view.names.length >= 2}
+				class:has-ptoc={tocKind === 'panel' && view.names.length >= 2}
 				tabindex={view.over ? 0 : undefined}
 				role={view.over ? 'region' : undefined}
 				aria-labelledby={view.over ? `${uid}-title` : undefined}
 			>
 				{@render children()}
 			</div>
-			<SheetToc
-				names={view.names}
-				cur={view.cur}
-				h={view.h}
-				avail={view.avail}
-				scrolls={view.names.length * view.h > view.avail}
-				onpick={goToc}
-			/>
+			{#if tocKind === 'panel'}
+				{#if open && view.names.length >= 2}
+					{#if PanelToc}<PanelToc
+							items={panelItems}
+							active={view.cur}
+							onpick={goToc}
+							contained
+						/>{/if}
+				{/if}
+			{:else}
+				<SheetToc
+					names={view.names}
+					cur={view.cur}
+					h={view.h}
+					avail={view.avail}
+					scrolls={view.names.length * view.h > view.avail}
+					onpick={goToc}
+				/>
+			{/if}
 		</div>
 		{#if footer}<div class="sheet-foot">{@render footer()}</div>{/if}
 	</div>
@@ -249,11 +289,21 @@
 		z-index: 60;
 		opacity: 0;
 		pointer-events: none;
-		transition: opacity 0.2s;
+		transition: opacity var(--mw-dur-2) var(--mw-ease-in);
 	}
 	.scrim.open {
 		opacity: 1;
 		pointer-events: auto;
+		transition: opacity var(--mw-dur-3) var(--mw-ease-out);
+	}
+	/* t482: 이미 열린 채 붙는 시트(목록에서 {#if}로 여는 경우)도 열림 전환이 보이게 */
+	/* (translate는 transform과 따로 겹쳐 쓰여 아래 시트·중앙 모달 모두 같은 한 줄로 된다) */
+	@starting-style {
+		.scrim.open,
+		.sheet.open {
+			opacity: 0;
+			translate: 0 24px;
+		}
 	}
 	.sheet {
 		position: fixed;
@@ -271,15 +321,21 @@
 		z-index: 70;
 		transform: translateY(105%);
 		visibility: hidden;
+		/* 닫힘: 빠르게(ease-in) — 열림: 조금 길게(ease-out) */
 		transition:
-			transform 0.25s var(--ease-out),
-			visibility 0s 0.25s;
+			transform var(--mw-dur-2) var(--mw-ease-in),
+			opacity var(--mw-dur-2) var(--mw-ease-in),
+			visibility 0s var(--mw-dur-2);
 		outline: none;
 	}
 	.sheet.open {
 		transform: none;
 		visibility: visible;
-		transition-delay: 0s;
+		transition:
+			transform var(--mw-dur-3) var(--mw-ease-out),
+			translate var(--mw-dur-3) var(--mw-ease-out),
+			opacity var(--mw-dur-3) var(--mw-ease-out),
+			visibility 0s 0s;
 	}
 	/* L-1: Skeleton `.btn { transition: all .15s }` 가 visibility 까지 물려 받아,
 	   열린 직후 focus() 시점에 버튼이 아직 hidden 이라 포커스가 무시된다. visibility 는 전환하지 않는다. */
@@ -425,6 +481,10 @@
 	.sheet-body.has-toc {
 		padding-right: 44px;
 	}
+	/* 접힌 목차 버튼(48px + 아래 12px) 자리만큼 본문 끝을 비운다 — 마지막 글이 버튼에 가리지 않게 */
+	.sheet-body.has-ptoc {
+		padding-bottom: 76px;
+	}
 	.sheet-body:focus-visible {
 		outline: 2px solid var(--color-focus);
 		outline-offset: -2px;
@@ -530,15 +590,10 @@
 		border-radius: var(--radius-lg);
 		transform: translate(-50%, -46%);
 		opacity: 0;
-		transition:
-			transform 0.2s var(--ease-out),
-			opacity 0.2s,
-			visibility 0s 0.2s;
 	}
 	.sheet.center.open {
 		transform: translate(-50%, -50%);
 		opacity: 1;
-		transition-delay: 0s;
 	}
 	@media (min-width: 640px) {
 		.sheet.bottom,
@@ -552,16 +607,11 @@
 			border-radius: var(--radius-lg);
 			transform: translate(-50%, -46%);
 			opacity: 0;
-			transition:
-				transform 0.2s var(--ease-out),
-				opacity 0.2s,
-				visibility 0s 0.2s;
 		}
 		.sheet.bottom.open,
 		.sheet.full.open {
 			transform: translate(-50%, -50%);
 			opacity: 1;
-			transition-delay: 0s;
 		}
 		.grab,
 		.back {
