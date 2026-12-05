@@ -70,17 +70,7 @@
 
 	{#if data.mode === 'detail'}
 		{#if data.body}
-			{#if data.body.toc.length}
-				<nav class="toc text-sm" aria-label="목차">
-					<ol>
-						{#each data.body.toc as t (t.id)}
-							<li class="l{t.level}"><a href="#{t.id}">{t.text}</a></li>
-						{/each}
-					</ol>
-				</nav>
-			{/if}
 			<ReportView report={data.body} mode="detail" visual />
-			<ReportToc items={data.body.toc} />
 		{:else}
 			<p class="pending text-sm" data-testid="detail-pending">상세 본문은 준비 중이에요.</p>
 		{/if}
@@ -98,6 +88,10 @@
 		{#if b.generated_at}<span class="num">생성 {formatKstShort(b.generated_at)}</span> ·
 		{/if}<span class="num">v{b.version}</span> · 투자 권유 아님
 	</footer>
+	{#if data.mode === 'detail' && data.body}
+		<!-- 떠 있는 목차는 맨 끝(바닥 여백이 꼬리말 아래에 생긴다) -->
+		<ReportToc items={data.body.toc} />
+	{/if}
 </article>
 
 <style>
@@ -142,18 +136,6 @@
 		list-style: disc;
 	}
 	.pending {
-		color: var(--color-muted);
-	}
-	.toc {
-		padding-left: 4px;
-	}
-	.toc li {
-		padding: 2px 0;
-	}
-	.toc .l3 {
-		padding-left: 12px;
-	}
-	.toc a {
 		color: var(--color-muted);
 	}
 	.sources {

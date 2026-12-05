@@ -249,9 +249,20 @@
 			</button>
 		{/if}
 	</nav>
+	<!-- 바닥 여백: 접힌 버튼이 맨 아래 꼬리말을 가리지 않게(넓은 화면 펼친 목록은 오른쪽 여백에 떠서 0) -->
+	<div class="rtoc-space" aria-hidden="true"></div>
 {/if}
 
 <style>
+	.rtoc-space {
+		height: 64px;
+		flex: none;
+	}
+	@media (min-width: 1280px) {
+		.rtoc-space {
+			height: 0;
+		}
+	}
 	.rtoc {
 		position: fixed;
 		right: 24px;

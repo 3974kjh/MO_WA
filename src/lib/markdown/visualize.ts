@@ -15,7 +15,14 @@
  * 4) 카드: 모든 항목이 `**라벨**`로 시작하는 목록 → 카드(값이 짧은 숫자면 지표 카드)
  * 5) 흐름 마디: `A → B → C`(화살표 2개 이상, 마디 60자 이하) 문단·목록 항목
  * 6) 요점: `**결론**: …`·`**핵심**: …` 문단 → 요점 카드
+ * 7) `:::flow` 블록(서버가 그린 figure.flow) → 분기 마름모가 있는 흐름도(SVG)
+ *
+ * 2)·5)·7)의 흐름은 $lib/diagram(diagram-design 흐름도 규칙을 옮긴 SVG 엔진)으로 그린다(t479).
+ * 마디 글이 글자뿐일 때만 그림으로 바꾸고, 링크·용어 풀이·이미지가 섞이면 원래 HTML 흐름 블록(vz-chain·vz-steps)을 쓴다
+ * (그림 글은 글자로만 들어가 링크·풀이를 잃기 때문).
  */
+import { describeFlow, layoutChain, layoutFlow, type FlowItem } from '$lib/diagram/layout';
+import { mountDiagram } from '$lib/diagram/svg';
 
 export const VZ_LIMITS = Object.freeze({
 	/** 흐름 마디 최대 글자 수(라벨·꼬리 문장 제외) */
@@ -29,7 +36,12 @@ export const VZ_LIMITS = Object.freeze({
 	/** 지표 카드로 볼 값 최대 글자 수 */
 	kpiValue: 28,
 	/** 이 평균 글자 수를 넘는 카드 목록은 한 줄에 하나 */
-	wideCardAvg: 110
+	wideCardAvg: 110,
+	/** 흐름도(SVG)로 그릴 단계 수 상한(넘으면 HTML 단계 블록) */
+	diagramSteps: 8,
+	/** 흐름도 단계 제목·설명 최대 글자 수(넘으면 HTML 단계 블록) */
+	diagramTitle: 40,
+	diagramSub: 120
 });
 
 const POS = /^(장점|강점|호재|기회|좋은|긍정|상승\s?요인|상방|낙관|찬성|bull|upside|pros?\b)/i;
@@ -116,6 +128,35 @@ function plainLen(nodes: Node[]): number {
 	return norm(nodes.map((n) => n.textContent ?? '').join('')).length;
 }
 
+const plainText = (nodes: Node[]) => norm(nodes.map((n) => n.textContent ?? '').join(''));
+
+/** 글자 꾸밈만 있는 인라인(굵게·기울임·코드·배지). 링크·용어 풀이·이미지·입력이 있으면 false */
+const INLINE_OK = /^(STRONG|EM|B|I|CODE|SPAN|SUB|SUP|SMALL|MARK|DEL|S|BR)$/;
+function textOnly(nodes: Node[]): boolean {
+	return nodes.every((n) => {
+		if (isText(n)) return true;
+		if (!isEl(n)) return false;
+		if (!INLINE_OK.test(n.tagName) || n.classList.contains('gloss')) return false;
+		return (
+			!n.querySelector('a,img,input,button,.gloss,[tabindex]') && textOnly(Array.from(n.childNodes))
+		);
+	});
+}
+
+/** 흐름도 칸(그림은 문서에 붙은 뒤 폭을 재서 그린다 — mounts에 쌓았다가 한꺼번에) */
+type Mount = () => void;
+function diagramHost(
+	doc: Document,
+	tag: 'div' | 'span',
+	kind: string,
+	caption: string | null
+): HTMLElement {
+	const fig = make(doc, tag, 'dg-fig');
+	fig.setAttribute('data-vz', kind);
+	if (caption) fig.appendChild(make(doc, 'span', 'dg-cap', caption));
+	return fig;
+}
+
 // ── 1) 비교 ─────────────────────────────────────────────────────────────────────────
 
 type Side = 'pos' | 'neg';
@@ -181,7 +222,7 @@ function stepNumber(mark: string, fallback: number): string {
 }
 
 /** `**① …**` 문단(+바로 뒤 목록 하나)이 2번 이상 이어지면 세로 단계 흐름 */
-function tryStepParas(doc: Document, kids: Element[], i: number): number {
+function tryStepParas(doc: Document, kids: Element[], i: number, mounts: Mount[]): number {
 	const steps: { p: Element; mark: string; body: Element | null }[] = [];
 	let j = i;
 	while (j < kids.length && steps.length < VZ_LIMITS.listItems) {
@@ -193,6 +234,24 @@ function tryStepParas(doc: Document, kids: Element[], i: number): number {
 		j += body ? 2 : 1;
 	}
 	if (steps.length < 2) return 0;
+	const flow = steps.some((x) => x.body)
+		? null
+		: stepsAsFlow(
+				steps.map((x, k) => {
+					const strong = leadStrong(x.p)!;
+					return {
+						title: [strong],
+						strip: true,
+						rest: Array.from(x.p.childNodes).filter((n) => n !== strong),
+						n: Number(stepNumber(x.mark, k + 1))
+					};
+				})
+			);
+	if (flow) {
+		steps[0].p.replaceWith(flowFigure(doc, flow, null, 'flowchart', mounts));
+		for (const x of steps.slice(1)) x.p.remove();
+		return j - i;
+	}
 	const ol = make(doc, 'ol', 'vz-steps');
 	ol.setAttribute('data-vz', 'steps');
 	steps.forEach((s, k) => {
@@ -214,13 +273,75 @@ function tryStepParas(doc: Document, kids: Element[], i: number): number {
 	return j - i;
 }
 
+/** 단계(제목·설명 글자)가 모두 짧은 글자뿐이면 흐름도 FlowItem[], 아니면 null */
+function stepsAsFlow(
+	rows: { title: Node[]; rest: Node[]; n: number; strip?: boolean }[]
+): FlowItem[] | null {
+	if (rows.length > VZ_LIMITS.diagramSteps) return null;
+	const out: FlowItem[] = [];
+	for (const r of rows) {
+		if (!textOnly(r.title) || !textOnly(r.rest)) return null;
+		const raw = plainText(r.title);
+		const title = (r.strip ? raw.replace(STEP_MARK, '') : raw).replace(/[:：]$/, '').trim();
+		const sub = plainText(r.rest).replace(/^[:：]\s*/, '');
+		if (!title || title.length > VZ_LIMITS.diagramTitle || sub.length > VZ_LIMITS.diagramSub)
+			return null;
+		out.push({ kind: 'step', title, sub: sub || undefined, n: r.n });
+	}
+	return out;
+}
+
+function flowFigure(
+	doc: Document,
+	items: FlowItem[],
+	caption: string | null,
+	kind: string,
+	mounts: Mount[]
+): HTMLElement {
+	const fig = diagramHost(doc, 'div', kind, caption);
+	const desc = `흐름도: ${describeFlow(items)}`;
+	mounts.push(() =>
+		mountDiagram(fig, (w) => layoutFlow(items, w), { title: caption ?? '흐름', desc })
+	);
+	return fig;
+}
+
+/**
+ * 번호 목록이 '순서'라는 신호: 바로 앞 제목·라벨 문단(60자 이하)에 흐름·단계·순서·인과 … 낱말.
+ * 그냥 나열(원인 4가지·규칙 목록)을 화살표 흐름도로 그리면 뜻이 틀어지므로, 신호가 없으면 번호 카드(HTML 단계 블록)로 둔다.
+ */
+const SEQ_WORD =
+	/(흐름|단계|순서|절차|과정|인과|경로|프로세스|진행|연쇄|메커니즘|로드맵|플로우|시나리오)/;
+function sequenceContext(e: Element): boolean {
+	const prev = e.previousElementSibling;
+	if (!prev || !/^(H2|H3|H4|H5|P)$/.test(prev.tagName)) return false;
+	const t = norm(prev.textContent ?? '');
+	return t.length <= 60 && SEQ_WORD.test(t);
+}
+
 /** 모든 항목이 굵은 글자로 시작하는 번호 목록 → 세로 단계 흐름(번호는 ol 순서) */
-function tryStepList(doc: Document, ol: Element): boolean {
+function tryStepList(doc: Document, ol: Element, mounts: Mount[]): boolean {
 	if (ol.tagName !== 'OL') return false;
 	const items = listItems(ol);
 	if (!items || items.length < 2 || items.length > VZ_LIMITS.listItems) return false;
 	if (!items.every((li) => leadStrong(li))) return false;
 	const start = Number(ol.getAttribute('start') ?? '1') || 1;
+	const flow = !sequenceContext(ol)
+		? null
+		: stepsAsFlow(
+				items.map((li, k) => {
+					const strong = leadStrong(li)!;
+					return {
+						title: [strong],
+						rest: Array.from(li.childNodes).filter((x) => x !== strong),
+						n: start + k
+					};
+				})
+			);
+	if (flow) {
+		ol.replaceWith(flowFigure(doc, flow, null, 'flowchart', mounts));
+		return true;
+	}
 	ol.classList.add('vz-steps');
 	ol.setAttribute('data-vz', 'steps');
 	items.forEach((li, k) => {
@@ -395,8 +516,22 @@ function splitLabel(doc: Document, seg: Node[]): { label: Node[]; seg: Node[] } 
 	return out;
 }
 
+/** 괄호 짝이 맞는지(마디 안에서 열고 닫힘) */
+function balanced(t: string): boolean {
+	let round = 0;
+	let square = 0;
+	for (const ch of t) {
+		if (ch === '(' || ch === '（') round++;
+		else if (ch === ')' || ch === '）') round--;
+		else if (ch === '[') square++;
+		else if (ch === ']') square--;
+		if (round < 0 || square < 0) return false;
+	}
+	return round === 0 && square === 0;
+}
+
 /** 문단·목록 항목의 `A → B → C`를 흐름 마디로. 성공하면 true */
-export function tryChain(doc: Document, e: Element): boolean {
+export function tryChain(doc: Document, e: Element, mounts: Mount[] = []): boolean {
 	const text = e.textContent ?? '';
 	const arrows = text.split(ARROW).length - 1;
 	if (arrows < 2 || arrows + 1 > VZ_LIMITS.chainNodes) return false;
@@ -407,6 +542,38 @@ export function tryChain(doc: Document, e: Element): boolean {
 	const last = splitTail(doc, segs[segs.length - 1]);
 	segs[segs.length - 1] = last.seg;
 	if (segs.some((s) => plainLen(s) === 0 || plainLen(s) > VZ_LIMITS.chainSeg)) return false;
+	// 문장 속 값 변화(`가속(+22% → +25%)하는데 … 36% → 32%로`)는 흐름이 아니다:
+	// 괄호가 마디 사이에서 갈리거나, 가운데 마디에 문장 끝(`다. `)이 있으면 그대로 둔다
+	if (segs.some((s) => !balanced(plainText(s)))) return false;
+	if (segs.slice(0, -1).some((s) => /[.。!?]\s+\S/.test(plainText(s)))) return false;
+	if (segs.every((s) => textOnly(s))) {
+		// 흐름도(SVG): 마디 글자 → 상자, 마지막 마침표 하나는 문장 부호라 뺀다
+		const labels = segs.map((s, k) => {
+			const t = plainText(s);
+			return k === segs.length - 1 && /[^.]\.$/.test(t) ? t.slice(0, -1) : t;
+		});
+		const kids: Node[] = [];
+		const cap = plainLen(head.label) ? plainText(head.label) : null;
+		if (cap) {
+			const l = make(doc, 'span', 'vz-chain-l');
+			moveAll(head.label, l);
+			kids.push(l);
+		}
+		const fig = diagramHost(doc, 'span', 'chain', null);
+		const desc = `흐름도: ${labels.length}개 마디, ${labels.join(' → ')}`;
+		mounts.push(() =>
+			mountDiagram(fig, (w) => layoutChain(labels, w), { title: cap ?? '흐름', desc })
+		);
+		kids.push(fig);
+		if (plainLen(last.tail)) {
+			const t = make(doc, 'span', 'vz-chain-tail');
+			moveAll(last.tail, t);
+			kids.push(t);
+		}
+		e.classList.add('vz-chain-host', 'dg-host');
+		e.replaceChildren(...kids);
+		return true;
+	}
 	const wrap = make(doc, 'span', 'vz-chain');
 	wrap.setAttribute('data-vz', 'chain');
 	const kids: Node[] = [];
@@ -460,6 +627,64 @@ function tryKey(e: Element): boolean {
 	return true;
 }
 
+// ── 7) :::flow 블록 → 흐름도 ─────────────────────────────────────────────────────────────
+
+const END_MARK = /\s*\(끝\)\s*$/;
+const txt = (e: Element | null) => norm(e?.textContent ?? '');
+
+/** 서버 rich.ts가 그린 figure.flow(단계 li.fs, 분기 li.fs.q > ul.fbs > li.fb)를 FlowItem[]로. 모양이 다르면 null */
+export function flowFromFigure(fig: Element): { items: FlowItem[]; caption: string | null } | null {
+	const ol = fig.querySelector(':scope > ol.flow-steps');
+	if (!ol) return null;
+	const items: FlowItem[] = [];
+	for (const li of Array.from(ol.children)) {
+		if (!li.classList.contains('fs')) return null;
+		if (li.classList.contains('q')) {
+			const title = txt(li.querySelector(':scope > .fs-q > .fs-t'));
+			if (!title) return null;
+			const branches = Array.from(li.querySelectorAll(':scope > ul.fbs > li.fb')).map((b) => {
+				const t = txt(b.querySelector('.fs-box .fs-t'));
+				const d = txt(b.querySelector('.fs-box .fs-d'));
+				const end = END_MARK.test(t) || END_MARK.test(d);
+				return {
+					label: txt(b.querySelector(':scope > .fb-l')).replace(/\s*→\s*$/, '') || '경우',
+					title: t.replace(END_MARK, ''),
+					sub: d.replace(END_MARK, '') || undefined,
+					end
+				};
+			});
+			if (branches.some((b) => !b.title)) return null;
+			items.push({ kind: 'decision', title, branches });
+		} else {
+			const t = txt(li.querySelector('.fs-box .fs-t'));
+			if (!t) return null;
+			const d = txt(li.querySelector('.fs-box .fs-d'));
+			const n = Number(txt(li.querySelector('.fs-box .fs-n'))) || undefined;
+			const end = END_MARK.test(t) || END_MARK.test(d);
+			items.push({
+				kind: 'step',
+				title: t.replace(END_MARK, ''),
+				sub: d.replace(END_MARK, '') || undefined,
+				n: end ? undefined : n,
+				accent: li.classList.contains('em'),
+				end
+			});
+		}
+	}
+	if (!items.length) return null;
+	const cap = txt(fig.querySelector(':scope > figcaption'));
+	return { items, caption: cap || null };
+}
+
+function tryFlowFigure(doc: Document, fig: Element, mounts: Mount[]): boolean {
+	if (fig.tagName !== 'FIGURE' || !fig.classList.contains('flow')) return false;
+	if (fig.querySelector('a,img,.gloss')) return false;
+	const f = flowFromFigure(fig);
+	if (!f) return false;
+	fig.replaceWith(flowFigure(doc, f.items, f.caption, 'flowchart', mounts));
+	return true;
+}
+
 // ── 진입점 ──────────────────────────────────────────────────────────────────────────
 
 /** 이미 그린 R-FMT-14 블록 등 최상위에서도 건너뛰는 요소 */
@@ -478,11 +703,17 @@ export function visualizeReport(root: Element): number {
 	root.setAttribute('data-vz-done', '1');
 	const doc = root.ownerDocument;
 	const kids: Block[] = Array.from(root.children);
+	const mounts: Mount[] = [];
 	let changed = 0;
 	let i = 0;
 	while (i < kids.length) {
 		const e = kids[i];
 		try {
+			if (tryFlowFigure(doc, e, mounts)) {
+				changed++;
+				i++;
+				continue;
+			}
 			if (skippable(e)) {
 				i++;
 				continue;
@@ -493,24 +724,33 @@ export function visualizeReport(root: Element): number {
 				i += cmp;
 				continue;
 			}
-			const steps = tryStepParas(doc, kids, i);
+			const steps = tryStepParas(doc, kids, i, mounts);
 			if (steps) {
 				changed++;
 				i += steps;
 				continue;
 			}
-			if (tryStepList(doc, e) || tryTimeline(doc, e) || tryCards(doc, e) || tryKey(e)) {
+			if (tryStepList(doc, e, mounts) || tryTimeline(doc, e) || tryCards(doc, e) || tryKey(e)) {
 				changed++;
 			} else if (e.tagName === 'P') {
-				if (tryChain(doc, e)) changed++;
+				if (tryChain(doc, e, mounts)) changed++;
 			} else if (isList(e)) {
 				const items = listItems(e);
-				if (items) for (const li of items) if (tryChain(doc, li)) changed++;
+				if (items) for (const li of items) if (tryChain(doc, li, mounts)) changed++;
 			}
 		} catch {
 			// 그리지 못한 블록은 원래 글자 그대로(이미 옮긴 노드는 같은 문서 안에 남는다)
 		}
 		i++;
+	}
+	// 흐름도는 칸이 문서에 붙은 뒤 폭을 재서 그린다(그리기 실패 시 칸만 남지 않게 칸째 원래 글로 되돌리지는 않는다 —
+	// 그림 글은 desc에도 있다)
+	for (const m of mounts) {
+		try {
+			m();
+		} catch {
+			// 그림 없이 칸만
+		}
 	}
 	return changed;
 }

@@ -1,5 +1,5 @@
 /**
- * /realestate/briefs/[date]/[slug] 화면(client): 메타·요약 · 요약/상세 전환 · 목차+본문(상세만) · 출처 · 목록으로 링크.
+ * /realestate/briefs/[date]/[slug] 화면(client): 메타·요약 · 요약/상세 전환 · 본문(상세만, 목차는 떠 있는 ReportToc) · 출처 · 목록으로 링크.
  */
 import { describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
@@ -51,7 +51,7 @@ describe('부동산 브리핑 상세 화면', () => {
 		r.unmount();
 	});
 
-	it('상세 모드: 목차와 저장된 본문을 보여 준다', () => {
+	it('상세 모드: 저장된 본문을 보여 주고 위쪽 목록형 목차는 없다(떠 있는 목차만)', () => {
 		const r = render(Page, {
 			data: {
 				...base,
@@ -68,7 +68,8 @@ describe('부동산 브리핑 상세 화면', () => {
 		expect(
 			document.querySelector('[data-testid="re-brief-detail"]')!.getAttribute('data-mode')
 		).toBe('detail');
-		expect(document.querySelector('nav[aria-label="목차"] a')!.getAttribute('href')).toBe('#s1');
+		expect(document.querySelector('nav.toc')).toBeNull();
+		expect(document.querySelector('a[href="#s1"]')).toBeNull();
 		expect(document.querySelector('.report-body')!.textContent).toContain('본문 문단');
 		r.unmount();
 	});

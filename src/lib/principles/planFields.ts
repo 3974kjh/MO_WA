@@ -4,6 +4,7 @@
  * - `plan` 모드: Q-33 계획서 meta(readBuyPlanMeta 결과)를 같은 모양으로 바꿔 계획서 상세에서 쓴다(화면 표시만, 저장·계산값 저장 없음).
  */
 import type { BuyPlanFields } from '$lib/schemas/buyPlanMeta';
+import type { FlowItem } from '$lib/diagram/layout';
 
 export type PlanKpi = {
 	label: string;
@@ -63,6 +64,48 @@ export const PRINCIPLE_PLAN_FIELDS: PlanFieldsView = {
 		}
 	]
 };
+
+/**
+ * 원칙 9·10절 규칙의 흐름도(t479, 화면 표시만). 글은 위 rows(회차 집행 조건·매도 계획)와 같은 내용을 그림으로 옮긴 것이다
+ * — 규칙 문구가 바뀌면 rows와 함께 고친다(planFields.spec이 핵심 낱말이 양쪽에 다 있는지 본다).
+ */
+export const PRINCIPLE_PLAN_FLOWS: ReadonlyArray<{ title: string; items: FlowItem[] }> = [
+	{
+		title: '회차 집행 흐름',
+		items: [
+			{ kind: 'step', title: '회차 예정일 도래', sub: '회차 간 최소 간격이 지난 날', n: 1 },
+			{
+				kind: 'decision',
+				title: '그날 마감 기준 직전 매수가보다 낮음 또는 외국인·기관 동시 순매수?',
+				branches: [
+					{ label: '예', title: '그 회차 매수', accent: true },
+					{ label: '아니오', title: '다음 주로 미룸', sub: '앞당기기·합치기 금지', end: true }
+				]
+			}
+		]
+	},
+	{
+		title: '매도 흐름',
+		items: [
+			{ kind: 'step', title: '보유', sub: '목표 수익률 T 점검', n: 1 },
+			{
+				kind: 'decision',
+				title: 'T 도달?',
+				branches: [
+					{ label: '예', title: '50% 매도', sub: '이때 가격 P1' },
+					{ label: '아니오', title: '계속 보유', sub: '손절선·논지 신호 점검', end: true }
+				]
+			},
+			{
+				kind: 'step',
+				title: '나머지 매도',
+				sub: 'P1×(1+T) 도달 또는 P1×(1−max(T/3, 7%)) 하락 시',
+				accent: true,
+				end: true
+			}
+		]
+	}
+];
 
 const pct = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n)}%`;
 const MARKET_VIEW: Record<string, string> = {

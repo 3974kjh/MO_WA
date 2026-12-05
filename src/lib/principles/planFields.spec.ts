@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { readBuyPlanMeta } from '$lib/schemas/buyPlanMeta';
-import { PRINCIPLE_PLAN_BASIS, PRINCIPLE_PLAN_FIELDS, planViewFromMeta } from './planFields';
+import {
+	PRINCIPLE_PLAN_BASIS,
+	PRINCIPLE_PLAN_FIELDS,
+	PRINCIPLE_PLAN_FLOWS,
+	planViewFromMeta
+} from './planFields';
 
 describe('IP-1 계획서 필수 항목 블록 데이터', () => {
 	it('rule 모드 상수: 10-28판 기준, ▲▼은 T·손절선만, 회차 합 100', () => {
@@ -45,5 +50,32 @@ describe('IP-1 계획서 필수 항목 블록 데이터', () => {
 		const v = planViewFromMeta(readBuyPlanMeta({}).fields);
 		expect(v.tranche).toBeNull();
 		expect(v.kpis.every((k) => k.value === '—' && !k.sign)).toBe(true);
+	});
+});
+
+describe('PRINCIPLE_PLAN_FLOWS(t479 규칙 흐름도)', () => {
+	const rows = PRINCIPLE_PLAN_FIELDS.rows.map((r) => r.value.replace(/\*\*/g, '')).join(' ');
+	const flows = JSON.stringify(PRINCIPLE_PLAN_FLOWS);
+	it.each([
+		'직전 매수가보다 낮음',
+		'외국인·기관 동시 순매수',
+		'앞당기기·합치기 금지',
+		'T 도달',
+		'50% 매도',
+		'P1×(1+T)',
+		'P1×(1−max(T/3, 7%))'
+	])('규칙 낱말 「%s」가 표(rows)와 흐름도 양쪽에 있다', (w) => {
+		expect(rows).toContain(w);
+		expect(flows).toContain(w);
+	});
+	it('흐름도마다 강조는 1개, 분기 갈래는 3개 이하(diagram-design)', () => {
+		for (const f of PRINCIPLE_PLAN_FLOWS) {
+			const ac = f.items.flatMap((i) =>
+				i.kind === 'step' ? [i.accent] : i.branches.map((b) => b.accent)
+			);
+			expect(ac.filter(Boolean)).toHaveLength(1);
+			for (const i of f.items)
+				if (i.kind === 'decision') expect(i.branches.length).toBeLessThanOrEqual(3);
+		}
 	});
 });

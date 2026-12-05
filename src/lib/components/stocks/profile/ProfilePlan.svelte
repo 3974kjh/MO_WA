@@ -2,9 +2,24 @@
 	/** B-4 매수계획: 필드 목록 + 분할 단계 가로 막대(체결 chart-1 / 남은 칸 surface-2) + 트리거. 없으면 작은 빈 상태(버튼 없음). */
 	import { type StockProfilePayload } from '$lib/stocks/profile';
 	import { unitPrice } from '$lib/stocks/view';
+	import { diagram } from '$lib/diagram/action';
 
 	let { plan, currency }: { plan: StockProfilePayload['plan']; currency: 'KRW' | 'USD' } = $props();
 	let next = $derived(plan?.steps.find((s) => !s.filled) ?? null);
+	/** 분할 단계 흐름도(t479): 단계 → 다음 단계, 설명 = 체결 또는 집행 조건. 강조 = 다음에 살 단계 */
+	let flow = $derived(
+		plan && plan.steps.length >= 2
+			? {
+					kind: 'chain' as const,
+					title: '분할 매수 단계 흐름',
+					items: plan.steps.map((s) => ({
+						title: `${s.label} ${s.ratio_pct}%`,
+						sub: s.filled ? '체결' : (s.condition ?? '조건 미정')
+					})),
+					accent: next ? plan.steps.indexOf(next) : -1
+				}
+			: null
+	);
 </script>
 
 {#if !plan}
@@ -40,6 +55,7 @@
 			{/each}
 		</div>
 		{#if next?.condition}<p class="hint">다음 {next.label}: {next.condition}</p>{/if}
+		{#if flow}<figure class="dg-fig pflow" use:diagram={flow}></figure>{/if}
 	{/if}
 	{#if plan.triggers.length}
 		<ul class="tg text-sm">
@@ -54,6 +70,9 @@
 {/if}
 
 <style>
+	.pflow {
+		margin: 10px 0 0;
+	}
 	.st {
 		display: flex;
 		gap: 6px;

@@ -21,12 +21,17 @@ describe('upsert_report body_md 설명 (R-FMT-14, DESIGN §3-8)', () => {
 		])
 			expect(BODY_MD_DESCRIPTION).toContain(s);
 	});
+	it(':::flow 분기 흐름도(t479): 끝 갈래 `(끝)`·합류·마름모를 적는다(기존 문법 그대로, 표시만 바뀜)', () => {
+		for (const s of [' (끝)', '마름모 분기', '합류', '흐름도(SVG)', '갈래 3개 이하'])
+			expect(BODY_MD_DESCRIPTION).toContain(s);
+	});
 	it('생성 문서에도 반영돼 있다(pnpm docs:mcp-tools)', () => {
 		const doc = readFileSync(
 			new URL('../../../../../docs/mcp-tools.generated.md', import.meta.url),
 			'utf8'
 		);
 		expect(doc).toContain('R-FMT-14');
+		expect(doc).toContain('마름모 분기');
 	});
 });
 

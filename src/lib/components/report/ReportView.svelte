@@ -11,6 +11,7 @@
 	import { PLAIN_TRUNCATED_NOTE } from '$lib/markdown/plainNote';
 	import type { ReportMode, SanitizedHtml } from '$lib/markdown/types';
 	import { visualizeReport } from '$lib/markdown/visualize';
+	import { releaseDiagrams } from '$lib/diagram/svg';
 
 	let {
 		report,
@@ -37,6 +38,8 @@
 		} catch {
 			// 원래 본문 그대로
 		}
+		// 흐름도 폭 관찰 끊기(본문이 바뀌면 {#key}로 새 노드가 생긴다)
+		return { destroy: () => releaseDiagrams(node) };
 	}
 
 	function glossFrom(e: Event): HTMLElement | null {
@@ -923,6 +926,10 @@
 	}
 	.part :global(li.vz-chain-host) {
 		margin: 8px 0;
+	}
+	/* 흐름도(t479, $lib/diagram). 그림 칸 스타일은 그릴 때 한 번 넣는다(첫 화면 CSS에 없음) */
+	.part :global(.dg-host > .dg-fig) {
+		margin: 6px 0 4px;
 	}
 	.part :global(.vz-key) {
 		padding: 12px 14px;

@@ -72,12 +72,15 @@
 	{#if data.mode === 'detail'}
 		{#if data.body}
 			<ReportView report={data.body} mode="detail" visual />
-			<ReportToc items={data.body.toc} />
 		{:else}
 			<p class="muted text-sm" data-testid="detail-pending">상세 본문은 준비 중이에요.</p>
 		{/if}
 	{/if}
 	<footer class="muted num text-sm">v{r.version} · 투자 권유 아님</footer>
+	{#if data.mode === 'detail' && data.body}
+		<!-- 떠 있는 목차는 맨 끝(바닥 여백이 꼬리말 아래에 생긴다) -->
+		<ReportToc items={data.body.toc} />
+	{/if}
 </article>
 
 <style>

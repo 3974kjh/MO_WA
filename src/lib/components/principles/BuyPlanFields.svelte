@@ -6,7 +6,8 @@
 	 */
 	import Icon from '$lib/components/ui/Icon.svelte';
 	import Info from '@lucide/svelte/icons/info';
-	import type { PlanFieldsView } from '$lib/principles/planFields';
+	import { PRINCIPLE_PLAN_FLOWS, type PlanFieldsView } from '$lib/principles/planFields';
+	import { diagram } from '$lib/diagram/action';
 	import RichText from './RichText.svelte';
 
 	let {
@@ -78,6 +79,20 @@
 		</div>
 	{/if}
 
+	{#if mode === 'rule'}
+		<!-- 9·10절 규칙 흐름도(t479). 그림은 마운트 뒤 브라우저에서만 그린다(아래 표의 같은 규칙을 그림으로) -->
+		<div class="flows">
+			{#each PRINCIPLE_PLAN_FLOWS as f (f.title)}
+				<figure
+					class="dg-fig flow-fig"
+					use:diagram={{ kind: 'flow', items: f.items, title: f.title }}
+				>
+					<figcaption class="dg-cap">{f.title}</figcaption>
+				</figure>
+			{/each}
+		</div>
+	{/if}
+
 	<dl class="plan-dl">
 		{#each view.rows as r (r.label)}
 			<div>
@@ -118,6 +133,20 @@
 		color: var(--color-muted);
 		font-size: var(--text-base);
 		line-height: 1.5;
+	}
+	.flows {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		gap: 8px;
+	}
+	@container (min-width: 720px) {
+		.flows {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+	}
+	.flow-fig {
+		margin: 0;
+		min-width: 0;
 	}
 	.kpis {
 		display: grid;

@@ -61,12 +61,15 @@ describe('ReportView: 평문 일부 표시 안내(Nit-15)', () => {
 
 describe('ReportView: 상세 시각화(t478)', () => {
 	const B = html(
-		'<h2 id="h-a">테마</h2>\n<ol>\n<li><strong>가</strong>: 하나</li>\n<li><strong>나</strong>: 둘</li>\n</ol>'
+		'<h2 id="h-a">테마 흐름</h2>\n<ol>\n<li><strong>가</strong>: 하나</li>\n<li><strong>나</strong>: 둘</li>\n</ol>'
 	);
-	it('visual이면 마운트 뒤 단계 블록으로 바꾸고 헤딩 id는 그대로', () => {
+	it('visual이면 마운트 뒤 단계 흐름도(SVG)로 바꾸고 헤딩 id는 그대로', () => {
 		const r = render(ReportView, { report: { a: B, b: html(''), hasSplit: false }, visual: true });
 		const part = document.querySelector('.part-a') as HTMLElement;
-		expect(part.querySelector('ol.vz-steps')).not.toBeNull();
+		const svg = part.querySelector('.dg-fig[data-vz="flowchart"] > svg.dg')!;
+		expect(svg).not.toBeNull();
+		// 칸 폭으로 배치(가로 넘침 없음)
+		expect(svg.getBoundingClientRect().width).toBeLessThanOrEqual(part.clientWidth + 0.5);
 		expect(part.querySelector('h2#h-a')).not.toBeNull();
 		r.unmount();
 	});
@@ -83,7 +86,7 @@ describe('ReportView: 상세 시각화(t478)', () => {
 		const parts = document.querySelectorAll('.part-a');
 		expect(parts).toHaveLength(1);
 		expect(parts[0].textContent?.trim()).toBe('새 본문');
-		expect(document.querySelector('.vz-steps')).toBeNull();
+		expect(document.querySelector('.vz-steps, .dg-fig')).toBeNull();
 		r.unmount();
 	});
 });
