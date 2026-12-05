@@ -147,3 +147,71 @@ describe('ReportToc: 목차가 바뀌면(이전·다음 리포트)', () => {
 		r.unmount();
 	});
 });
+
+describe('ReportToc: 고정 너비(t481)', () => {
+	const long: TocItem[] = [
+		{ id: 'h-a', text: '짧음', level: 2, part: 'A' },
+		{
+			id: 'h-b',
+			text: '4-2. 새 실거래 (11/30 브리핑 이후 직방에서 처음 확인한 신고분, 국토부 원본 미대조)',
+			level: 3,
+			part: 'A'
+		},
+		{ id: 'h-c', text: '끝', level: 2, part: 'B' }
+	];
+	const navW = () =>
+		Math.round(document.querySelector('[data-testid="report-toc"]')!.getBoundingClientRect().width);
+
+	it('PC: 짧은 목차와 긴 목차의 펼친 목록 너비가 같고(256px), 긴 항목은 한 줄 말줄임 + title', async () => {
+		await page.viewport(1440, 900);
+		mountArticle();
+		const r = render(ReportToc, { items });
+		await frame();
+		const short = navW();
+		expect(short).toBe(256);
+		await r.rerender({ items: long });
+		await frame();
+		expect(navW()).toBe(short);
+		const a = document.querySelectorAll<HTMLAnchorElement>('[data-testid="report-toc-item"]')[1];
+		expect(a.getAttribute('title')).toBe(long[1].text);
+		const tt = a.querySelector('.tt') as HTMLElement;
+		expect(getComputedStyle(tt).textOverflow).toBe('ellipsis');
+		expect(tt.scrollWidth).toBeGreaterThan(tt.clientWidth);
+		expect(Math.round(a.getBoundingClientRect().height)).toBeLessThanOrEqual(48);
+		// 현재 항목(굵게)이 바뀌어도 너비 그대로
+		a.click();
+		await frame();
+		expect(navW()).toBe(short);
+		r.unmount();
+	});
+
+	it('모바일: 접힌 버튼과 펼친 목록이 같은 고정 너비, 현재 항목 글 길이와 무관', async () => {
+		await page.viewport(390, 844);
+		mountArticle();
+		const r = render(ReportToc, { items: long });
+		await frame();
+		const w0 = navW();
+		expect(w0).toBe(256);
+		const btn = document.querySelector('[data-testid="report-toc-toggle"]') as HTMLButtonElement;
+		expect(btn.getAttribute('title')).toBe('짧음');
+		await userEvent.click(btn);
+		await frame();
+		expect(navW()).toBe(w0);
+		document.querySelectorAll<HTMLAnchorElement>('[data-testid="report-toc-item"]')[1].click();
+		await frame();
+		const again = document.querySelector('[data-testid="report-toc-toggle"]') as HTMLButtonElement;
+		expect(again.getAttribute('title')).toBe(long[1].text);
+		expect(navW()).toBe(w0);
+		r.unmount();
+	});
+
+	it('256+24보다 좁은 화면(270): 화면 폭 - 24px로 줄고 넘치지 않는다', async () => {
+		await page.viewport(270, 700);
+		mountArticle();
+		const r = render(ReportToc, { items: long });
+		await frame();
+		expect(navW()).toBe(246);
+		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(270);
+		r.unmount();
+	});
+});

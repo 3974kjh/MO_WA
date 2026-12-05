@@ -6,6 +6,8 @@
 	 * - 현재 항목: 헤딩이 위쪽 기준선을 넘을 때(IntersectionObserver)와 스크롤 프레임마다(rAF로 묶음) 다시 계산한다
 	 *   (기준선을 넘어 올라간 마지막 헤딩, 맨 아래면 마지막 항목).
 	 * - 누르면 해당 헤딩으로 이동(헤딩 scroll-margin-top이 고정 머리 높이를 비운다), 움직임 줄이기 설정이면 바로 이동.
+	 * - 너비 고정(t481): 펼친 목록·접힌 버튼 모두 --toc-w(256px, 좁은 화면은 화면 폭 - 여백) 한 값.
+	 *   항목 글 길이·현재 항목 굵기·펼침/접힘과 무관하고, 긴 항목은 한 줄 말줄임 + title(전체 문구).
 	 * - 서버 렌더에는 아무것도 그리지 않는다(마운트 뒤에만) → SSR 작업 0, 화면 폭에 따른 펼침 상태가 어긋나지 않는다.
 	 */
 	import { onMount, tick } from 'svelte';
@@ -223,9 +225,10 @@
 							<a
 								href="#{t.id}"
 								aria-current={i === cur ? 'location' : undefined}
+								title={t.text}
 								onclick={(e) => go(e, i)}
 								data-testid="report-toc-item"
-								><span class="dot" aria-hidden="true"></span>{t.text}</a
+								><span class="dot" aria-hidden="true"></span><span class="tt">{t.text}</span></a
 							>
 						</li>
 					{/each}
@@ -238,6 +241,7 @@
 				bind:this={toggle}
 				aria-expanded="false"
 				data-testid="report-toc-toggle"
+				title={current.text}
 				onclick={onToggle}
 			>
 				<span class="ring" aria-hidden="true" style:--p={(cur + 1) / items.length}></span>
@@ -264,14 +268,17 @@
 		}
 	}
 	.rtoc {
+		/* 고정 너비 한 값(펼친 목록 = 접힌 버튼). 글 길이와 무관 */
+		--toc-w: min(256px, calc(100vw - 32px));
 		position: fixed;
 		right: 24px;
 		bottom: 24px;
 		z-index: 40;
-		max-width: calc(100vw - 32px);
+		width: var(--toc-w);
 	}
 	.panel {
-		width: 264px;
+		box-sizing: border-box;
+		width: 100%;
 		display: flex;
 		flex-direction: column;
 		max-height: min(62vh, 520px);
@@ -368,6 +375,13 @@
 		line-height: 1.3;
 		text-decoration: none;
 	}
+	.tt {
+		flex: 1;
+		min-width: 0;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
 	a:hover {
 		background: var(--color-surface-2);
 		color: var(--color-text);
@@ -409,8 +423,9 @@
 		display: flex;
 		align-items: center;
 		gap: 10px;
+		box-sizing: border-box;
+		width: 100%;
 		min-height: 48px;
-		max-width: min(320px, calc(100vw - 32px));
 		padding: 6px 16px 6px 8px;
 		border: 1px solid var(--color-line);
 		border-radius: var(--radius-full);
@@ -435,6 +450,7 @@
 	}
 	.pl {
 		display: grid;
+		flex: 1;
 		min-width: 0;
 		gap: 1px;
 	}
@@ -479,11 +495,11 @@
 	/* 모바일: 하단 탭 위 */
 	@media (max-width: 639px) {
 		.rtoc {
+			--toc-w: min(256px, calc(100vw - 24px));
 			right: 12px;
 			bottom: calc(var(--size-tabbar) + var(--inset-b) + 12px);
 		}
 		.panel {
-			width: min(320px, calc(100vw - 24px));
 			max-height: 56vh;
 		}
 		a {
@@ -491,7 +507,6 @@
 		}
 		.pill {
 			min-height: 48px;
-			max-width: min(260px, calc(100vw - 24px));
 		}
 	}
 	@media print {
