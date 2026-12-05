@@ -6,6 +6,7 @@
 	import { page } from '$app/state';
 	import type { PageData } from './$types';
 	import ReportView from '$lib/components/report/ReportView.svelte';
+	import ReportToc from '$lib/components/report/ReportToc.svelte';
 	import Badge from '$lib/components/ui/Badge.svelte';
 	import SegmentedControl from '$lib/components/ui/SegmentedControl.svelte';
 	import { formatKstShort } from '$lib/format/datetime';
@@ -70,7 +71,8 @@
 	{/if}
 	{#if data.mode === 'detail'}
 		{#if data.body}
-			<ReportView report={data.body} mode="detail" />
+			<ReportView report={data.body} mode="detail" visual />
+			<ReportToc items={data.body.toc} />
 		{:else}
 			<p class="muted text-sm" data-testid="detail-pending">상세 본문은 준비 중이에요.</p>
 		{/if}

@@ -58,3 +58,32 @@ describe('ReportView: 평문 일부 표시 안내(Nit-15)', () => {
 		r.unmount();
 	});
 });
+
+describe('ReportView: 상세 시각화(t478)', () => {
+	const B = html(
+		'<h2 id="h-a">테마</h2>\n<ol>\n<li><strong>가</strong>: 하나</li>\n<li><strong>나</strong>: 둘</li>\n</ol>'
+	);
+	it('visual이면 마운트 뒤 단계 블록으로 바꾸고 헤딩 id는 그대로', () => {
+		const r = render(ReportView, { report: { a: B, b: html(''), hasSplit: false }, visual: true });
+		const part = document.querySelector('.part-a') as HTMLElement;
+		expect(part.querySelector('ol.vz-steps')).not.toBeNull();
+		expect(part.querySelector('h2#h-a')).not.toBeNull();
+		r.unmount();
+	});
+	it('visual이 없으면(기본) 본문 HTML 그대로', () => {
+		const r = render(ReportView, { report: { a: B, b: html(''), hasSplit: false } });
+		const part = document.querySelector('.part-a') as HTMLElement;
+		expect(part.innerHTML.trim()).toBe(B);
+		r.unmount();
+	});
+	it('본문이 바뀌면 새 본문만 보이고 이전 변환이 남지 않는다', async () => {
+		const r = render(ReportView, { report: { a: B, b: html(''), hasSplit: false }, visual: true });
+		const next = html('<p>새 본문</p>');
+		await r.rerender({ report: { a: next, b: html(''), hasSplit: false }, visual: true });
+		const parts = document.querySelectorAll('.part-a');
+		expect(parts).toHaveLength(1);
+		expect(parts[0].textContent?.trim()).toBe('새 본문');
+		expect(document.querySelector('.vz-steps')).toBeNull();
+		r.unmount();
+	});
+});

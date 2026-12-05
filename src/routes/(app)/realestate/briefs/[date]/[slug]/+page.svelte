@@ -5,6 +5,7 @@
 	import { page } from '$app/state';
 	import type { PageData } from './$types';
 	import ReportView from '$lib/components/report/ReportView.svelte';
+	import ReportToc from '$lib/components/report/ReportToc.svelte';
 	import SegmentedControl from '$lib/components/ui/SegmentedControl.svelte';
 	import Tag from '$lib/components/ui/Tag.svelte';
 	import { uniqueValues } from '$lib/format/unique';
@@ -78,7 +79,8 @@
 					</ol>
 				</nav>
 			{/if}
-			<ReportView report={data.body} mode="detail" />
+			<ReportView report={data.body} mode="detail" visual />
+			<ReportToc items={data.body.toc} />
 		{:else}
 			<p class="pending text-sm" data-testid="detail-pending">상세 본문은 준비 중이에요.</p>
 		{/if}

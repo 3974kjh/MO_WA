@@ -9,6 +9,18 @@ describe('upsert_report body_md 설명 (R-FMT-14, DESIGN §3-8)', () => {
 			expect(BODY_MD_DESCRIPTION).toContain(s);
 		expect(BODY_MD_DESCRIPTION).toContain('자동 배지 없음');
 	});
+	it('상세 화면 자동 시각화 패턴(t478)을 적는다 — 새 문법이 아니라 평범한 마크다운', () => {
+		for (const s of [
+			'세로 단계 흐름',
+			'흐름 마디',
+			'카드',
+			'타임라인',
+			'2열 비교',
+			'요점 카드',
+			'새 문법 아님'
+		])
+			expect(BODY_MD_DESCRIPTION).toContain(s);
+	});
 	it('생성 문서에도 반영돼 있다(pnpm docs:mcp-tools)', () => {
 		const doc = readFileSync(
 			new URL('../../../../../docs/mcp-tools.generated.md', import.meta.url),

@@ -4,24 +4,40 @@
 	 * `{@html}`은 앱 전체에서 **이 파일에만** 있고, 서버 renderReport()가 sanitize한 결과만 받는다(테스트로 검사).
 	 * - mode=summary: A(요약)만, detail: A + B(상세 근거). hasSplit=false면 토글 없이 전체(a)를 보인다.
 	 * - 용어 풀이(.gloss): PC는 title 툴팁, 탭·Enter·Space면 하단 시트로 설명을 연다.
+	 * - visual=true(상세 화면): 마운트 뒤 브라우저에서만 본문 패턴을 도형·흐름 블록으로 바꾼다($lib/markdown/visualize).
+	 *   서버 렌더·캐시는 그대로라 SSR CPU가 늘지 않는다. 본문이 바뀌면 {#key}로 블록을 새로 만들어 이전 변환이 남지 않는다.
 	 */
 	import Sheet from '$lib/components/ui/Sheet.svelte';
 	import { PLAIN_TRUNCATED_NOTE } from '$lib/markdown/plainNote';
 	import type { ReportMode, SanitizedHtml } from '$lib/markdown/types';
+	import { visualizeReport } from '$lib/markdown/visualize';
 
 	let {
 		report,
 		mode = 'detail',
+		visual = false,
 		class: className = ''
 	}: {
 		/** 서버 renderReport() 결과(sanitize 완료). a·b는 SanitizedHtml 브랜드 타입이라 일반 string을 넣을 수 없다 */
 		report: { a: SanitizedHtml; b: SanitizedHtml; hasSplit: boolean; truncated?: boolean };
 		mode?: ReportMode;
+		/** 상세 화면 본문 시각화(도형·흐름 블록, 브라우저에서만) */
+		visual?: boolean;
 		class?: string;
 	} = $props();
 
 	let showB = $derived(report.hasSplit && mode === 'detail' && report.b.length > 0);
 	let gloss = $state<{ term: string; text: string } | null>(null);
+
+	/** 마운트 뒤 한 번 본문을 시각 블록으로 바꾼다. 실패해도 원래 글자는 그대로다 */
+	function visualize(node: HTMLElement, on: boolean) {
+		if (!on) return;
+		try {
+			visualizeReport(node);
+		} catch {
+			// 원래 본문 그대로
+		}
+	}
 
 	function glossFrom(e: Event): HTMLElement | null {
 		const t = e.target;
@@ -47,15 +63,19 @@
 <article class="report-body {className}">
 	<!-- svelte-ignore a11y_no_static_element_interactions -->
 	<div class="body" {onclick} {onkeydown}>
-		<div class="part part-a">
-			<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitize된 renderReport() 결과만(FE-15) -->
-			{@html report.a}
-		</div>
-		{#if showB}
-			<div class="part part-b">
+		{#key report.a}
+			<div class="part part-a" use:visualize={visual}>
 				<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitize된 renderReport() 결과만(FE-15) -->
-				{@html report.b}
+				{@html report.a}
 			</div>
+		{/key}
+		{#if showB}
+			{#key report.b}
+				<div class="part part-b" use:visualize={visual}>
+					<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitize된 renderReport() 결과만(FE-15) -->
+					{@html report.b}
+				</div>
+			{/key}
 		{/if}
 	</div>
 	{#if report.truncated}
@@ -666,6 +686,266 @@
 		}
 		.part :global(.h100) {
 			height: 96px;
+		}
+	}
+	/* ── 상세 본문 시각화(t478, $lib/markdown/visualize). 회색 + 액센트 1색, 둥근 카드, 왼쪽 굵은 색 막대 없음 ── */
+	.part :global(.vz-cards) {
+		list-style: none;
+		margin: 8px 0 18px;
+		padding: 0;
+		display: grid;
+		gap: 8px;
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.part :global(.vz-card) {
+		margin: 0;
+		padding: 12px 14px;
+		display: grid;
+		gap: 4px;
+		align-content: start;
+		background: var(--color-surface);
+		border: 1px solid var(--color-line);
+		border-radius: var(--radius-md);
+		box-shadow: var(--shadow-card);
+	}
+	.part :global(.vz-card-t) {
+		font-weight: 700;
+		line-height: 1.45;
+	}
+	.part :global(.vz-card-d) {
+		font-size: var(--text-base);
+		line-height: 1.6;
+		color: var(--color-text);
+	}
+	.part :global(.vz-cards.kpi) {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+	.part :global(.vz-cards.kpi .vz-card) {
+		background: var(--color-surface-2);
+		box-shadow: none;
+		border-color: transparent;
+	}
+	.part :global(.vz-cards.kpi .vz-card-t) {
+		font-size: var(--text-sm);
+		font-weight: 600;
+		color: var(--color-muted);
+	}
+	.part :global(.vz-cards.kpi .vz-card-d) {
+		font-size: var(--text-lg);
+		font-weight: 700;
+		font-variant-numeric: tabular-nums;
+	}
+	.part :global(.vz-steps) {
+		list-style: none;
+		margin: 10px 0 18px;
+		padding: 0;
+	}
+	.part :global(.vz-step) {
+		position: relative;
+		display: grid;
+		grid-template-columns: 28px minmax(0, 1fr);
+		gap: 12px;
+		margin: 0;
+		padding-bottom: 14px;
+	}
+	.part :global(.vz-step:last-child) {
+		padding-bottom: 0;
+	}
+	.part :global(.vz-step:not(:last-child)::before) {
+		content: '';
+		position: absolute;
+		left: 13px;
+		top: 32px;
+		bottom: 6px;
+		border-left: 1.5px solid var(--color-line-strong);
+	}
+	.part :global(.vz-step:not(:last-child)::after) {
+		content: '';
+		position: absolute;
+		left: 9px;
+		bottom: 0;
+		border: 5px solid transparent;
+		border-top-color: var(--color-line-strong);
+	}
+	.part :global(.vz-step-n) {
+		display: grid;
+		place-items: center;
+		width: 28px;
+		height: 28px;
+		margin-top: 6px;
+		border-radius: var(--radius-full);
+		border: 1.5px solid var(--color-accent);
+		background: var(--color-surface);
+		color: var(--color-accent);
+		font-size: var(--text-sm);
+		font-weight: 700;
+		line-height: 1;
+		font-variant-numeric: tabular-nums;
+	}
+	.part :global(.vz-step-b) {
+		min-width: 0;
+		padding: 10px 14px;
+		border-radius: var(--radius-md);
+		background: var(--color-surface-2);
+	}
+	.part :global(.vz-step-t) {
+		line-height: 1.5;
+	}
+	.part :global(.vz-step-d) {
+		margin-top: 4px;
+		line-height: 1.6;
+	}
+	.part :global(.vz-step-b > ul),
+	.part :global(.vz-step-b > ol) {
+		margin: 6px 0 0;
+	}
+	.part :global(.vz-tl) {
+		list-style: none;
+		margin: 8px 0 18px;
+		padding: 0;
+	}
+	.part :global(.vz-tl-i) {
+		position: relative;
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		gap: 2px;
+		margin: 0;
+		padding: 0 0 14px 22px;
+	}
+	.part :global(.vz-tl-i::before) {
+		content: '';
+		position: absolute;
+		left: 0;
+		top: 0.45rem;
+		width: 11px;
+		height: 11px;
+		border-radius: var(--radius-full);
+		border: 2px solid var(--color-accent);
+		background: var(--color-surface);
+	}
+	.part :global(.vz-tl-i:not(:last-child)::after) {
+		content: '';
+		position: absolute;
+		left: 5px;
+		top: 1.3rem;
+		bottom: 0.1rem;
+		border-left: 1.5px solid var(--color-line);
+	}
+	.part :global(.vz-tl-d) {
+		font-size: var(--text-sm);
+		font-weight: 700;
+		color: var(--color-muted);
+		font-variant-numeric: tabular-nums;
+		white-space: nowrap;
+	}
+	.part :global(.vz-tl-b) {
+		min-width: 0;
+	}
+	.part :global(.vz-cmp) {
+		display: grid;
+		gap: 10px;
+		grid-template-columns: minmax(0, 1fr);
+		margin: 10px 0 18px;
+	}
+	.part :global(.vz-cmp-col) {
+		min-width: 0;
+		padding: 12px 14px;
+		border: 1px solid var(--color-line);
+		border-radius: var(--radius-lg);
+		background: var(--color-surface);
+		box-shadow: var(--shadow-card);
+	}
+	.part :global(.vz-cmp-h) {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		margin-bottom: 6px;
+		font-weight: 700;
+	}
+	.part :global(.vz-cmp-g) {
+		flex: none;
+		display: grid;
+		place-items: center;
+		width: 22px;
+		height: 22px;
+		border-radius: var(--radius-full);
+		border: 1.5px solid var(--color-line-strong);
+		color: var(--color-muted);
+		font-weight: 700;
+		line-height: 1;
+	}
+	.part :global(.vz-cmp-col.pos .vz-cmp-g) {
+		border-color: var(--color-accent);
+		color: var(--color-accent);
+	}
+	.part :global(.vz-cmp-col > ul),
+	.part :global(.vz-cmp-col > ol) {
+		margin: 0;
+		padding-left: 18px;
+	}
+	.part :global(.vz-chain-l) {
+		display: block;
+		margin-bottom: 4px;
+		font-size: var(--text-sm);
+		font-weight: 700;
+		color: var(--color-muted);
+	}
+	.part :global(.vz-chain) {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 6px 4px;
+		margin: 2px 0;
+	}
+	.part :global(.vz-node) {
+		display: inline-block;
+		max-width: 100%;
+		padding: 4px 10px;
+		border: 1px solid var(--color-line);
+		border-radius: var(--radius-sm);
+		background: var(--color-surface-2);
+		font-size: var(--text-sm);
+		line-height: 1.45;
+	}
+	.part :global(.vz-node:last-child) {
+		border-color: var(--color-accent);
+		background: var(--color-accent-soft);
+	}
+	.part :global(.vz-arr) {
+		flex: none;
+		color: var(--color-subtle);
+		font-size: var(--text-sm);
+		padding: 0 2px;
+	}
+	.part :global(.vz-chain-tail) {
+		display: block;
+		margin-top: 6px;
+	}
+	.part :global(li.vz-chain-host) {
+		margin: 8px 0;
+	}
+	.part :global(.vz-key) {
+		padding: 12px 14px;
+		border-radius: var(--radius-md);
+		background: var(--color-accent-soft);
+	}
+	@container rb (min-width: 560px) {
+		.part :global(.vz-cards:not(.wide)) {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+		.part :global(.vz-cards.kpi) {
+			grid-template-columns: repeat(3, minmax(0, 1fr));
+		}
+		.part :global(.vz-cmp) {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+		.part :global(.vz-tl-i) {
+			grid-template-columns: 76px minmax(0, 1fr);
+			gap: 12px;
+		}
+		.part :global(.vz-tl-d) {
+			font-size: var(--text-base);
+			color: var(--color-text);
 		}
 	}
 	.gloss-text {

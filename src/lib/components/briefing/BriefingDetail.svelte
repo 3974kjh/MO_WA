@@ -7,6 +7,7 @@
 	import { page } from '$app/state';
 	import type { BriefingDetailData } from '$lib/server/web/briefingDetail';
 	import ReportView from '$lib/components/report/ReportView.svelte';
+	import ReportToc from '$lib/components/report/ReportToc.svelte';
 	import SegmentedControl from '$lib/components/ui/SegmentedControl.svelte';
 	import Tag from '$lib/components/ui/Tag.svelte';
 	import Badge from '$lib/components/ui/Badge.svelte';
@@ -107,7 +108,8 @@
 					</ol>
 				</nav>
 			{/if}
-			<ReportView report={data.body} mode="detail" />
+			<ReportView report={data.body} mode="detail" visual />
+			<ReportToc items={data.body.toc} />
 		{:else}
 			<p class="pending text-sm" data-testid="detail-pending">상세 근거 본문은 준비 중이에요.</p>
 		{/if}
