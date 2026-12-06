@@ -37,6 +37,26 @@ test.describe('MO_WA auth and dashboard shell', () => {
 		expect(manifest.start_url).toBe('/');
 	});
 
+	test('t501: installed app (display-mode standalone) launched at a saved map-tab URL lands on home', async ({
+		context
+	}) => {
+		await context.addInitScript(() => {
+			const real = window.matchMedia.bind(window);
+			window.matchMedia = (q: string) =>
+				q.includes('(display-mode: standalone)')
+					? ({ matches: true, media: q } as MediaQueryList)
+					: real(q);
+		});
+		const app = await context.newPage();
+		await app.goto('/realestate?tab=map');
+		// 가드가 '/'로 바꾸고, 비로그인이라 '/'는 next 없이 /login
+		await expect(app).toHaveURL(/\/login$/);
+		expect(await app.evaluate(() => sessionStorage.getItem('mowa-launched'))).toBe('1');
+		// 같은 세션 안의 이동은 그대로(딥링크 next 유지)
+		await app.goto('/journal?kind=buy');
+		await expect(app).toHaveURL(/\/login\?next=%2Fjournal%3Fkind%3Dbuy$/);
+	});
+
 	test('forged auth cookie cannot enter a protected page (BE-02)', async ({ page, context }) => {
 		await context.addCookies([
 			{
