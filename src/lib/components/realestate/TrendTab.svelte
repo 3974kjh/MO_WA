@@ -10,7 +10,10 @@
 	import ErrorState from '$lib/components/ui/ErrorState.svelte';
 	import type { ChipGroup } from '$lib/components/ui/ContextChip.svelte';
 	import TabLoading from '$lib/components/ui/TabLoading.svelte';
+	import { upDownClass } from '$lib/format/updown';
 	import { createTabNav, isPlainClick } from '$lib/nav/tabNav.svelte';
+	/** t482: 변동률은 오르면 빨강·내리면 파랑·보합 회색(매수우위지수는 방향 값이 아니라 색 없음) */
+	const ud = (v: number | null) => (query.metric === 'buyer_dominance' ? '' : upDownClass(v));
 	import {
 		TREND_CADENCES,
 		TREND_METRICS,
@@ -179,7 +182,7 @@
 				{#each vtrend.tiles as t (t.region)}
 					<div class="tile">
 						<div class="tl">{t.region}</div>
-						<div class="tv num">{formatTrendValue(query.metric, t.value)}</div>
+						<div class="tv num {ud(t.value)}">{formatTrendValue(query.metric, t.value)}</div>
 						<div class="tp num">{prevWord} {formatTrendValue(query.metric, t.prev)}</div>
 					</div>
 				{/each}
@@ -203,7 +206,9 @@
 							<tr class:sido={r.sido}>
 								<th scope="row" class="rg">{r.region}</th>
 								{#each r.cells as v, i (i)}
-									<td class="num" class:cur={i === 0}>{formatTrendValue(query.metric, v)}</td>
+									<td class="num {ud(v)}" class:cur={i === 0}
+										>{formatTrendValue(query.metric, v)}</td
+									>
 								{/each}
 							</tr>
 						{/each}
@@ -349,6 +354,17 @@
 	}
 	thead th.cur {
 		color: var(--color-accent);
+	}
+	.tv:global(.mw-up),
+	td:global(.mw-up) {
+		color: var(--color-up);
+	}
+	.tv:global(.mw-down),
+	td:global(.mw-down) {
+		color: var(--color-down);
+	}
+	.tv:global(.mw-flat) {
+		color: var(--color-flat);
 	}
 	tr.sido th.rg {
 		font-weight: 700;

@@ -14,7 +14,6 @@
 @import './tokens.css' theme(static); /* 컴포넌트 <style>의 var(--color-*)도 쓰므로 모든 토큰 변수를 항상 출력 */
 @import './lib/styles/motion.css';
 @import './lib/styles/color-ext.css';
-@import './lib/styles/scroll.css';
 
 /* iOS safe-area (viewport-fit=cover와 함께 사용) */
 :root {

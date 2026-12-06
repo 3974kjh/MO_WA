@@ -1,5 +1,4 @@
 <script lang="ts">
-	import ScrollBox from '$lib/components/ui/ScrollBox.svelte';
 	import JournalNav from './JournalNav.svelte';
 	import ContextChip, { type ChipGroup } from '$lib/components/ui/ContextChip.svelte';
 	import TabLoading from '$lib/components/ui/TabLoading.svelte';
@@ -470,9 +469,7 @@
 		{:else if shown.view === 'tb'}
 			<JournalTable {items} {names} onopen={open} />
 		{:else}
-			<ScrollBox label="일지 타임라인" bg="var(--color-canvas)" testid="journal-scroll">
-				<JournalTimeline {items} {selectedId} {names} onopen={open} />
-			</ScrollBox>
+			<JournalTimeline {items} {selectedId} {names} onopen={open} />
 		{/if}
 
 		{#if data.journal.totalPages > 1}

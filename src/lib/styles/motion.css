@@ -39,10 +39,12 @@
 }
 
 /* 동작 줄이기: tokens.css 전역 규칙(animation/transition 0.01ms)이 아래 애니메이션을 모두 끈다 */
-/* 패널 들어올 때(탭 전환·자료 도착), 펼침(리포트 <details>): 페이드 + 6px 위로 */
+/* 패널 들어올 때(탭 전환·자료 도착), 펼침(리포트 <details>): 페이드 + 6px 위로.
+   t488: fill은 backwards만 — 끝난 뒤 transform이 남아 있으면 그 상자가 안쪽 position:fixed(모바일 지도 등)의
+   기준이 돼 버린다. */
 .mw-panel-in,
 details[open] > :not(summary) {
-	animation: mw-rise-in var(--mw-dur-2) var(--mw-ease-out) both;
+	animation: mw-rise-in var(--mw-dur-2) var(--mw-ease-out) backwards;
 }
 /* 작게 떠오름(드롭다운·팝오버·목차 패널·메뉴 하위 목록) */
 .mw-pop-in,

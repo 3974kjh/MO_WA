@@ -1,5 +1,4 @@
 <script lang="ts">
-	import ScrollBox from '$lib/components/ui/ScrollBox.svelte';
 	import { TONE_COLOR, trendTone } from '$lib/charts/layout';
 	import UpDownText from '$lib/components/ui/UpDownText.svelte';
 	/**
@@ -606,7 +605,7 @@
 		{:else if held.length === 0}
 			<div class="pad"><EmptyState icon="💼" title="아직 보유 종목이 없어요" /></div>
 		{:else}
-			<ScrollBox label="보유 종목 표" class="tbl-wrap">
+			<div class="tbl-wrap">
 				<table class="tbl" data-testid="home-holdings">
 					<thead>
 						<tr>
@@ -649,7 +648,7 @@
 						{/each}
 					</tbody>
 				</table>
-			</ScrollBox>
+			</div>
 		{/if}
 	</Card>
 </div>
@@ -1182,7 +1181,8 @@
 		margin-top: 4px;
 		gap: 4px;
 	}
-	:global(.mw-sbx.tbl-wrap) {
+	.tbl-wrap {
+		overflow-x: auto;
 		margin-top: 8px;
 	}
 	.tbl {

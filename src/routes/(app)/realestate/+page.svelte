@@ -188,7 +188,9 @@
 		<TabLoading label="{RE_TABS.find((t) => t.id === nav.pending)?.label ?? ''} 불러오는 중" />
 	{:else}
 		{#key vt}
-			<div class="mw-panel-in">
+			<!-- t488: 지도 탭은 페이드만(이동 transform 없음) — 모바일 지도는 position:fixed라 조상에 transform이 걸리면
+			     그 조상이 기준 상자가 되어 지도 높이가 0이 된다 -->
+			<div class="mw-panel-in" class:fade={vt === 'map'}>
 				{#if vt === 'brief'}
 					<BriefTab
 						briefs={vd.briefs}
@@ -290,5 +292,13 @@
 	}
 	.gap {
 		margin-bottom: 12px;
+	}
+	.mw-panel-in.fade {
+		animation-name: re-fade;
+	}
+	@keyframes re-fade {
+		from {
+			opacity: 0;
+		}
 	}
 </style>

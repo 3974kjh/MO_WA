@@ -402,12 +402,35 @@
 			return () => window.removeEventListener('resize', measure);
 		}
 	});
-	// t483: 단지 목록은 목록 안에서만 스크롤 — 목록 칸이 문서에서 시작하는 높이(위 요소 합)를 재서
-	// 칸 높이 = 100dvh − 그 높이 − 바닥 여백(CSS). 위 요소(전환 바·범례·기준 문구) 크기가 바뀌면 다시 잰다.
+	// t483/t488: 단지 목록은 목록 안에서만 스크롤하고, 지도 탭 페이지는 화면 높이를 넘지 않게 —
+	// 칸이 문서에서 시작하는 높이(off)와 칸 아래 꼬리(main 아래 여백 + main 뒤 요소, tail)를 재서
+	// 칸 높이 = 100dvh − off − tail (CSS). 위 요소(전환 바·범례·기준 문구) 크기가 바뀌면 다시 잰다.
 	function measureList() {
 		if (!listEl || !rootEl) return;
-		const off = Math.round(listEl.getBoundingClientRect().top + window.scrollY);
+		const y = window.scrollY;
+		const off = Math.round(listEl.getBoundingClientRect().top + y);
 		rootEl.style.setProperty('--rm-list-off', `${off}px`);
+		rootEl.style.setProperty('--rm-list-tail', `${Math.round(tailBelow(listEl))}px`);
+	}
+	/** 목록 칸 아래 꼬리: 조상들의 아래 안쪽 여백·테두리·바깥 여백 + 그 아래에 쌓인 형제(하단 탭 자리 등).
+	 *  문서 높이에서 빼지 않는다(화면보다 짧으면 문서 높이가 화면 높이로 늘어나 칸이 계속 줄어드는 순환) */
+	function tailBelow(start: Element): number {
+		const px = (v: string) => parseFloat(v) || 0;
+		let t = 0;
+		for (let el: Element = start; el.parentElement && el !== document.body; el = el.parentElement) {
+			const par = el.parentElement;
+			const ps = getComputedStyle(par);
+			t += px(ps.paddingBottom) + px(ps.borderBottomWidth) + px(getComputedStyle(el).marginBottom);
+			const bottom = el.getBoundingClientRect().bottom;
+			for (let sib = el.nextElementSibling; sib; sib = sib.nextElementSibling) {
+				const sc = getComputedStyle(sib);
+				if (sc.position === 'fixed' || sc.position === 'absolute' || sc.display === 'none')
+					continue;
+				const r = sib.getBoundingClientRect();
+				if (r.height > 0 && r.top >= bottom - 1) t += r.height + px(sc.marginTop);
+			}
+		}
+		return t;
 	}
 	$effect(() => {
 		if (!listEl || !rootEl) return;
@@ -679,13 +702,14 @@
 		isolation: isolate;
 	}
 	/* t483: 목록 칸은 화면 아래(바닥 여백 위)까지 채우고 항목 영역(.lb)만 스크롤. 머리 '단지 목록'은 고정 */
+	.rm {
+		--rm-col-h: max(320px, calc(100dvh - var(--rm-list-off, 260px) - var(--rm-list-tail, 96px)));
+	}
 	.rm-listcol {
-		--rm-list-gap: 24px;
 		min-width: 0;
 		display: flex;
 		flex-direction: column;
-		height: calc(100dvh - var(--rm-list-off, 260px) - var(--rm-list-gap));
-		min-height: 320px;
+		height: var(--rm-col-h);
 	}
 	.rm-listcol > :global(.card) {
 		flex: 1 1 auto;
@@ -858,11 +882,21 @@
 			height: auto;
 		}
 	}
+	/* t488 PC·태블릿: 지도 칸도 목록 칸과 같은 높이 — 지도 탭 페이지가 화면 높이를 넘지 않는다 */
+	@media (min-width: 640px) {
+		.rm:not([data-fallback='1']) .rm-mapcol {
+			display: flex;
+			flex-direction: column;
+			height: var(--rm-col-h);
+		}
+		.rm:not([data-fallback='1']) .rm-mapbox {
+			flex: 1 1 auto;
+			height: auto;
+			min-height: 0;
+		}
+	}
 	/* 모바일 <640: 목록 | 지도 전환, 지도 모드는 고정 높이 + 페이지 스크롤 없음 */
 	@media (max-width: 639px) {
-		.rm-listcol {
-			--rm-list-gap: calc(var(--size-tabbar) + var(--inset-b, 0px) + 12px);
-		}
 		.rm-bar {
 			display: grid;
 			grid-template-columns: minmax(0, 1fr) auto;

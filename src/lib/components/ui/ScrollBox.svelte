@@ -1,7 +1,9 @@
 <script lang="ts">
-	/** t486 공통 내부 스크롤 상자 — 표·목록을 컴포넌트 안에서만 스크롤(styles/scroll.css · actions/vscroll) */
+	/** t486 공통 내부 스크롤 상자(옵트인) — 표·목록을 컴포넌트 안에서만 스크롤(styles/scroll.css · actions/vscroll) */
 	import type { Snippet } from 'svelte';
 	import { vscroll } from '$lib/actions/vscroll';
+	// t488: 내부 스크롤은 시세 동향 표에만 남아 전역이 아니라 이 상자를 쓰는 화면에서만 받는다
+	import '$lib/styles/scroll.css';
 
 	let {
 		label,

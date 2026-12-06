@@ -1,6 +1,5 @@
 <script lang="ts">
 	import ContextChip, { type ChipGroup } from '$lib/components/ui/ContextChip.svelte';
-	import ScrollBox from '$lib/components/ui/ScrollBox.svelte';
 	import { upDownClass } from '$lib/format/updown';
 	/**
 	 * FE-11 `/stocks` 보드(시안 design/screens/stocks.html, DS §7-15). 표시 전용 — 관심 종목 추가·삭제 없음.
@@ -175,7 +174,7 @@
 			<EmptyState title="검색 결과가 없어요" desc="다른 이름이나 코드로 찾아보세요." />
 		</div>
 	{:else}
-		<ScrollBox label={hold ? '보유 종목 표' : '관심 종목 표'}>
+		<div class="tw">
 			<table class="tbl">
 				<thead>
 					<tr>
@@ -267,7 +266,7 @@
 					{/each}
 				</tbody>
 			</table>
-		</ScrollBox>
+		</div>
 	{/if}
 {/snippet}
 
@@ -461,6 +460,9 @@
 	}
 	.pad {
 		padding: 12px 16px;
+	}
+	.tw {
+		overflow-x: auto;
 	}
 	.tbl {
 		width: 100%;
