@@ -15,7 +15,7 @@ const repoMock = vi.hoisted(() => ({
 	// FE-06: 칩 건수·종목·리포트·봇 이름 읽기
 	listJournalKinds: vi.fn(async () => ({ data: [], error: null })),
 	listJournalInstruments: vi.fn(async () => ({ data: [], error: null })),
-	listJournalReportOptions: vi.fn(async () => ({ data: [], error: null })),
+	listJournalReportsByIds: vi.fn(async () => ({ data: [], error: null })),
 	listJournalBotNames: vi.fn(async () => ({ data: new Map(), error: null })),
 	getJournalEntryForWeb: vi.fn(async () => ({ data: null, error: null }))
 }));

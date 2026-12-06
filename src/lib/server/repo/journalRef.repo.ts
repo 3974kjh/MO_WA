@@ -66,14 +66,44 @@ export async function listTickerReports(
 	ticker: string,
 	limit: number
 ): Res<RefReportRow[]> {
-	let q = fromRepo(repo, 'reports')
-		.select('id, kind, slug, title, report_date, subtype')
-		.is('archived_at', null)
-		.neq('kind', PRINCIPLES_KEY.kind)
-		.contains('tickers', [ticker]);
-	q = withOwnerFilter(q, requireOwnerId(repo));
-	const { data, error } = await q.order('report_date', { ascending: false }).limit(limit);
-	return { data: (data ?? []) as RefReportRow[], error: error as Error | null };
+	// PPMB-50: 종목 분석(매수 계획서 포함) 먼저, 그다음 그 밖의 리포트 — 각각 최신순 limit건을 받아 rankRefReports로 합친다
+	const base = () => {
+		let q = fromRepo(repo, 'reports')
+			.select('id, kind, slug, title, report_date, subtype')
+			.is('archived_at', null)
+			.contains('tickers', [ticker]);
+		q = withOwnerFilter(q, requireOwnerId(repo));
+		return q;
+	};
+	const [eq, rest] = await Promise.all([
+		base().eq('kind', 'equity_analysis').order('report_date', { ascending: false }).limit(limit),
+		base()
+			.neq('kind', 'equity_analysis')
+			.neq('kind', PRINCIPLES_KEY.kind)
+			.order('report_date', { ascending: false })
+			.limit(limit)
+	]);
+	return {
+		data: rankRefReports(
+			[...((eq.data ?? []) as RefReportRow[]), ...((rest.data ?? []) as RefReportRow[])],
+			limit
+		),
+		error: (eq.error ?? rest.error) as Error | null
+	};
+}
+
+/** 리포트 추천 순서: 종목 분석(매수 계획서 포함) → 그 밖, 같은 묶음 안에서는 날짜 최신순. 같은 id는 한 번만. */
+export function rankRefReports(rows: RefReportRow[], limit: number): RefReportRow[] {
+	const seen = new Set<string>();
+	const uniq = rows.filter((r) => (seen.has(r.id) ? false : (seen.add(r.id), true)));
+	const pri = (r: RefReportRow) => (r.kind === 'equity_analysis' ? 0 : 1);
+	return uniq
+		.sort(
+			(a, b) =>
+				pri(a) - pri(b) ||
+				(a.report_date < b.report_date ? 1 : a.report_date > b.report_date ? -1 : 0)
+		)
+		.slice(0, limit);
 }
 
 export type RefEquityRow = RefReportRow & {

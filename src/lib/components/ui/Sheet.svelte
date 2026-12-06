@@ -9,7 +9,7 @@
 	 *   스크롤바는 모달 안에서 숨기고, 위·아래로 더 있으면 머리 아래·꼬리 위에 선·그림자. 목차 = 본문 넘침 AND [data-toc] ≥ 2.
 	 */
 	import type { Snippet } from 'svelte';
-	import { tick } from 'svelte';
+	import { onDestroy, tick } from 'svelte';
 	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
 	import X from '@lucide/svelte/icons/x';
 	import { portal } from '$lib/actions/portal';
@@ -193,6 +193,46 @@
 		e.focus({ preventScroll: true });
 	}
 
+	/**
+	 * PPMB-50: 처음부터 열린 채 붙은 시트({#if x}<Sheet open>)는 닫을 때 부모가 바로 떼어 내 닫힘 전환이 없었다.
+	 * 열린 채로 사라지면 겉모습만 복제(글자 그대로, 포커스·읽기·id·testid 없음)해 닫힘 전환(--mw-dur-2)을 보이고 지운다.
+	 * (svelte out: 전환은 전환 런타임이 첫 로드 묶음에 들어가 크기 가드를 넘어서 쓰지 않는다)
+	 */
+	const GHOST_DROP = /^(id|role|name|href|for|value|tabindex|data-.*|aria-.*)$/;
+	let rootEl = $state<HTMLDivElement>();
+	let lastOpen = false;
+	$effect.pre(() => {
+		lastOpen = open;
+	});
+	onDestroy(() => {
+		const root = rootEl;
+		if (!lastOpen || !root || typeof document === 'undefined') return;
+		if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+		// 단위 시험에서는 앞 시험의 복제가 다음 시험의 글자 찾기에 걸리지 않게 끈다(그 동작을 보는 시험만 켬). 배포 묶음에서는 빠진다
+		if (
+			import.meta.env.MODE === 'test' &&
+			!(globalThis as { __mwSheetGhost?: boolean }).__mwSheetGhost
+		)
+			return;
+		const g = root.cloneNode(true) as HTMLElement;
+		g.setAttribute('inert', '');
+		g.classList.add('sheet-ghost');
+		// 겉모습만: 찾기·읽기·이동에 쓰이는 속성(id·role·name·href·data-*·aria-* 등)은 모두 뗀다
+		for (const e of [g, ...g.querySelectorAll('*')]) {
+			for (const { name } of [...e.attributes]) {
+				if (GHOST_DROP.test(name)) e.removeAttribute(name);
+			}
+		}
+		g.setAttribute('aria-hidden', 'true');
+		document.body.appendChild(g);
+		const from = root.querySelector('.sheet-body');
+		const to = g.querySelector('.sheet-body');
+		if (from && to) to.scrollTop = from.scrollTop;
+		void g.offsetWidth;
+		for (const e of g.querySelectorAll('.open')) e.classList.remove('open');
+		setTimeout(() => g.remove(), 260);
+	});
+
 	function onkeydown(e: KeyboardEvent) {
 		if (!open || !panel) return;
 		if (e.key === 'Escape') {
@@ -206,7 +246,7 @@
 	}
 </script>
 
-<div use:portal class="sheet-root">
+<div use:portal class="sheet-root" bind:this={rootEl}>
 	<div bind:this={scrimEl} class="scrim" class:open aria-hidden="true" onclick={onclose}></div>
 	<div
 		bind:this={panel}

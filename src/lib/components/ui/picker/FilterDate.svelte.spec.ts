@@ -76,4 +76,34 @@ describe('FilterDate', () => {
 		btn('적용').click();
 		await vi.waitFor(() => expect(onapply).toHaveBeenCalledWith({ from: y, to: '' }));
 	});
+
+	it('PPMB-50 하루 고르기(range=false): 빠른 선택은 오늘만, max로 미래 날짜를 고를 수 있다', async () => {
+		const onapply = vi.fn();
+		const today = todayKst();
+		const nextMonth = addMonths(today.slice(0, 7), 1);
+		const { container } = render(FilterDate, {
+			from: today,
+			to: '',
+			range: false,
+			max: `${addMonths(today.slice(0, 7), 12)}-01`,
+			onapply,
+			testid: 'one-date'
+		});
+		const trig = container.querySelector<HTMLButtonElement>('[data-testid="one-date"]')!;
+		trig.click();
+		await vi.waitFor(() => expect(trig.getAttribute('aria-expanded')).toBe('true'));
+		await vi.waitFor(() => expect(day(today)).toBeTruthy());
+		const quick = [...sheet()!.querySelectorAll<HTMLElement>('[data-quick]')].map(
+			(b) => b.dataset.quick
+		);
+		expect(quick).toEqual(['today']);
+		btn('다음 달').click();
+		await vi.waitFor(() => expect(day(`${nextMonth}-15`)).toBeTruthy());
+		expect(day(`${nextMonth}-15`).disabled).toBe(false);
+		day(`${nextMonth}-15`).click();
+		btn('적용').click();
+		await vi.waitFor(() =>
+			expect(onapply).toHaveBeenCalledWith({ from: `${nextMonth}-15`, to: '' })
+		);
+	});
 });

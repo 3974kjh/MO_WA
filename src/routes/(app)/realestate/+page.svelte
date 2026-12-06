@@ -286,6 +286,15 @@
 		font-weight: 700;
 		border-bottom-color: var(--color-accent);
 	}
+	/* PPMB-50: 390에서 다섯 번째 탭('지도')이 줄 끝에서 잘리지 않게 좁은 폭에서는 간격·좌우 여백을 줄여 한 줄에 다 보이게 */
+	@media (max-width: 420px) {
+		.subnav {
+			gap: 0;
+		}
+		.subnav a {
+			padding-inline: 10px;
+		}
+	}
 	.subnav a:focus-visible {
 		outline: 2px solid var(--color-focus);
 		outline-offset: -2px;

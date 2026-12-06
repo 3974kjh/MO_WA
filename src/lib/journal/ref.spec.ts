@@ -5,6 +5,7 @@ import {
 	kpiPrice,
 	levelScale,
 	nearLevels,
+	currentRules,
 	principleNotes,
 	principleRules,
 	readBodyBlocks,
@@ -221,5 +222,19 @@ describe('kind copy', () => {
 			expect(KIND_PLACEHOLDER[k].title).toMatch(/^예: /);
 			expect(principleRules(k).length).toBeGreaterThan(0);
 		}
+	});
+});
+
+describe('PPMB-50 현행 원칙 절 이름', () => {
+	it('절 이름을 붙이고, 읽었는데 없는 번호는 missing, 못 읽었으면 그대로', () => {
+		const rules = principleRules('buy');
+		const named = currentRules(rules, { '2': '매매일지', '3': '매수 시점' });
+		expect(named.map((r) => [r.sec, r.title, r.missing])).toEqual([
+			[3, '매수 시점', false],
+			[9, '', true],
+			[2, '매매일지', false]
+		]);
+		expect(currentRules(rules, {}).every((r) => r.title === '' && !r.missing)).toBe(true);
+		expect(currentRules(rules, undefined).length).toBe(rules.length);
 	});
 });

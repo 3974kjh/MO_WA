@@ -17,6 +17,7 @@
 		PRINCIPLE_DIGEST_BASIS,
 		levelScale,
 		nearLevels,
+		currentRules,
 		principleRules,
 		refChecklist,
 		refCurrency,
@@ -43,7 +44,10 @@
 	let levels = $derived(refLevels(ref));
 	let scale = $derived(levelScale(levels));
 	let checks = $derived(refChecklist(ref, levels));
-	let rules = $derived(principleRules(kind));
+	let rules = $derived(currentRules(principleRules(kind), ref.principles?.titles));
+	let principlesNewer = $derived(
+		!!ref.principles && ref.principles.report_date > PRINCIPLE_DIGEST_BASIS
+	);
 	let now = $derived(levels.find((l) => l.key === 'now') ?? null);
 	let avg = $derived(levels.find((l) => l.key === 'avg') ?? null);
 	let ret = $derived(now && avg ? (now.price / avg.price - 1) * 100 : null);
@@ -323,7 +327,10 @@
 		<section class="sec" aria-labelledby="ref-pr">
 			<h4 id="ref-pr">
 				{JOURNAL_TYPE_LABEL[kind]}할 때 원칙
-				<span class="sub">요약 · {dotDate(PRINCIPLE_DIGEST_BASIS)} 판</span>
+				<span class="sub"
+					>요약 · {dotDate(PRINCIPLE_DIGEST_BASIS)} 판{#if ref.principles && Object.keys(ref.principles.titles).length}
+						· 절 이름은 현행 {dotDate(ref.principles.report_date)} 판{/if}</span
+				>
 			</h4>
 			<ul class="rules">
 				{#each rules as r (r.text)}
@@ -333,10 +340,20 @@
 							href="{resolve('/principles')}#sec-{r.sec}"
 							target="_blank"
 							rel="noopener">{r.sec}절</a
-						><span>{r.text}</span>
+						><span
+							>{#if r.title}<b class="rt">{r.title}</b>{:else if r.missing}<small class="rt miss"
+									>현행 원칙에서 이 번호 절을 찾지 못했어요</small
+								>{/if}{r.text}</span
+						>
 					</li>
 				{/each}
 			</ul>
+			{#if principlesNewer && ref.principles}
+				<p class="src" data-testid="ref-principles-newer">
+					원칙이 {dotDate(ref.principles.report_date)}에 다시 정리됐어요. 요약 문구는 이전 판
+					기준이라 원문도 확인해 주세요.
+				</p>
+			{/if}
 			{#if ref.principles?.notes.length}
 				<p class="src">원칙에 적힌 이 종목 · {dotDate(ref.principles.report_date)} 판</p>
 				<ul class="notes">
@@ -584,6 +601,15 @@
 	}
 	.lv,
 	.ck,
+	.rt {
+		display: block;
+		font-weight: 700;
+		color: var(--color-emph, var(--color-text));
+	}
+	.rt.miss {
+		font-weight: 500;
+		color: var(--color-muted);
+	}
 	.rules,
 	.notes,
 	.jr,

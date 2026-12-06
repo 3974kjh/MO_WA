@@ -672,6 +672,7 @@ describe('FE-12 /realestate 모바일 목록|지도 전환·시트', () => {
 	});
 
 	it('목록 행을 누르면 바텀시트(모달·본문·꼬리 [점수 근거 보기]), 닫으면 시트가 사라진다', async () => {
+		(globalThis as { __mwSheetGhost?: boolean }).__mwSheetGhost = true;
 		await page.viewport(414, 896);
 		const r = render(Page, { data: data() });
 		const row = document.querySelector('[data-testid="complex-list"] button') as HTMLButtonElement;
@@ -691,6 +692,16 @@ describe('FE-12 /realestate 모바일 목록|지도 전환·시트', () => {
 		flushSync();
 		await new Promise((res) => setTimeout(res, 50));
 		expect(document.querySelector('[role="dialog"]')).toBeNull();
+		// PPMB-50: 처음부터 열린 시트도 닫힘 전환 — 겉모습 복제(읽기·포커스 없음)가 open 없이 잠깐 남았다 사라진다
+		const ghost = document.querySelector('.sheet-ghost');
+		expect(ghost).not.toBeNull();
+		expect(ghost!.querySelector('.sheet')!.classList.contains('open')).toBe(false);
+		expect(ghost!.getAttribute('aria-hidden')).toBe('true');
+		expect(ghost!.querySelector('[role], [id], [data-testid]')).toBeNull();
+		await vi.waitFor(() => expect(document.querySelector('.sheet-ghost')).toBeNull(), {
+			timeout: 1500
+		});
+		(globalThis as { __mwSheetGhost?: boolean }).__mwSheetGhost = false;
 		r.unmount();
 	});
 });

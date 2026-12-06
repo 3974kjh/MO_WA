@@ -277,7 +277,7 @@
 				title={current.text}
 				onclick={onToggle}
 			>
-				<span class="ring" aria-hidden="true" style:--p={(cur + 1) / items.length}></span>
+				<span class="toc-prog" aria-hidden="true" style:--p={(cur + 1) / items.length}></span>
 				<span class="pl">
 					<span class="pk">목차 <span class="num">{cur + 1}/{items.length}</span></span>
 					<span class="pc">{current.text}</span>
@@ -473,7 +473,7 @@
 	.pill:hover {
 		background: var(--color-surface-2);
 	}
-	.ring {
+	.toc-prog {
 		flex: none;
 		width: 32px;
 		height: 32px;

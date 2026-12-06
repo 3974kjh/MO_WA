@@ -666,10 +666,25 @@
 		flex: 1 1 200px;
 		min-width: 0;
 	}
+	/* PPMB-50: 좁은 화면에서 칩 글자가 두 줄로 접히지 않게 한 줄 + 가로 밀기(세로 넘침 없음, 스크롤바 숨김).
+	   위아래 4px 여백은 포커스 링이 잘리지 않게(넘침 상자 안쪽), 바깥 여백으로 상쇄 */
 	.chips {
 		display: flex;
+		flex-wrap: nowrap;
 		gap: 8px;
 		overflow-x: auto;
+		overflow-y: hidden;
+		padding: 4px 2px;
+		margin: -4px -2px;
+		scrollbar-width: none;
+		-webkit-overflow-scrolling: touch;
+	}
+	.chips::-webkit-scrollbar {
+		display: none;
+	}
+	.chips :global(.chip) {
+		flex: none;
+		white-space: nowrap;
 	}
 	.count {
 		display: flex;

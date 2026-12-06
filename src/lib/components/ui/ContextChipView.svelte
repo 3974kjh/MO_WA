@@ -16,6 +16,7 @@
 		watch,
 		groups,
 		label,
+		note = '',
 		testid = 'context-chip'
 	}: {
 		/** 지켜볼 탭·필터 줄 */
@@ -23,6 +24,8 @@
 		groups: ChipGroup[];
 		/** 접근성 이름 앞말(예: '부동산 보기') */
 		label: string;
+		/** 선택 창 밖에서 고른 조건(예: 브리핑 날짜·기간) — 요약 맨 앞에 글로만 보인다 */
+		note?: string;
 		testid?: string;
 	} = $props();
 
@@ -33,10 +36,7 @@
 	let root = $state<HTMLDivElement>();
 
 	let summary = $derived(
-		groups
-			.map((g) => g.options.find((o) => o.active)?.label)
-			.filter(Boolean)
-			.join(' · ')
+		[note, ...groups.map((g) => g.options.find((o) => o.active)?.label)].filter(Boolean).join(' · ')
 	);
 	let show = $derived(gone || open);
 	let pickGroups = $derived<PickGroup[]>(
@@ -168,9 +168,8 @@
 		padding: 6px 14px;
 		border-radius: 999px;
 		border: 1px solid var(--color-line);
-		background: color-mix(in srgb, var(--color-surface) 82%, transparent);
-		-webkit-backdrop-filter: blur(10px) saturate(1.2);
-		backdrop-filter: blur(10px) saturate(1.2);
+		/* 불투명(아래 글자가 비치지 않게, 다크·라이트 공통 토큰) */
+		background: var(--color-surface);
 		box-shadow: var(--shadow-card);
 		color: var(--color-text);
 		font-size: var(--text-sm);

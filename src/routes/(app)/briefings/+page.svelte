@@ -15,6 +15,7 @@
 	import Tag from '$lib/components/ui/Tag.svelte';
 	import SearchBox from '$lib/components/ui/SearchBox.svelte';
 	import FilterDate from '$lib/components/ui/picker/FilterDate.svelte';
+	import { rangeLabel } from '$lib/components/ui/picker/calendar';
 	import { gotoListSearch } from '$lib/routing/listNav';
 	import { createSearchSync } from '$lib/routing/searchSync';
 	import {
@@ -138,7 +139,12 @@
 
 <svelte:head><title>브리핑 · MO_WA</title></svelte:head>
 
-<ContextChip watch={toolbarEl} groups={chipGroups} label="브리핑 목록 보기" />
+<ContextChip
+	watch={toolbarEl}
+	groups={chipGroups}
+	note={shownFrom ? rangeLabel(shownFrom, shownTo) : ''}
+	label="브리핑 목록 보기"
+/>
 
 <div class="toolbar" bind:this={toolbarEl}>
 	<div class="row">

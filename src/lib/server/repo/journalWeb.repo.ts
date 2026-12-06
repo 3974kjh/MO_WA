@@ -82,17 +82,22 @@ export type JournalReportRow = {
 	title: string;
 };
 
-/** 리포트 연결 후보(최근 N건, 본문 없이). */
-export async function listJournalReportOptions(
+/**
+ * 연결된 리포트 제목만(PPMB-50: 예전엔 최근 60건을 다 받았다). 목록·상세에 실제로 걸린 report_id만 읽는다.
+ */
+export async function listJournalReportsByIds(
 	repo: RepoClient,
-	limit = 60
+	ids: string[]
 ): Promise<{ data: JournalReportRow[]; error: Error | null }> {
+	const uniq = [...new Set(ids.filter(Boolean))];
+	if (uniq.length === 0) return { data: [], error: null };
 	const ownerId = requireOwnerId(repo);
 	let q = fromRepo(repo, 'reports')
 		.select('id, kind, slug, report_date, title')
+		.in('id', uniq)
 		.is('archived_at', null);
 	q = withOwnerFilter(q, ownerId);
-	const { data, error } = await q.order('report_date', { ascending: false }).limit(limit);
+	const { data, error } = await q;
 	if (error) return { data: [], error: error as Error };
 	return { data: (data ?? []) as JournalReportRow[], error: null };
 }

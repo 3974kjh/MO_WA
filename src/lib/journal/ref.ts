@@ -100,7 +100,8 @@ export type JournalRef = {
 	body: RefBodyBlocks | null;
 	targets: RefTarget[];
 	/** 현행 원칙 본문에서 이 종목 이름·코드가 나온 줄(종목별 예외 기록 등) */
-	principles: { report_date: string; notes: string[] } | null;
+	/** titles: 현행 원칙의 번호 절 이름(키 = 절 번호, PPMB-50). 비면 절을 읽지 못한 것 */
+	principles: { report_date: string; notes: string[]; titles: Record<string, string> } | null;
 	journal: { items: RefJournalItem[]; total: number };
 	/** 이 종목이 든 최근 리포트(리포트 연결 추천) */
 	reports: RefReport[];
@@ -217,6 +218,21 @@ function plainLine(s: string): string {
 		.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
 		.replace(/\s+/g, ' ')
 		.trim();
+}
+
+/**
+ * 원칙 요약 규칙에 현행 원칙의 절 이름을 붙인다. 절을 읽었는데 그 번호가 없으면 missing(숨기지 않고 알린다).
+ * 절을 하나도 못 읽었으면(형식이 다름·불러오기 실패) 이름 없이 그대로.
+ */
+export function currentRules(
+	rules: PrincipleRule[],
+	titles: Record<string, string> | undefined
+): (PrincipleRule & { title: string; missing: boolean })[] {
+	const has = !!titles && Object.keys(titles).length > 0;
+	return rules.map((r) => {
+		const t = has ? titles[String(r.sec)] : undefined;
+		return { ...r, title: t ?? '', missing: has && t === undefined };
+	});
 }
 
 /** 현행 원칙 원문에서 종목 이름·코드가 나온 줄(최대 REF_NOTES_MAX, 줄마다 180자). 계산 없음. */

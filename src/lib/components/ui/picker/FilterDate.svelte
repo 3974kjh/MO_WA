@@ -12,6 +12,7 @@
 		from,
 		to = '',
 		range = true,
+		max,
 		label = '날짜',
 		empty = '전체 기간',
 		onapply,
@@ -20,6 +21,8 @@
 		from: string;
 		to?: string;
 		range?: boolean;
+		/** 고를 수 있는 마지막 날(YYYY-MM-DD, 기본: 오늘 KST) */
+		max?: string;
 		label?: string;
 		/** 고른 것이 없을 때 글 */
 		empty?: string;
@@ -33,6 +36,7 @@
 		from: string;
 		to: string;
 		range?: boolean;
+		max?: string;
 		onclose: () => void;
 		onapply: (v: { from: string; to: string }) => void;
 	}>;
@@ -72,5 +76,14 @@
 	{#snippet icon()}<Calendar size={16} strokeWidth={1.8} />{/snippet}
 </PickTrigger>
 {#if Sheet}
-	<Sheet {open} title="{label} 선택" {from} {to} {range} onclose={() => (open = false)} {onapply} />
+	<Sheet
+		{open}
+		title="{label} 선택"
+		{from}
+		{to}
+		{range}
+		{max}
+		onclose={() => (open = false)}
+		{onapply}
+	/>
 {/if}

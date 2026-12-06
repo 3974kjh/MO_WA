@@ -47,6 +47,7 @@
 	import { formatMoney } from '$lib/format/money';
 	import FilterSelect from '$lib/components/ui/picker/FilterSelect.svelte';
 	import FilterDate from '$lib/components/ui/picker/FilterDate.svelte';
+	import { addDays } from '$lib/components/ui/picker/calendar';
 	import TabLoading from '$lib/components/ui/TabLoading.svelte';
 
 	let {
@@ -82,6 +83,12 @@
 	let names = $derived(tickerNameMap(instruments));
 	const initial = untrack(() => (item ? journalFormFromItem(item) : emptyJournalForm(today)));
 	let v = $state<JournalFormInput>(initial);
+	// PPMB-50: 날짜 고르기 끝 — 계획은 1년 뒤까지, 그 밖은 오늘까지(이미 저장된 미래 날짜는 그대로 고를 수 있게)
+	let dateMax = $derived.by(() => {
+		const cap = v.kind === 'plan' ? addDays(today, 365) : today;
+		return v.entry_date > cap ? v.entry_date : cap;
+	});
+	let futureDate = $derived(v.entry_date > today);
 	const clientRef = untrack(() =>
 		item ? '' : typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : ''
 	);
@@ -577,6 +584,7 @@
 					<FilterDate
 						from={v.entry_date}
 						range={false}
+						max={dateMax}
 						label="날짜"
 						empty="날짜 선택"
 						onapply={(d) => {
@@ -590,6 +598,13 @@
 						<span class="istoday">오늘</span>
 					{/if}
 				</div>
+				{#if futureDate && v.kind !== 'plan'}
+					<p class="dnote" data-testid="journal-date-note">
+						오늘 이후 날짜예요. 계획이 아니면 날짜를 확인해 주세요.
+					</p>
+				{:else if v.kind === 'plan'}
+					<p class="dnote">계획은 1년 뒤 날짜까지 고를 수 있어요.</p>
+				{/if}
 				{@render err('entry_date')}
 			</div>
 			<div class="field">
@@ -958,6 +973,11 @@
 		font-size: var(--text-sm);
 		font-weight: 600;
 		cursor: pointer;
+	}
+	.dnote {
+		margin: 6px 0 0;
+		font-size: var(--text-xs);
+		color: var(--color-muted);
 	}
 	.istoday {
 		font-size: var(--text-xs);

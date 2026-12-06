@@ -3,7 +3,7 @@
  *
  * - 목록: BE-11 listJournalPage(서버 페이지네이션 30건, ?type=&ticker=&q=&page=)를 그대로 쓴다.
  * - 칩 건수: 구분만 빼고 같은 필터를 건 kind 목록(listJournalKinds).
- * - 종목·리포트·봇 이름은 표시·폼 후보용 읽기. 하나가 실패해도 목록은 보인다(부분 오류는 auxError).
+ * - 종목·봇 이름, 연결된 리포트 제목(걸린 report_id만, PPMB-50)은 표시용 읽기. 하나가 실패해도 목록은 보인다(부분 오류는 auxError).
  * - 상세 직접 진입: 목록 쪽에 없으면 한 건을 따로 읽는다(이전/다음은 목록 안에서만).
  * DB 오류 원문은 페이지 데이터로 보내지 않는다(publicListError).
  */
@@ -19,7 +19,7 @@ import {
 	listJournalInstruments,
 	listJournalKinds,
 	listJournalPage,
-	listJournalReportOptions
+	listJournalReportsByIds
 } from '$lib/server/repo';
 import { INFO_LOAD_ERROR, publicListError } from '$lib/server/web/listError';
 import {
@@ -49,11 +49,10 @@ export async function loadJournal(
 	const query = parseJournalQuery(url.searchParams);
 	const filter = { type: query.type, ticker: query.ticker, q: query.q };
 
-	const [list, kinds, instruments, reports] = await Promise.all([
+	const [list, kinds, instruments] = await Promise.all([
 		listJournalPage(repo, params, query),
 		listJournalKinds(repo, filter),
-		listJournalInstruments(repo),
-		listJournalReportOptions(repo)
+		listJournalInstruments(repo)
 	]);
 
 	const listRows = list.error ? [] : list.data.items;
@@ -68,10 +67,13 @@ export async function loadJournal(
 		}
 	}
 
-	const botIds = [...listRows, ...(selectedRow ? [selectedRow] : [])]
-		.map((r) => (typeof r.source_bot_id === 'string' ? r.source_bot_id : ''))
-		.filter(Boolean);
-	const bots = await listJournalBotNames(repo, botIds);
+	const shownRows = [...listRows, ...(selectedRow ? [selectedRow] : [])];
+	const idsOf = (k: string) =>
+		shownRows.map((r) => (typeof r[k] === 'string' ? (r[k] as string) : '')).filter(Boolean);
+	const [bots, reports] = await Promise.all([
+		listJournalBotNames(repo, idsOf('source_bot_id')),
+		listJournalReportsByIds(repo, idsOf('report_id'))
+	]);
 
 	const instrumentOptions: InstrumentOption[] = instruments.data.map((i) => ({
 		id: i.id,

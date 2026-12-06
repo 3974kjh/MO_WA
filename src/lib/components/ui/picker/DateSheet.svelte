@@ -2,8 +2,9 @@
 	/**
 	 * PPMB-48 커스텀 날짜 선택 창(지연 로드, 네이티브 date input 없음).
 	 * - 한국식: 일요일 시작, 'YYYY.MM.DD'. 날짜는 Asia/Seoul 달력 날짜(calendar.ts).
-	 * - 월 이동(버튼·좌우 밀기·PageUp/PageDown), 오늘 표시(테두리), 오늘 이후는 고를 수 없음(max).
+	 * - 월 이동(버튼·좌우 밀기·PageUp/PageDown), 오늘 표시(테두리), max(기본 오늘) 이후는 고를 수 없음.
 	 * - range: 처음 누르면 시작(=하루), 다음에 누르면 끝. 빠른 범위(전체 기간·오늘·최근 7일·이번 달·지난 1개월·3개월).
+	 * - range=false(하루 고르기, PPMB-50): 빠른 선택은 '오늘'만, '전체 기간'(비우기)은 없다.
 	 * - 키보드: 날짜 칸 화살표(하루·한 주), Home/End(주 처음·끝), PageUp/PageDown(달), Enter·Space(고르기).
 	 * - 꼬리의 취소·적용만 반영. 바깥·Esc·뒤로 가기 = 취소(PickerSheet와 같은 방식).
 	 */
@@ -77,13 +78,13 @@
 	let cells = $derived(monthGrid(view));
 	let weeks = $derived(Array.from({ length: 6 }, (_, w) => cells.slice(w * 7, w * 7 + 7)));
 	let quick = $derived(
-		range
-			? quickRanges(today)
-			: quickRanges(today).filter((q) => q.id === 'all' || q.id === 'today')
+		range ? quickRanges(today) : quickRanges(today).filter((q) => q.id === 'today')
 	);
 	let appliedKey = $derived(from ? `${from}~${to || from}` : '');
 	let draftKey = $derived(draft ? `${draft.from}~${draft.to}` : '');
-	let summary = $derived(draft ? rangeLabel(draft.from, draft.to) : '전체 기간');
+	let summary = $derived(
+		draft ? rangeLabel(draft.from, draft.to) : range ? '전체 기간' : '날짜 없음'
+	);
 	let hint = $derived(
 		!range
 			? '날짜를 고르세요.'
@@ -261,7 +262,7 @@
 			</div>
 			<p class="hint">{hint}</p>
 			<p class="sr-only" aria-live="polite">
-				{draft ? rangeSpoken(draft.from, draft.to) : '전체 기간'}
+				{draft ? rangeSpoken(draft.from, draft.to) : range ? '전체 기간' : '날짜 없음'}
 			</p>
 		</div>
 	</div>

@@ -75,4 +75,27 @@ describe('createTabNav', () => {
 		expect(nav.failed).toBe('b');
 		stop();
 	});
+
+	it('PPMB-50 깨진 JSON(처리되지 않은 SyntaxError 거부)이면 타임아웃 없이 바로 failed', () => {
+		const { nav, stop } = setup(60_000);
+		void nav.go('/x?tab=b', 'b');
+		expect(nav.loading).toBe(true);
+		// 다른 종류의 거부는 무시
+		window.dispatchEvent(
+			new PromiseRejectionEvent('unhandledrejection', {
+				promise: Promise.resolve(),
+				reason: new Error('other')
+			})
+		);
+		expect(nav.failed).toBeNull();
+		window.dispatchEvent(
+			new PromiseRejectionEvent('unhandledrejection', {
+				promise: Promise.resolve(),
+				reason: new SyntaxError('Unexpected token')
+			})
+		);
+		expect(nav.failed).toBe('b');
+		expect(nav.loading).toBe(false);
+		stop();
+	});
 });

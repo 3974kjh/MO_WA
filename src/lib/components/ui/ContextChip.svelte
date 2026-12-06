@@ -14,6 +14,7 @@
 		watch: HTMLElement | undefined;
 		groups: Groups[];
 		label: string;
+		note?: string;
 		testid?: string;
 	} = $props();
 

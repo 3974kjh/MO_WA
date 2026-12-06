@@ -60,14 +60,27 @@ export function createTabNav<T>(opts: {
 		lastHref = href;
 		pending = key === opts.key() ? null : key;
 		failed = null;
-		// 응답이 끝내 오지 않으면(깨진 응답 등) 진행 표시에 갇히지 않게 오류 + 다시 시도로 바꾼다.
+		// 응답이 끝내 오지 않으면(빈 응답 등) 진행 표시에 갇히지 않게 오류 + 다시 시도로 바꾼다.
 		// (네트워크 끊김·서버 500은 SvelteKit이 스스로 전체 페이지 이동으로 복구한다)
-		const timer = setTimeout(() => {
+		const fail = () => {
 			if (my === token && pending === key) {
 				failed = key;
 				pending = null;
 			}
-		}, opts.timeoutMs ?? 10_000);
+			done();
+		};
+		const timer = setTimeout(fail, opts.timeoutMs ?? 10_000);
+		// PPMB-50: 깨진 JSON 응답 — SvelteKit의 자료 읽기(load_data)가 JSON.parse 오류를 처리되지 않은 거부로 남기고
+		// goto는 끝나지 않는다. 그 거부(SyntaxError)를 보면 10초를 기다리지 않고 바로 실패로 본다.
+		const onRejection = (e: PromiseRejectionEvent) => {
+			if (e.reason instanceof SyntaxError) fail();
+		};
+		const win = typeof window === 'undefined' ? null : window;
+		win?.addEventListener('unhandledrejection', onRejection);
+		function done() {
+			clearTimeout(timer);
+			win?.removeEventListener('unhandledrejection', onRejection);
+		}
 		try {
 			// eslint-disable-next-line svelte/no-navigation-without-resolve -- 호출하는 쪽이 resolve()로 만든 주소
 			await goto(href, {
@@ -79,7 +92,7 @@ export function createTabNav<T>(opts: {
 		} catch {
 			if (my === token) failed = key;
 		} finally {
-			clearTimeout(timer);
+			done();
 			if (my === token) pending = null;
 		}
 	}

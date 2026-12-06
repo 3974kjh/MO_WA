@@ -16,7 +16,7 @@ afterEach(() => {
 	window.scrollTo(0, 0);
 });
 
-function setup(onpick = vi.fn()) {
+function setup(onpick = vi.fn(), note?: string) {
 	bar = document.createElement('div');
 	bar.style.height = '40px';
 	bar.style.marginTop = '120px'; // 상단바(60) 아래에 있는 줄
@@ -35,7 +35,7 @@ function setup(onpick = vi.fn()) {
 		},
 		{ label: '주기', options: [{ id: 'w', label: '주간', active: true }] }
 	];
-	const r = render(ContextChip, { watch: bar, groups, label: '부동산 보기' });
+	const r = render(ContextChip, { watch: bar, groups, label: '부동산 보기', note });
 	return { ...r, onpick };
 }
 
@@ -51,6 +51,14 @@ describe('ContextChip', () => {
 		expect(cc.querySelector('.sum')!.textContent).toBe('오늘 브리핑 · 주간');
 		window.scrollTo(0, 0);
 		await expect.poll(() => cc.hasAttribute('data-show')).toBe(false);
+	});
+
+	it('PPMB-50 note(창 밖에서 고른 날짜·기간)는 요약 맨 앞', async () => {
+		const { container } = setup(vi.fn(), '2026.11.20–11.26');
+		const cc = container.querySelector<HTMLElement>('[data-testid="context-chip"]')!;
+		window.scrollTo(0, 600);
+		await expect.poll(() => cc.getAttribute('data-show')).toBe('true');
+		expect(cc.querySelector('.sum')!.textContent).toBe('2026.11.20–11.26 · 오늘 브리핑 · 주간');
 	});
 
 	it('누르면 선택 창 → 고르기만 하면 그대로, 취소는 원래 값 유지, 적용해야 onpick. Esc는 닫고 칩으로 포커스', async () => {

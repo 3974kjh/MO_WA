@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isRefInstrumentId, readBuyPlan, readProfilePlan } from './journalRef';
+import { isRefInstrumentId, principleSections, readBuyPlan, readProfilePlan } from './journalRef';
 
 const row = (over: Record<string, unknown> = {}) =>
 	({
@@ -55,5 +55,47 @@ describe('journal ref readers', () => {
 			stop_price: 49000
 		});
 		expect(bp?.tranches).toEqual([{ weight_pct: 10, scheduled_date: null, condition: null }]);
+	});
+});
+
+describe('PPMB-50 리포트 추천 순서', () => {
+	it('종목 분석(매수 계획서 포함) 먼저, 그다음 최신순, 중복 id 한 번, limit', async () => {
+		const { rankRefReports } = await import('$lib/server/repo/journalRef.repo');
+		const r = (id: string, kind: string, report_date: string) => ({
+			id,
+			kind,
+			slug: id,
+			title: id,
+			report_date,
+			subtype: null
+		});
+		const out = rankRefReports(
+			[
+				r('eq-old', 'equity_analysis', '2026-10-01'),
+				r('plan', 'equity_analysis', '2026-11-20'),
+				r('daily-new', 'daily_brief', '2026-12-05'),
+				r('weekly', 'weekly_report', '2026-11-30'),
+				r('plan', 'equity_analysis', '2026-11-20')
+			],
+			4
+		);
+		expect(out.map((x) => x.id)).toEqual(['plan', 'eq-old', 'daily-new', 'weekly']);
+	});
+});
+
+describe('PPMB-50 현행 원칙 절 이름', () => {
+	it('최상위 ## n. 제목만, 코드 블록·### 는 건너뛰고 같은 번호는 앞의 것', () => {
+		const md = [
+			'# A. 요약',
+			'## 2. 매매일지 (필수)',
+			'### 9. 하위 제목',
+			'```',
+			'## 3. 코드 안',
+			'```',
+			'## ✅ 9. 분할 매수',
+			'## 9. 두 번째',
+			'## 부록'
+		].join('\n');
+		expect(principleSections(md)).toEqual({ '2': '매매일지', '9': '✅ 분할 매수' });
 	});
 });

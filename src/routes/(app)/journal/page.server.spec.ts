@@ -38,7 +38,7 @@ const repoMock = vi.hoisted(() => ({
 		],
 		error: null
 	})),
-	listJournalReportOptions: vi.fn(async () => ({ data: [], error: null })),
+	listJournalReportsByIds: vi.fn(async () => ({ data: [], error: null })),
 	listJournalBotNames: vi.fn(async () => ({ data: new Map([['b1', '봇A']]), error: null })),
 	getJournalEntryForWeb: vi.fn(async () => ({ data: null, error: null }) as never)
 }));
@@ -84,6 +84,30 @@ describe('FE-06 목록 load', () => {
 			expect.anything(),
 			expect.objectContaining({ ticker: '000111', q: '' })
 		);
+	});
+
+	it('PPMB-50 리포트는 목록·상세에 걸린 report_id 제목만 읽는다(최근 60건 목록 없음)', async () => {
+		const R1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+		repoMock.listJournalPage.mockResolvedValueOnce({
+			data: {
+				items: [row({ report_id: R1 }), row({ id: 'j2', report_id: R1 }), row({ id: 'j3' })],
+				page: 1,
+				pageSize: 30,
+				total: 3,
+				totalPages: 1
+			},
+			error: null
+		});
+		repoMock.listJournalReportsByIds.mockResolvedValueOnce({
+			data: [
+				{ id: R1, kind: 'equity_analysis', slug: 's', report_date: '2026-11-20', title: '계획서' }
+			],
+			error: null
+		} as never);
+		const out = (await call(listLoad, 'http://x/journal')) as { reports: { id: string }[] };
+		expect(repoMock.listJournalReportsByIds).toHaveBeenCalledTimes(1);
+		expect((repoMock.listJournalReportsByIds.mock.calls[0] as unknown[])[1]).toEqual([R1, R1]);
+		expect(out.reports.map((r) => r.id)).toEqual([R1]);
 	});
 
 	it('보조 읽기 실패는 목록을 막지 않는다(원문 없음)', async () => {

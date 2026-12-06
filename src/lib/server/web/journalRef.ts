@@ -35,6 +35,7 @@ import {
 	type RefReport,
 	type RefSection
 } from '$lib/journal/ref';
+import { sectionKey, shortTitle } from '$lib/principles/doc';
 import type { Database } from '$lib/types/database.types';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -227,7 +228,8 @@ export async function loadJournalRef(
 			? null
 			: {
 					report_date: principles.data.report_date,
-					notes: principleNotes(principles.data.body_md ?? '', i.ticker, i.name)
+					notes: principleNotes(principles.data.body_md ?? '', i.ticker, i.name),
+					titles: principleSections(principles.data.body_md ?? '')
 				};
 	const ref: JournalRef = {
 		instrument: { id: i.id, ticker: i.ticker, name: i.name, currency },
@@ -243,4 +245,21 @@ export async function loadJournalRef(
 		failed
 	};
 	return { status: 'ok', ref };
+}
+
+/**
+ * 현행 원칙의 번호 절 이름(PPMB-50): 최상위 `## n. 제목` 줄만(원칙 화면 sec-n과 같은 sectionKey). 코드 블록 안은 건너뛴다.
+ * 같은 번호가 두 번이면 앞의 것(원칙 화면 앵커와 같은 규칙).
+ */
+export function principleSections(md: string): Record<string, string> {
+	const out: Record<string, string> = {};
+	let fence = false;
+	for (const raw of md.split('\n')) {
+		if (/^\s*(```|~~~)/.test(raw)) fence = !fence;
+		if (fence || !raw.startsWith('## ')) continue;
+		const title = raw.slice(3).trim();
+		const { n } = sectionKey(title);
+		if (n !== null && !(String(n) in out)) out[String(n)] = shortTitle(title);
+	}
+	return out;
 }
