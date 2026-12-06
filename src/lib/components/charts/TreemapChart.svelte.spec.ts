@@ -52,4 +52,22 @@ describe('TreemapChart', () => {
 		expect(cells[0].querySelector('.nm')).not.toBeNull();
 		expect(cells[3].querySelector('.nm')).toBeNull();
 	});
+	it('범례 이름을 눌러도 그 칸이 골라진다(아주 작은 칸 대신)', async () => {
+		const tiny = [
+			{ label: '큰것', value: 990 },
+			{ label: '아주작은것', value: 10 }
+		];
+		const { container } = render(TreemapChart, {
+			items: tiny,
+			ariaLabel: '비중',
+			valueKind: 'KRW'
+		});
+		const root = container as HTMLElement;
+		await expect.poll(() => root.querySelectorAll('.leg-btn').length).toBe(2);
+		const btn = root.querySelectorAll('.leg-btn')[1] as HTMLButtonElement;
+		btn.click();
+		await expect.poll(() => root.querySelector('.tm-detail')?.textContent).toContain('아주작은것');
+		expect(btn.getAttribute('aria-pressed')).toBe('true');
+		expect(root.querySelectorAll('.tm-cell')[1].classList.contains('on')).toBe(true);
+	});
 });

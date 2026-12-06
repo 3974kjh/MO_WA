@@ -472,6 +472,7 @@
 			<EmptyState icon="◔" title="비중을 낼 평가금액이 없어요" />
 		{:else}
 			<LazyChart
+				kind="treemap"
 				load={loadTm}
 				height={200}
 				props={{

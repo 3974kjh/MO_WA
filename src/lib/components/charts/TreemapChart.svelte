@@ -3,6 +3,7 @@
 	 * 비중 트리맵(t498·t499): 파이·도넛을 모두 대신한다. squarified 배치(d3 없음, 지연 로드 없음).
 	 * 칸 = 이름 + 비중 %, 작은 칸은 %만 또는 비움 → 칸을 누르거나 올리면 아래 줄에 상세. 색은 회색 + 강조색 하나(큰 순서로 명도 차).
 	 * 수익률(delta)이 있으면 범례·상세에서 오르면 빨강, 내리면 파랑. 범례 표(이름·값·%)는 읽기 면으로 항상 둔다.
+	 * 범례 이름을 눌러도 그 칸이 골라진다(한 항목이 거의 전부일 때 작은 칸을 고르는 길).
 	 */
 	import { observeWidth } from '$lib/charts/observeWidth';
 	import {
@@ -46,6 +47,11 @@
 	let width = $state(340);
 	let active = $state<number | null>(null);
 	let cur = $derived(active != null ? cells[active] : undefined);
+	// 항목이 바뀌면(보기 전환 등) 고른 칸을 풀어 다른 칸 상세가 남지 않게
+	$effect.pre(() => {
+		void cells;
+		active = null;
+	});
 	const pct1 = (p: number) => `${p.toFixed(1)}%`;
 </script>
 
@@ -75,7 +81,7 @@
 					style:height="{(c.h / TM_H) * 100}%"
 					style:background={cellBg(c.rank)}
 					style:color={cellFg(c.rank)}
-					style:padding={tier ? undefined : '0'}
+					style:padding={tier === 2 ? undefined : tier === 1 ? '4px 3px' : '0'}
 					style:border-width={tier ? undefined : '0'}
 					style:--i={i}
 					aria-label="{c.label} {pct1(c.pct)}"
@@ -116,9 +122,16 @@
 		</thead>
 		<tbody>
 			{#each cells as c, i (i)}
-				<tr>
+				<tr class:on={active === i}>
 					<th scope="row">
-						<i style:background={cellBg(c.rank)} aria-hidden="true"></i>{c.label}
+						<!-- 아주 작은 칸도 범례 줄로 고를 수 있다(이름 버튼 32px + 줄 여백 ≈ 42px 줄) -->
+						<button
+							type="button"
+							class="leg-btn"
+							aria-pressed={active === i}
+							onclick={() => (active = i)}
+							><i style:background={cellBg(c.rank)} aria-hidden="true"></i>{c.label}</button
+						>
 						{#if c.members}<span class="members">{c.members.join(', ')}</span>{/if}
 					</th>
 					{#if valueKind !== 'pct'}
@@ -195,6 +208,7 @@
 		font-weight: 700;
 	}
 	.pc {
+		white-space: nowrap;
 		font-family: var(--font-num);
 		font-variant-numeric: tabular-nums;
 		font-size: var(--text-xs);
@@ -237,6 +251,29 @@
 		font-weight: 600;
 		padding-left: 12px;
 		white-space: nowrap;
+	}
+	.leg-btn {
+		display: inline-flex;
+		align-items: center;
+		min-height: 32px;
+		padding: 0;
+		border: 0;
+		background: none;
+		color: inherit;
+		font: inherit;
+		text-align: left;
+		cursor: pointer;
+	}
+	.leg-table tr.on .leg-btn {
+		font-weight: 700;
+	}
+	.leg-table tr.on .leg-btn i {
+		outline: 2px solid var(--color-text);
+		outline-offset: 1px;
+	}
+	.leg-table th,
+	.leg-table td {
+		vertical-align: middle;
 	}
 	.leg-table i {
 		display: inline-block;

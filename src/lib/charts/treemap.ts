@@ -2,10 +2,10 @@
  * 트리맵 계산(t498·t499). 화면과 떼어 둔 순수 함수. 파이·도넛 대신 비중은 모두 트리맵으로 그린다.
  * 배치는 squarified(Bruls 2000): 큰 항목부터 한 줄씩 채우며 칸이 정사각형에 가깝게 한다.
  */
+import { TM_MAX_CELLS, TM_MIN_PCT } from './treemapRows';
 export const TM_W = 100;
 export const TM_H = 62;
-export const TM_MAX_CELLS = 12;
-export const TM_MIN_PCT = 2;
+export { TM_MAX_CELLS, TM_MIN_PCT, treemapRowCount, treemapRowShape } from './treemapRows';
 export const TM_OTHER = '기타';
 export const TM_OWN_OTHER = '기타 (개별)';
 
@@ -122,10 +122,13 @@ export function treemapCells(items: readonly TreemapInput[]): TreemapCell[] {
 	return base.map((b, i) => ({ ...b, pct: (b.value / total) * 100, rank: i, ...rects[i] }));
 }
 
-/** 칸 바탕: 가장 큰 칸만 강조색, 나머지는 순서대로 옅어지는 회색(테마 토큰 혼합이라 다크·라이트 공통). */
+/**
+ * 칸 바탕: 가장 큰 칸만 강조색, 나머지는 순서대로 옅어지는 회색(테마 토큰 혼합이라 다크·라이트 공통).
+ * 12칸(2~11위)이 모두 다른 명도가 되게 33%→9%를 고르게 나눈다(예전엔 7위부터 같은 회색).
+ */
 export function cellBg(rank: number): string {
 	if (rank === 0) return 'var(--color-accent)';
-	const p = Math.max(9, 30 - (rank - 1) * 4);
+	const p = Math.max(9, Math.round(33 - (rank - 1) * 2.4));
 	return `color-mix(in srgb, var(--color-text) ${p}%, var(--color-surface-2))`;
 }
 export const cellFg = (rank: number): string =>
@@ -134,7 +137,7 @@ export const cellFg = (rank: number): string =>
 /** 칸을 글자 크기로 나눈다: 이름+% / % 만 / 없음(탭하면 상세). 폭·높이는 px. */
 export function labelTier(wPx: number, hPx: number): 2 | 1 | 0 {
 	if (wPx >= 64 && hPx >= 40) return 2;
-	if (wPx >= 34 && hPx >= 22) return 1;
+	if (wPx >= 40 && hPx >= 22) return 1; // '2.7%'가 줄바꿈 없이 들어가는 폭
 	return 0;
 }
 

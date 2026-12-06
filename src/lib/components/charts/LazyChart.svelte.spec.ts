@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import Harness from '../../../../tests/ui/LazyChartHarness.svelte';
 import PendingWidth from '../../../../tests/ui/PendingWidthHarness.svelte';
+import LazyChartRaw from './LazyChart.svelte';
 
 const chunkErr = () => new TypeError('Failed to fetch dynamically imported module: x');
 const slot = (root: HTMLElement) => root.querySelector<HTMLElement>('.chart-pending');
@@ -58,5 +59,45 @@ describe('ChartPending 높이는 뷰포트가 아니라 칸 폭을 따른다 (M1
 		const { container } = render(PendingWidth, { width: w, height: h });
 		const el = slot(container as HTMLElement)!;
 		expect(Math.round(el.getBoundingClientRect().height)).toBe(expected);
+	});
+});
+
+describe("LazyChart kind='treemap' 자리 (t503)", () => {
+	const items = [
+		{ label: 'A', value: 60 },
+		{ label: 'B', value: 30 },
+		{ label: 'C', value: 9 },
+		{ label: 'D', value: 1 }
+	];
+	it('로드 전 자리 높이가 로드 뒤 트리맵 높이와 거의 같다(합계·상자·상세·범례 줄)', async () => {
+		let go!: () => void;
+		const gate = new Promise<void>((r) => (go = r));
+		const load = async () => {
+			await gate;
+			return import('./TreemapChart.svelte');
+		};
+		const { container } = render(LazyChartRaw, {
+			props: {
+				kind: 'treemap',
+				load,
+				height: 200,
+				props: { items, ariaLabel: '비중', total: 100, sub: '합계', valueKind: 'KRW' }
+			}
+		});
+		const root = container as HTMLElement;
+		const p = root.querySelector<HTMLElement>('[data-testid=tm-pending]')!;
+		expect(p).not.toBeNull();
+		expect(root.querySelector('.chart-pending')).toBeNull();
+		const before = p.getBoundingClientRect().height;
+		go();
+		await expect.poll(() => root.querySelectorAll('.tm-cell').length).toBe(4);
+		const after = (root.firstElementChild as HTMLElement).getBoundingClientRect().height;
+		expect(Math.abs(after - before)).toBeLessThanOrEqual(24);
+	});
+	it('보통 차트 자리는 그대로 ChartPending', () => {
+		const { container } = render(LazyChartRaw, {
+			props: { load: () => new Promise(() => {}), height: 200 }
+		});
+		expect((container as HTMLElement).querySelector('.chart-pending')).not.toBeNull();
 	});
 });

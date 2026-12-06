@@ -13,6 +13,7 @@
 	import ErrorState from '$lib/components/ui/ErrorState.svelte';
 	import SegmentedControl from '$lib/components/ui/SegmentedControl.svelte';
 	import ChartPending from '$lib/components/charts/ChartPending.svelte';
+	import LazyChart from '$lib/components/charts/LazyChart.svelte';
 	import { lazyImport } from '$lib/lazyImport';
 	import { slideIndicator } from '$lib/actions/slideIndicator';
 	import {
@@ -51,6 +52,9 @@
 	const gridChunk = lazyImport(() => import('$lib/components/household/HhGrid.svelte'));
 	const projChunk = lazyImport(() => import('$lib/components/household/HhProjection.svelte'));
 	const sheetChunk = lazyImport(() => import('$lib/components/household/HhItemSheet.svelte'));
+	// 홈·포트폴리오와 같은 트리맵 청크(같은 파일이라 한 번 받으면 함께 쓴다)
+	const tmChunk = lazyImport(() => import('$lib/components/charts/TreemapChart.svelte'));
+	const loadTm = () => tmChunk.load();
 
 	// 좁은 화면: 지금 탭(맨 끝)이 잘리지 않게 탭 줄을 끝으로 민다
 	let tabsEl = $state<HTMLElement | null>(null);
@@ -164,6 +168,48 @@
 				0
 			)
 	);
+	// 트리맵 ① 자산 구성: 계좌마다 가장 최근에 적은 잔액(대출은 칸에 넣지 않고 따로 적는다)
+	type AssetBy = 'account' | 'kind';
+	const ASSET_BY: { value: AssetBy; label: string }[] = [
+		{ value: 'account', label: '계좌별' },
+		{ value: 'kind', label: '종류별' }
+	];
+	let assetBy = $state<AssetBy>('account');
+	let stockIn = $derived(
+		hh.settings.include_stocks && stockNow != null && stockNow > 0 ? stockNow : 0
+	);
+	let assetItems = $derived.by(() => {
+		const rows = activeAcc
+			.filter((a) => !isLiability(a.kind))
+			.flatMap((a) => {
+				const b = latest.get(a.id);
+				return b && b.value > 0 ? [{ a, v: b.value }] : [];
+			});
+		let out: { label: string; value: number }[];
+		if (assetBy === 'kind') {
+			const m: Partial<Record<string, number>> = {};
+			for (const { a, v } of rows) m[KIND_LABEL[a.kind]] = (m[KIND_LABEL[a.kind]] ?? 0) + v;
+			out = Object.entries(m).map(([label, value]) => ({ label, value: value ?? 0 }));
+		} else out = rows.map(({ a, v }) => ({ label: a.name, value: v }));
+		if (stockIn > 0) out.push({ label: '주식', value: stockIn });
+		return out;
+	});
+	let assetSum = $derived(assetItems.reduce((s, i) => s + i.value, 0));
+
+	// 트리맵 ② 이번 달 현금흐름: 적은 값 우선, 없으면 예정 금액(요약 카드와 같은 값)
+	type CashBy = 'out' | 'in';
+	const CASH_BY: { value: CashBy; label: string }[] = [
+		{ value: 'out', label: '나가는 돈' },
+		{ value: 'in', label: '수입' }
+	];
+	let cashBy = $state<CashBy>('out');
+	let cashItems = $derived(
+		cashNow.items
+			.filter((i) => (cashBy === 'in') === (i.flow.direction === 'income') && i.value > 0)
+			.map((i) => ({ label: i.flow.name, value: i.value }))
+	);
+	let cashSum = $derived(cashItems.reduce((s, i) => s + i.value, 0));
+
 	const PORTFOLIO_TABS = [
 		{ href: '/portfolio#holdings', label: '보유·매수 계획' },
 		{ href: '/portfolio#weights', label: '자산 비중' },
@@ -351,6 +397,93 @@
 						</p>
 					</div>
 				</div>
+			</Card>
+
+			<Card class="c-6" title="자산 구성" sub="계좌마다 가장 최근에 적은 잔액">
+				{#snippet aside()}
+					<SegmentedControl
+						ariaLabel="자산 구성 묶음"
+						options={ASSET_BY}
+						value={assetBy}
+						onchange={(v) => (assetBy = v)}
+					/>
+				{/snippet}
+				{#if assetSum <= 0}
+					<div class="ph">
+						<b>아직 적은 자산 잔액이 없어요</b>
+						<span>‘월별 입력’에서 예금·적금 같은 계좌 잔액을 적으면 비중이 칸으로 보여요.</span>
+					</div>
+				{:else}
+					<LazyChart
+						kind="treemap"
+						load={loadTm}
+						height={200}
+						onretry={() => location.reload()}
+						props={{
+							items: assetItems,
+							ariaLabel: assetBy === 'kind' ? '자산 종류별 비중' : '자산 계좌별 비중',
+							total: assetSum,
+							sub: '총자산',
+							valueKind: 'KRW'
+						}}
+					/>
+				{/if}
+				{#if tot.liabilities > 0}
+					<p class="basis">
+						부채(대출) <b class="num">{won(tot.liabilities)}원</b>은 칸에 넣지 않았어요 · 빼면
+						순자산
+						<b class="num">{signed(assetSum - tot.liabilities)}원</b>
+					</p>
+				{/if}
+				{#if stockNow != null && stockNow > 0 && !hh.settings.include_stocks}
+					<p class="basis">주식은 ‘미래 예상’에서 빼도록 설정해 넣지 않았어요.</p>
+				{/if}
+				{#if tot.missing > 0}
+					<p class="basis">잔액을 아직 적지 않은 계좌 {tot.missing}개는 빠져 있어요.</p>
+				{/if}
+			</Card>
+
+			<Card
+				class="c-6"
+				title="이번 달 현금흐름"
+				sub="{monthLabel(month)} · 적은 값 우선, 없으면 예정"
+			>
+				{#snippet aside()}
+					<SegmentedControl
+						ariaLabel="현금흐름 구성 보기"
+						options={CASH_BY}
+						value={cashBy}
+						onchange={(v) => (cashBy = v)}
+					/>
+				{/snippet}
+				{#if cashSum <= 0}
+					<div class="ph">
+						<b>{cashBy === 'in' ? '이번 달 수입이 없어요' : '이번 달 나가는 돈이 없어요'}</b>
+						<span>‘항목 관리’에서 수입·지출을 등록하면 항목별 비중이 칸으로 보여요.</span>
+					</div>
+				{:else}
+					<LazyChart
+						kind="treemap"
+						load={loadTm}
+						height={200}
+						onretry={() => location.reload()}
+						props={{
+							items: cashItems,
+							ariaLabel:
+								cashBy === 'in' ? '이번 달 수입 항목별 비중' : '이번 달 나가는 돈 항목별 비중',
+							total: cashSum,
+							sub: cashBy === 'in' ? '이번 달 수입' : '이번 달 나가는 돈',
+							valueKind: 'KRW'
+						}}
+					/>
+				{/if}
+				{#if cashBy === 'out' && cashSum > 0}
+					<p class="basis">
+						고정지출 <b class="num">{won(cashNow.fixed)}원</b> · 변동지출
+						<b class="num">{won(cashNow.variable)}원</b> · 저축·투자
+						<b class="num">{won(cashNow.saving)}원</b>
+					</p>
+				{/if}
 			</Card>
 
 			<Card class="c-6" title="자산 추이" sub="입력한 달만 · 월말 잔액">

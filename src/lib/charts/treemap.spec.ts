@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { cellBg, labelTier, squarify, treemapCells, treemapSummary, TM_H, TM_W } from './treemap';
+import {
+	cellBg,
+	labelTier,
+	squarify,
+	treemapCells,
+	treemapRowCount,
+	treemapSummary,
+	TM_H,
+	TM_W
+} from './treemap';
 
 const weights = [
 	{ label: '채권·IRP 등', value: 42.6 },
@@ -145,5 +154,30 @@ describe('색·글자 단계·요약', () => {
 			'자산 비중. 채권·IRP 등 42.6%, NAVER 18.1%, SGOV 17.3% 외 3개'
 		);
 		expect(treemapSummary('자산 비중', [])).toBe('자산 비중. 데이터 없음');
+	});
+	it('2~11위 회색이 모두 다른 명도(7위부터 같던 문제)', () => {
+		const ps = Array.from({ length: 11 }, (_, i) => Number(/ (\d+)%/.exec(cellBg(i + 1))![1]));
+		expect(new Set(ps).size).toBe(11);
+		for (let i = 1; i < ps.length; i++) expect(ps[i]).toBeLessThan(ps[i - 1]);
+	});
+	it('자리 높이용 칸 수는 실제 칸 수와 같다', () => {
+		const cases = [
+			weights,
+			[],
+			[{ label: 'A', value: 0 }],
+			[
+				{ label: 'A', value: 99 },
+				{ label: 'B', value: 1 }
+			],
+			[
+				{ label: 'A', value: 97 },
+				{ label: 'B', value: 1 },
+				{ label: 'C', value: 1 },
+				{ label: 'D', value: 1 }
+			],
+			Array.from({ length: 20 }, (_, i) => ({ label: `S${i}`, value: 20 - i })),
+			Array.from({ length: 13 }, (_, i) => ({ label: `E${i}`, value: 1 }))
+		];
+		for (const c of cases) expect(treemapRowCount(c)).toBe(treemapCells(c).length);
 	});
 });
