@@ -27,6 +27,16 @@ test.describe('MO_WA auth and dashboard shell', () => {
 		await expect(page.getByRole('heading', { name: '로그인' })).toBeVisible();
 	});
 
+	test('t497: unauthenticated deep link keeps its path as next; manifest starts at home', async ({
+		page,
+		request
+	}) => {
+		await page.goto('/journal?kind=buy');
+		await expect(page).toHaveURL(/\/login\?next=%2Fjournal%3Fkind%3Dbuy$/);
+		const manifest = await (await request.get('/site.webmanifest')).json();
+		expect(manifest.start_url).toBe('/');
+	});
+
 	test('forged auth cookie cannot enter a protected page (BE-02)', async ({ page, context }) => {
 		await context.addCookies([
 			{

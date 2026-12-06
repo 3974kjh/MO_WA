@@ -21,6 +21,22 @@
 				} catch (e) {}
 			})();
 		</script>
+		<!--
+			t497 홈 진입: iOS 홈 화면 앱(navigator.standalone)은 manifest start_url 대신 '추가할 때 보던 주소'로 열릴 수 있다.
+			앱을 새로 열 때(이 세션 첫 문서·새로고침 아님)만 홈(/)으로 바꾼다. iOS 홈 화면 앱은 바깥 링크를 Safari로 열어
+			딥링크가 여기로 오지 않는다. 브라우저 탭·안드로이드(링크 캡처로 딥링크가 앱에 올 수 있음)는 건드리지 않는다.
+		-->
+		<script>
+			(function () {
+				try {
+					if (navigator.standalone !== true || sessionStorage.getItem('mowa-launched')) return;
+					sessionStorage.setItem('mowa-launched', '1');
+					var n = performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
+					if (n && n.type !== 'navigate') return;
+					if (location.pathname + location.search !== '/') location.replace('/');
+				} catch (e) {}
+			})();
+		</script>
 		<!-- Pretendard Variable 동적 서브셋 self-host (SIL OFL 1.1, /fonts/pretendard/OFL.txt). 91=라틴·숫자, 90=고빈도 한글 -->
 		<link
 			rel="preload"

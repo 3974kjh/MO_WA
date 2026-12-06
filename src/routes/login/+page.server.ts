@@ -1,6 +1,6 @@
 import { fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
-import { ensureUserProfile } from '$lib/server/auth';
+import { HOME_PATH, ensureUserProfile, safeNextPath } from '$lib/server/auth';
 
 /**
  * 인증 서버에 닿지 못한 실패(네트워크·타임아웃·5xx·해석 불가 응답)인가 — 자격 증명 오류와 구분한다(DS §7-17 '로그인 불가').
@@ -15,12 +15,15 @@ function isAuthUnavailable(error: unknown): boolean {
 	return typeof e.status === 'number' && e.status >= 500;
 }
 
-export const load: PageServerLoad = async ({ locals }) => {
-	if (locals.user) redirect(303, '/');
+/** 로그인 뒤 도착지: 안전한 `?next=`(보호 페이지에서 튕겨 온 경우)면 거기, 아니면 홈(t497). */
+const afterLogin = (url: URL) => safeNextPath(url.searchParams.get('next')) ?? HOME_PATH;
+
+export const load: PageServerLoad = async ({ locals, url }) => {
+	if (locals.user) redirect(303, afterLogin(url));
 };
 
 export const actions: Actions = {
-	default: async ({ request, locals }) => {
+	default: async ({ request, locals, url }) => {
 		const form = await request.formData();
 		const email = String(form.get('email') ?? '').trim();
 		const password = String(form.get('password') ?? '');
@@ -57,6 +60,6 @@ export const actions: Actions = {
 		} = await locals.supabase.auth.getUser();
 		if (user) await ensureUserProfile(locals.supabase, user);
 
-		redirect(303, '/');
+		redirect(303, afterLogin(url));
 	}
 };

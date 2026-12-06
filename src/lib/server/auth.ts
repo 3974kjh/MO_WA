@@ -170,13 +170,49 @@ export function isMcpApiPath(pathname: string): boolean {
 	return pathname === '/api/mcp' || pathname.startsWith('/api/mcp/');
 }
 
-/** Protected-route redirect decisions based on verified `user` (not session). */
+/** 로그인 뒤 기본 도착지 = 하단 내비 '홈'(t497). */
+export const HOME_PATH = '/';
+
+/**
+ * `?next=`로 받은 값이 이 사이트 안의 보호 페이지 경로일 때만 돌려준다(오픈 리다이렉트 방지).
+ * `/`로 시작하고 `//`·`/\\`·제어 문자가 없어야 하며, 홈·로그인·로그아웃·API는 받지 않는다(null → 홈).
+ */
+export function safeNextPath(raw: string | null | undefined): string | null {
+	if (!raw || raw.length > 512 || !raw.startsWith('/')) return null;
+	if (raw.startsWith('//') || raw.includes('\\')) return null;
+	for (let i = 0; i < raw.length; i++) {
+		const c = raw.charCodeAt(i);
+		if (c < 0x20 || c === 0x7f) return null; // URL 파서가 몰래 지우는 탭·줄바꿈 포함
+	}
+	let u: URL;
+	try {
+		u = new URL(raw, 'http://mo-wa.invalid');
+	} catch {
+		return null;
+	}
+	if (u.origin !== 'http://mo-wa.invalid') return null;
+	const p = u.pathname;
+	if (p === HOME_PATH || p === '/login' || p === '/logout' || p.startsWith('/api/')) return null;
+	return `${p}${u.search}${u.hash}`;
+}
+
+/**
+ * Protected-route redirect decisions based on verified `user` (not session).
+ * 비로그인: 홈(`/`)은 그냥 `/login`, 그 밖의 보호 페이지(딥링크·공유 링크)는 `/login?next=<경로+쿼리>`로 보내 로그인 뒤 돌아온다.
+ * 로그인 상태로 `/login`에 오면 안전한 `?next=`면 거기, 아니면 홈으로(루트 레이아웃이 페이지 load보다 먼저 돈다).
+ */
 export function authGuardRedirect(
 	user: { id: string } | null,
-	pathname: string
-): '/login' | '/' | null {
-	if (!user && pathname !== '/login') return '/login';
-	if (user && pathname === '/login') return '/';
+	pathname: string,
+	search = ''
+): string | null {
+	if (!user && pathname !== '/login') {
+		const next = safeNextPath(`${pathname}${search}`);
+		return next ? `/login?next=${encodeURIComponent(next)}` : '/login';
+	}
+	if (user && pathname === '/login') {
+		return safeNextPath(new URLSearchParams(search).get('next')) ?? HOME_PATH;
+	}
 	return null;
 }
 

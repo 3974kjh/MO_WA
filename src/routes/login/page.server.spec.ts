@@ -4,21 +4,26 @@
 import { AuthApiError, AuthRetryableFetchError, AuthUnknownError } from '@supabase/supabase-js';
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('$lib/server/auth', () => ({ ensureUserProfile: vi.fn() }));
+vi.mock('$lib/server/auth', async (orig) => ({
+	...(await orig<object>()),
+	ensureUserProfile: vi.fn()
+}));
 
-const { actions } = await import('./+page.server');
+const { actions, load } = await import('./+page.server');
 
 function call(
 	fields: Record<string, string>,
 	signInError: unknown = null,
-	signIn?: () => Promise<{ error: unknown }>
+	signIn?: () => Promise<{ error: unknown }>,
+	search = ''
 ) {
 	const body = new FormData();
 	for (const [k, v] of Object.entries(fields)) body.set(k, v);
 	const signInWithPassword = vi.fn(signIn ?? (async () => ({ error: signInError })));
 	const getUser = vi.fn();
 	const event = {
-		request: new Request('http://localhost/login', { method: 'POST', body }),
+		request: new Request(`http://localhost/login${search}`, { method: 'POST', body }),
+		url: new URL(`http://localhost/login${search}`),
 		locals: { supabase: { auth: { signInWithPassword, getUser } } }
 	};
 	return { run: () => actions.default(event as never), signInWithPassword, getUser };
@@ -162,5 +167,58 @@ describe('login action — auth-unavailable 신호', () => {
 		getUser.mockResolvedValue({ data: { user: { id: 'u1' } } });
 		await expect(run()).rejects.toMatchObject({ status: 303, location: '/' });
 		expect(getUser).toHaveBeenCalledTimes(1);
+	});
+});
+
+// t497: 로그인 뒤 도착지 — 기본은 홈, 보호 페이지에서 튕겨 온 안전한 ?next=만 유지한다.
+describe('login 도착지 (t497)', () => {
+	const ok = (search: string) => {
+		const c = call({ email: 'a@b.co', password: 'pw' }, null, undefined, search);
+		c.getUser.mockResolvedValue({ data: { user: { id: 'u1' } } });
+		return c.run();
+	};
+	it('next가 없으면 홈(/)', async () => {
+		await expect(ok('')).rejects.toMatchObject({ status: 303, location: '/' });
+	});
+	it('안전한 next(보호 페이지 + 쿼리)는 그대로 돌아간다', async () => {
+		const next = encodeURIComponent('/journal?kind=buy');
+		await expect(ok(`?next=${next}`)).rejects.toMatchObject({
+			status: 303,
+			location: '/journal?kind=buy'
+		});
+	});
+	for (const bad of [
+		'https://evil.example/x',
+		'//evil.example/x',
+		'/\\evil.example',
+		'/login',
+		'/logout',
+		'/api/mcp',
+		'portfolio'
+	]) {
+		it(`위험하거나 의미 없는 next(${bad})는 홈으로`, async () => {
+			await expect(ok(`?next=${encodeURIComponent(bad)}`)).rejects.toMatchObject({
+				status: 303,
+				location: '/'
+			});
+		});
+	}
+	it('이미 로그인한 채 /login?next= 로 오면 next, 없으면 홈', async () => {
+		const run = (search: string) =>
+			(load as unknown as (e: unknown) => Promise<unknown>)({
+				locals: { user: { id: 'u1' } },
+				url: new URL(`http://localhost/login${search}`)
+			});
+		await expect(run('?next=%2Fportfolio')).rejects.toMatchObject({
+			status: 303,
+			location: '/portfolio'
+		});
+		await expect(run('')).rejects.toMatchObject({ status: 303, location: '/' });
+		await expect(
+			(load as unknown as (e: unknown) => Promise<unknown>)({
+				locals: { user: null },
+				url: new URL('http://localhost/login?next=%2Fportfolio')
+			})
+		).resolves.toBeUndefined();
 	});
 });
