@@ -35,7 +35,8 @@
 }
 .mw-ind-bar {
 	top: auto;
-	bottom: -1px;
+	/* t489: 줄 안쪽(0)에 둔다 — -1px이면 막대가 줄 밖으로 1px 넘쳐 overflow-x:auto 탭 줄에 세로 스크롤이 생겼다 */
+	bottom: 0;
 	width: 1px;
 	height: 3px;
 	transform-origin: 0 0;

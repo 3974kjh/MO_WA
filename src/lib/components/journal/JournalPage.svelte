@@ -467,13 +467,16 @@
 				{/snippet}
 			</EmptyState>
 		{:else if shown.view === 'tb'}
-			<JournalTable {items} {names} onopen={open} />
+			<div class="mw-panel-in"><JournalTable {items} {names} onopen={open} /></div>
 		{:else}
-			<JournalTimeline {items} {selectedId} {names} onopen={open} />
+			<div class="mw-panel-in">
+				<JournalTimeline {items} {selectedId} {names} onopen={open} />
+			</div>
 		{/if}
 
-		{#if data.journal.totalPages > 1}
-			<nav class="pager" aria-label="쪽 이동">
+		<!-- t491: 쪽 이동 줄은 목록과 한 묶음 — 새 목록을 기다리는 동안(진행 표시·오류)엔 숨기고, 목록이 그려질 때 같이 나타난다 -->
+		{#if data.journal.totalPages > 1 && !slow && !navFailed}
+			<nav class="pager mw-panel-in" aria-label="쪽 이동" data-testid="journal-pager">
 				{#if data.journal.page > 1}
 					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolve('/journal') + 쿼리 -->
 					<a class="btn preset-outlined-surface-500" href={pageHref(data.journal.page - 1)}
