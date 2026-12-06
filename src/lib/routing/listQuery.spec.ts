@@ -20,11 +20,12 @@ describe('FE-10 브리핑 목록 ?q=&tag=&month=', () => {
 			q: '사이드카',
 			tag: 'FOMC',
 			month: '2026-11',
-			date: ''
+			date: '',
+			to: ''
 		});
 	});
 	it('없는 키·허용 밖 월은 빈 값', () => {
-		expect(parseBriefingQuery(sp(''))).toEqual({ q: '', tag: '', month: '', date: '' });
+		expect(parseBriefingQuery(sp(''))).toEqual({ q: '', tag: '', month: '', date: '', to: '' });
 		for (const m of ['2026-13', '2026-1', '11', '2026-11-01', 'x']) {
 			expect(parseBriefingQuery(sp(`month=${m}`)).month).toBe('');
 		}
@@ -43,7 +44,8 @@ describe('FE-10 브리핑 목록 ?q=&tag=&month=', () => {
 			q: '코스피 & 환율',
 			tag: '52주 저가',
 			month: '2026-11',
-			date: ''
+			date: '',
+			to: ''
 		});
 	});
 	it('date(하루)는 실제 달력 날짜만 남고 URL 끝(month 뒤)에 붙는다', () => {
@@ -55,6 +57,24 @@ describe('FE-10 브리핑 목록 ?q=&tag=&month=', () => {
 			'?q=a&date=2026-11-25&page=2'
 		);
 		expect(briefingSearch({ date: '' })).toBe('');
+	});
+	it('PPMB-48 기간: to는 date보다 뒤인 실제 날짜일 때만 남고 date 뒤에 붙는다', () => {
+		expect(parseBriefingQuery(sp('date=2026-10-01&to=2026-10-31'))).toMatchObject({
+			date: '2026-10-01',
+			to: '2026-10-31'
+		});
+		for (const q of [
+			'to=2026-10-31',
+			'date=2026-10-31&to=2026-10-31',
+			'date=2026-10-31&to=2026-10-01',
+			'date=2026-10-01&to=2026-02-30',
+			'date=x&to=2026-10-31'
+		]) {
+			expect(parseBriefingQuery(sp(q)).to, q).toBe('');
+		}
+		expect(briefingSearch({ date: '2026-10-01', to: '2026-10-31' }, { page: 2 })).toBe(
+			'?date=2026-10-01&to=2026-10-31&page=2'
+		);
 	});
 	it('page는 2 이상일 때만 남고 필터만 바꾸면 사라진다', () => {
 		expect(briefingSearch({ q: 'a' }, { page: 3 })).toBe('?q=a&page=3');

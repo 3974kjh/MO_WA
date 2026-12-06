@@ -76,6 +76,17 @@ describe('applyBriefingFilter', () => {
 		applyBriefingFilter(bad, { q: '', tag: '', month: '', date: '2026-11-25,x' });
 		expect(bad.calls).toEqual([]);
 	});
+	it('PPMB-48 기간 date~to(끝 포함) → gte 시작, lt 끝 다음 날(달·해 넘김 포함), to가 앞이면 하루', () => {
+		const q = recorder();
+		applyBriefingFilter(q, { q: '', tag: '', month: '', date: '2026-11-15', to: '2026-12-31' });
+		expect(q.calls).toEqual([
+			['gte', 'report_date', '2026-11-15'],
+			['lt', 'report_date', '2027-01-01']
+		]);
+		const back = recorder();
+		applyBriefingFilter(back, { q: '', tag: '', month: '', date: '2026-11-15', to: '2026-11-01' });
+		expect(back.calls).toEqual([['eq', 'report_date', '2026-11-15']]);
+	});
 });
 
 describe('FE-10 Low-2 tag → 배열 리터럴', () => {

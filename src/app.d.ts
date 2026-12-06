@@ -31,6 +31,8 @@ declare global {
 			 * 있으면 page.url보다 우선(얕은 replaceState는 page.url을 안 바꾸므로). 이 항목의 도착(go)은 이미 처리됨.
 			 */
 			realestate?: { sel: string | null; noC?: boolean };
+			/** PPMB-48 선택 창이 열린 동안 쌓은 얕은 항목(뒤로 가기 = 취소) */
+			mwPicker?: string;
 		}
 		interface Platform {
 			env: Env;

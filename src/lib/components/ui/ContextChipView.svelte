@@ -2,13 +2,15 @@
 	import '$lib/styles/slots.css';
 	/**
 	 * t487 컨텍스트 칩: 탭·필터 줄(watch)이 스크롤로 화면 위로 사라지면, 상단바 바로 아래 가운데에 작은 알약으로
-	 * '지금 탭 · 필터'를 띄운다. 누르면 같은 선택지를 펼쳐 바로 바꿀 수 있다(바꾸는 동작은 원래 탭·필터와 같은 함수).
+	 * '지금 탭 · 필터'를 띄운다. 누르면 필터 요약 버튼과 같은 선택 창(PickerSheet, PPMB-48)이 열리고,
+	 * 창 안에서 고른 값은 꼬리의 적용(체크)을 눌러야 반영된다(취소·바깥·Esc·뒤로 가기 = 그대로).
+	 * - 적용: 바뀐 묶음의 onpick을 차례로 부른다. 탭(주소 이동, href 있는 묶음)이 바뀌었으면 그 이동 하나만 한다.
 	 * - 자리: styles/slots.css(--mw-chip-top · --mw-col-left). 목차는 오른쪽 아래 슬롯이라 겹치지 않는다.
 	 * - 보임 판단: IntersectionObserver(페이지 스크롤 기준, 상단바 높이만큼 위를 깎음). 내부 스크롤 상자와 무관.
-	 * - 접근성: button + aria-expanded/aria-controls, 펼치면 첫 선택지로 포커스, Esc·바깥 클릭으로 닫고 칩으로 포커스 복귀.
 	 */
-	import { isPlainClick } from '$lib/nav/plainClick';
-	import type { ChipGroup, ChipOption } from './contextChip';
+	import PickerSheet from './picker/PickerSheet.svelte';
+	import type { PickGroup, PickResult } from './picker/types';
+	import type { ChipGroup } from './contextChip';
 
 	let {
 		watch,
@@ -24,11 +26,10 @@
 		testid?: string;
 	} = $props();
 
-	const uid = $props.id();
 	let gone = $state(false);
 	let open = $state(false);
-	let btn = $state<HTMLButtonElement>();
-	let panel = $state<HTMLDivElement>();
+	/** 처음 누를 때까지 선택 창(닫힌 dialog)을 문서에 두지 않는다 */
+	let used = $state(false);
 	let root = $state<HTMLDivElement>();
 
 	let summary = $derived(
@@ -38,6 +39,14 @@
 			.join(' · ')
 	);
 	let show = $derived(gone || open);
+	let pickGroups = $derived<PickGroup[]>(
+		groups.map((g) => ({
+			key: g.label,
+			label: g.label,
+			options: g.options.map((o) => ({ id: o.id, label: o.label })),
+			value: g.options.find((o) => o.active)?.id ?? ''
+		}))
+	);
 
 	$effect(() => {
 		const el = watch;
@@ -50,7 +59,6 @@
 			const r = el.getBoundingClientRect();
 			// 줄이 상단바 밑으로 완전히 지나갔을 때만(아직 아래에 있는 경우는 제외). 페이지 스크롤 기준 — 내부 스크롤 상자와 무관
 			gone = r.height > 0 && r.bottom < px + 4;
-			if (!gone && open) open = false;
 		};
 		const schedule = () => {
 			if (!raf) raf = requestAnimationFrame(check);
@@ -75,39 +83,20 @@
 		};
 	});
 
-	function toggle() {
-		open = !open;
-		if (open) {
-			requestAnimationFrame(() => {
-				panel
-					?.querySelector<HTMLElement>('[aria-current="true"], [aria-pressed="true"], a, button')
-					?.focus();
-			});
+	/** 적용: 바뀐 묶음만. 주소 이동(탭) 묶음이 바뀌었으면 그 하나만(이동 뒤 화면의 필터는 새 탭 것이므로) */
+	function applyPicks(changed: PickResult) {
+		const picks = groups
+			.filter((g) => g.label in changed)
+			.map((g) => g.options.find((o) => o.id === changed[g.label]))
+			.filter((o): o is NonNullable<typeof o> => !!o);
+		const nav = picks.find((o) => o.href);
+		if (nav) {
+			nav.onpick?.();
+			return;
 		}
-	}
-	function close(refocus = true) {
-		if (!open) return;
-		open = false;
-		if (refocus) btn?.focus();
-	}
-	function onkey(e: KeyboardEvent) {
-		if (e.key === 'Escape' && open) {
-			e.stopPropagation();
-			close();
-		}
-	}
-	function onpointer(e: PointerEvent) {
-		if (open && root && !root.contains(e.target as Node)) close(false);
-	}
-	function pick(e: MouseEvent, o: ChipOption) {
-		if (o.href && !isPlainClick(e)) return;
-		e.preventDefault();
-		close();
-		o.onpick?.();
+		for (const o of picks) o.onpick?.();
 	}
 </script>
-
-<svelte:window onkeydown={onkey} onpointerdown={onpointer} />
 
 <div
 	class="cc"
@@ -118,57 +107,27 @@
 	inert={!show}
 >
 	<button
-		bind:this={btn}
 		type="button"
 		class="chip"
+		aria-haspopup="dialog"
 		aria-expanded={open}
-		aria-controls="{uid}-panel"
 		aria-label="{label}: {summary}. 눌러서 바꾸기"
-		onclick={toggle}
+		onclick={() => ((used = true), (open = true))}
 	>
 		<span class="sum">{summary}</span>
 		<svg class="chev" class:up={open} viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"
 			><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" /></svg
 		>
 	</button>
-	{#if open}
-		<div
-			bind:this={panel}
-			id="{uid}-panel"
-			class="panel mw-pop-in"
-			role="group"
-			aria-label={label}
-			data-testid="{testid}-panel"
-		>
-			{#each groups as g (g.label)}
-				<div class="grp">
-					<div class="gl">{g.label}</div>
-					<div class="opts">
-						{#each g.options as o (o.id)}
-							{#if o.href}
-								<!-- eslint-disable svelte/no-navigation-without-resolve -- 호출부가 resolve()로 만든 주소 -->
-								<a
-									class="opt"
-									href={o.href}
-									aria-current={o.active ? 'true' : undefined}
-									onclick={(e) => pick(e, o)}>{o.label}</a
-								>
-								<!-- eslint-enable svelte/no-navigation-without-resolve -->
-							{:else}
-								<button
-									type="button"
-									class="opt"
-									aria-pressed={o.active}
-									onclick={(e) => pick(e, o)}>{o.label}</button
-								>
-							{/if}
-						{/each}
-					</div>
-				</div>
-			{/each}
-		</div>
-	{/if}
 </div>
+{#if used}<PickerSheet
+		{open}
+		title={label}
+		groups={pickGroups}
+		onclose={() => (open = false)}
+		onapply={applyPicks}
+		testid="{testid}-panel"
+	/>{/if}
 
 <style>
 	.cc {
@@ -235,61 +194,5 @@
 	}
 	.chev.up {
 		transform: rotate(180deg);
-	}
-	.panel {
-		margin-top: 8px;
-		width: min(420px, calc(100vw - var(--mw-col-left) - 32px));
-		/* 펼친 목록도 오른쪽 아래 목차 슬롯 위에서 끝난다 */
-		max-height: calc(100dvh - var(--mw-chip-top) - var(--mw-chip-h) - 8px - var(--mw-toc-reserve));
-		overflow-y: auto;
-		overscroll-behavior: contain;
-		padding: 12px;
-		border-radius: var(--radius-md);
-		border: 1px solid var(--color-line);
-		background: var(--color-surface);
-		box-shadow: var(--shadow-sheet, var(--shadow-card));
-		transform-origin: top center;
-	}
-	.grp + .grp {
-		margin-top: 10px;
-		padding-top: 10px;
-		border-top: 1px solid var(--color-line);
-	}
-	.gl {
-		font-size: var(--text-xs);
-		font-weight: 700;
-		color: var(--color-label);
-		margin-bottom: 6px;
-	}
-	.opts {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 6px;
-	}
-	.opt {
-		display: inline-flex;
-		align-items: center;
-		min-height: 36px;
-		padding: 6px 12px;
-		border-radius: 999px;
-		border: 1px solid var(--color-line);
-		background: transparent;
-		color: var(--color-text);
-		font-size: var(--text-sm);
-		text-decoration: none;
-		cursor: pointer;
-	}
-	.opt:hover {
-		background: var(--color-surface-2);
-	}
-	.opt[aria-current='true'],
-	.opt[aria-pressed='true'] {
-		border-color: var(--color-accent);
-		color: var(--color-accent);
-		font-weight: 700;
-	}
-	.opt:focus-visible {
-		outline: 2px solid var(--color-focus);
-		outline-offset: 2px;
 	}
 </style>

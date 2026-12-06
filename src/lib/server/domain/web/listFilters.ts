@@ -16,7 +16,18 @@ import {
 	type JournalQuery
 } from '$lib/routing/listQuery';
 
-export type BriefingListFilter = Pick<BriefingQuery, 'q' | 'tag' | 'month'> & { date?: string };
+export type BriefingListFilter = Pick<BriefingQuery, 'q' | 'tag' | 'month'> & {
+	date?: string;
+	/** 기간 끝(포함). date와 함께일 때만 */
+	to?: string;
+};
+
+/** 'YYYY-MM-DD' 다음 날(UTC 계산, 기간 끝 포함 → lt 다음 날) */
+function nextDay(day: string): string {
+	const d = new Date(`${day}T00:00:00Z`);
+	d.setUTCDate(d.getUTCDate() + 1);
+	return d.toISOString().slice(0, 10);
+}
 export type JournalListFilter = Pick<JournalQuery, 'type' | 'ticker' | 'q'>;
 
 /** 검색어 → `"%term%"`(or() 값). 남는 글자가 없으면 null. */
@@ -93,7 +104,13 @@ export function applyBriefingFilter<Q extends FilterableQuery<Q>>(
 	const range = f.month ? monthRange(f.month) : null;
 	if (range) out = out.gte('report_date', range.from).lt('report_date', range.to);
 	// 하루 필터: 파서(parseBriefingQuery)가 실제 달력 날짜만 남긴다. 한 번 더 모양만 확인하고 eq.
-	if (f.date && /^\d{4}-\d{2}-\d{2}$/.test(f.date)) out = out.eq('report_date', f.date);
+	// PPMB-48 기간: date~to(끝 포함). 파서가 to > date인 실제 날짜만 남긴다.
+	const day = /^\d{4}-\d{2}-\d{2}$/;
+	if (f.date && day.test(f.date)) {
+		if (f.to && day.test(f.to) && f.to > f.date)
+			out = out.gte('report_date', f.date).lt('report_date', nextDay(f.to));
+		else out = out.eq('report_date', f.date);
+	}
 	return out;
 }
 

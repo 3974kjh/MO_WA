@@ -38,7 +38,7 @@ describe('FE-10 목록 load는 URL 쿼리를 BE-11 load에 넘긴다', () => {
 			briefingsLoad,
 			'http://x/briefings?q=%20FOMC%20&tag=CPI&month=2026-11&page=2'
 		);
-		const expected = { q: 'FOMC', tag: 'CPI', month: '2026-11', date: '' };
+		const expected = { q: 'FOMC', tag: 'CPI', month: '2026-11', date: '', to: '' };
 		expect(out.query).toEqual(expected);
 		expect(repoMock.listBriefingsWithKospi).toHaveBeenCalledWith(
 			expect.anything(),

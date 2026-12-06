@@ -20,6 +20,7 @@
 	import Money from '$lib/components/ui/Money.svelte';
 	import SearchBox from '$lib/components/ui/SearchBox.svelte';
 	import SegmentedControl from '$lib/components/ui/SegmentedControl.svelte';
+	import FilterSelect from '$lib/components/ui/picker/FilterSelect.svelte';
 	import StockTrigger from '$lib/components/stocks/StockTrigger.svelte';
 	import { returnPct, shortDate } from '$lib/dashboard/home';
 	import { triggerState } from '$lib/dashboard/trigger';
@@ -360,11 +361,15 @@
 			value={f}
 			onchange={(v) => (f = v)}
 		/>
-		<select class="select" aria-label="정렬" bind:value={sort}>
-			<option value="default">기본 순서</option>
-			<option value="chg">등락률 낮은 순</option>
-			<option value="trig">감시 가격 가까운 순</option>
-		</select>
+		<div class="sortp">
+			<FilterSelect
+				label="정렬"
+				options={SORTS}
+				value={sort}
+				onapply={(v) => (sort = v as StockSort)}
+				testid="stocks-sort"
+			/>
+		</div>
 	</div>
 	{#if data.reportsError}<p class="gap hint">리포트 정보를 불러오지 못했어요.</p>{/if}
 
@@ -407,10 +412,10 @@
 		flex: 1 1 220px;
 		max-width: 360px;
 	}
-	.tools .select {
+	.tools .sortp {
 		flex: none;
-		width: auto;
-		min-width: 160px;
+		display: flex;
+		min-width: 0;
 	}
 	.mk {
 		margin-left: 4px;

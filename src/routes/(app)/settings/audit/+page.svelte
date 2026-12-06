@@ -3,6 +3,7 @@
 	 * FE-09 활동 기록 (G-13: 시안 없음 → 공통 컴포넌트 + design.md §5-6). 읽기 전용.
 	 * 봇·툴·결과·WARN(규칙 ID) 필터는 URL 쿼리(서버 적용). 행을 누르면 상세(args_preview) 시트.
 	 */
+	import { tick } from 'svelte';
 	import type { PageData } from './$types';
 	import { resolve } from '$app/paths';
 	import Banner from '$lib/components/ui/Banner.svelte';
@@ -11,6 +12,7 @@
 	import DataTable from '$lib/components/ui/DataTable.svelte';
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import Sheet from '$lib/components/ui/Sheet.svelte';
+	import FilterSelect from '$lib/components/ui/picker/FilterSelect.svelte';
 	import type { Col } from '$lib/components/ui/types';
 	import { formatKstShort } from '$lib/format/datetime';
 	import {
@@ -40,6 +42,21 @@
 
 	function ruleHref(ruleId: string): string {
 		return `${base}?rule=${encodeURIComponent(ruleId)}`;
+	}
+
+	// PPMB-48: 봇·결과는 요약 버튼 + 선택 창. 적용하면 숨은 칸 값을 바꾸고 같은 GET 폼을 보낸다(다른 칸 값과 함께)
+	let filterForm = $state<HTMLFormElement>();
+	let picked = $state<{ bot?: string; result?: string }>({});
+	const botValue = $derived(picked.bot ?? data.filter.bot);
+	const resultValue = $derived(picked.result ?? data.filter.result);
+	$effect(() => {
+		void data.filter;
+		picked = {};
+	});
+	async function applyField(k: 'bot' | 'result', v: string) {
+		picked = { ...picked, [k]: v };
+		await tick();
+		filterForm?.requestSubmit();
 	}
 
 	let detail = $state<Row | null>(null);
@@ -116,16 +133,27 @@
 		<Banner tone="err">{data.error}</Banner>
 	{/if}
 
-	<form method="GET" action={base} class="filters" data-testid="audit-filters">
-		<label>
-			봇
-			<select class="select" name="bot" value={data.filter.bot}>
-				<option value="">전체</option>
-				{#each data.bots as b (b.id)}
-					<option value={b.id}>{b.name}</option>
-				{/each}
-			</select>
-		</label>
+	<form
+		method="GET"
+		action={base}
+		class="filters"
+		data-testid="audit-filters"
+		bind:this={filterForm}
+	>
+		<div class="fld">
+			<span class="fl" aria-hidden="true">봇</span>
+			<FilterSelect
+				label="봇"
+				name="bot"
+				options={[
+					{ id: '', label: '전체' },
+					...data.bots.map((b) => ({ id: b.id, label: b.name }))
+				]}
+				value={botValue}
+				onapply={(v) => applyField('bot', v)}
+				testid="audit-bot"
+			/>
+		</div>
 		<label>
 			툴
 			<input
@@ -136,15 +164,20 @@
 				maxlength="80"
 			/>
 		</label>
-		<label>
-			결과
-			<select class="select" name="result" value={data.filter.result}>
-				<option value="">전체</option>
-				{#each AUDIT_RESULTS as r (r)}
-					<option value={r}>{auditResultLabel(r)}</option>
-				{/each}
-			</select>
-		</label>
+		<div class="fld">
+			<span class="fl" aria-hidden="true">결과</span>
+			<FilterSelect
+				label="결과"
+				name="result"
+				options={[
+					{ id: '', label: '전체' },
+					...AUDIT_RESULTS.map((r) => ({ id: r, label: auditResultLabel(r) }))
+				]}
+				value={resultValue}
+				onapply={(v) => applyField('result', v)}
+				testid="audit-result"
+			/>
+		</div>
 		<label class="check">
 			<input class="checkbox" type="checkbox" name="warn" value="1" checked={data.filter.warn} />
 			경고 있는 것만
@@ -288,6 +321,17 @@
 	label {
 		display: grid;
 		gap: 4px;
+		font-size: 13px;
+		font-weight: 600;
+		color: var(--color-ink);
+	}
+	.fld {
+		display: grid;
+		gap: 4px;
+		justify-items: start;
+		min-width: 0;
+	}
+	.fl {
 		font-size: 13px;
 		font-weight: 600;
 		color: var(--color-ink);

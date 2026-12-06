@@ -505,7 +505,7 @@ describe('매매일지 필터·보기 즉시 반응 (사용자 제보 2026-11-29
 	}
 	const viewBtn = (c: Element, label: string) =>
 		[...c.querySelectorAll('[aria-label="보기 방식"] button')].find(
-			(b) => text(b) === label
+			(b) => text(b).trim() === label
 		) as HTMLButtonElement;
 
 	it('칩을 누르면 load를 기다리지 않고 바로 선택 상태가 바뀌고, 주소는 ?type=', () => {
@@ -540,15 +540,42 @@ describe('매매일지 필터·보기 즉시 반응 (사용자 제보 2026-11-29
 		expect(chip(container, '매도').getAttribute('aria-pressed')).toBe('true');
 	});
 
-	it('종목 셀렉트도 바로 바뀐 값을 보이고 ?ticker=로 간다', () => {
+	it('종목(PPMB-48 선택 창): 고르기만 하면 그대로, 취소는 원래 값, 적용하면 바로 바뀐 값을 보이고 ?ticker=로 간다', async () => {
 		const calls = holdGoto();
 		const { container } = render(Page, { data: makeData() });
-		const sel = container.querySelector('select[name="ticker"]') as HTMLSelectElement;
-		sel.value = 'QQQX';
-		sel.dispatchEvent(new Event('change', { bubbles: true }));
+		const trig = container.querySelector('[data-testid="journal-ticker"]') as HTMLButtonElement;
+		expect(trig.tagName).toBe('BUTTON');
+		expect(text(trig).trim()).toBe('모든 종목');
+		expect(container.querySelector('select')).toBeNull();
+		const sheet = () => document.querySelector('[data-testid="journal-ticker-sheet"]');
+		const radio = (label: string) =>
+			[...sheet()!.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find(
+				(b) => text(b).trim() === label
+			)!;
+		trig.click();
+		await vi.waitFor(() => expect(sheet()).toBeTruthy());
+		const pick = [...sheet()!.querySelectorAll<HTMLButtonElement>('[role="radio"]')][1];
+		const pickText = text(pick).trim();
+		pick.click();
 		flushSync();
-		expect(sel.value).toBe('QQQX');
-		expect(calls.map((c) => c.url)).toEqual(['/journal?ticker=QQQX']);
+		sheet()!
+			.closest('[role="dialog"]')!
+			.querySelector<HTMLButtonElement>('[aria-label="취소"]')!
+			.click();
+		flushSync();
+		expect(calls).toEqual([]);
+		expect(text(trig).trim()).toBe('모든 종목');
+		trig.click();
+		await vi.waitFor(() => expect(radio('모든 종목').getAttribute('aria-checked')).toBe('true'));
+		radio(pickText).click();
+		flushSync();
+		sheet()!
+			.closest('[role="dialog"]')!
+			.querySelector<HTMLButtonElement>('[aria-label="적용"]')!
+			.click();
+		await vi.waitFor(() => expect(calls.length).toBe(1));
+		expect(calls[0].url).toMatch(/^\/journal\?ticker=/);
+		await vi.waitFor(() => expect(text(trig).trim()).toBe(pickText));
 	});
 
 	it('300ms가 넘으면 결과 건수 줄에 진행 표시(자리는 미리 잡혀 있음), 끝나면 사라진다', async () => {
@@ -664,18 +691,27 @@ describe('묶음 5: 종목 코드 대신 이름(표시만, 값·주소는 코드
 				totalPages: 1
 			}
 		});
-	it('종목 셀렉트: 글자는 이름, value는 코드, 이름 없는 코드는 코드 그대로', () => {
+	it('종목 선택 창: 글자는 이름, 고른 값(주소)은 코드, 이름 없는 코드는 코드 그대로', async () => {
 		const { container } = render(Page, { data: withUnknown() });
-		const opts = [...container.querySelectorAll('select[name="ticker"] option')].map((o) => [
-			(o as HTMLOptionElement).value,
-			text(o)
+		(container.querySelector('[data-testid="journal-ticker"]') as HTMLButtonElement).click();
+		const sheet = () => document.querySelector('[data-testid="journal-ticker-sheet"]');
+		await vi.waitFor(() => expect(sheet()).toBeTruthy());
+		const radios = [...sheet()!.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
+		expect(radios.map((o) => text(o).trim())).toEqual([
+			'모든 종목',
+			'가나종목',
+			'라마종목',
+			'ZZZ999'
 		]);
-		expect(opts).toEqual([
-			['', '모든 종목'],
-			['000111', '가나종목'],
-			['QQQX', '라마종목'],
-			['ZZZ999', 'ZZZ999']
-		]);
+		radios[2].click();
+		flushSync();
+		sheet()!
+			.closest('[role="dialog"]')!
+			.querySelector<HTMLButtonElement>('[aria-label="적용"]')!
+			.click();
+		await vi.waitFor(() =>
+			expect(nav.goto.mock.calls.map((c) => c[0])).toEqual(['/journal?ticker=QQQX'])
+		);
 	});
 	it('타임라인 종목 배지·표 종목 칸은 이름, 코드는 title/data로만', () => {
 		const tl = render(Page, { data: withUnknown() });

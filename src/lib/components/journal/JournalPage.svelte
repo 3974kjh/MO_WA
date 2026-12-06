@@ -22,6 +22,7 @@
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import ErrorState from '$lib/components/ui/ErrorState.svelte';
 	import FilterChip from '$lib/components/ui/FilterChip.svelte';
+	import FilterSelect from '$lib/components/ui/picker/FilterSelect.svelte';
 	import SearchBox from '$lib/components/ui/SearchBox.svelte';
 	import SegmentedControl from '$lib/components/ui/SegmentedControl.svelte';
 	import Sheet from '$lib/components/ui/Sheet.svelte';
@@ -363,22 +364,19 @@
 			/>
 		</div>
 		<!-- 칩·토글은 하이드레이션 전에도 동작하도록 GET 폼(같은 주소 ?…)의 submit이다. 붙은 뒤에는 클라이언트 이동만 한다.
-		     종목 셀렉트는 전송 버튼이 없어 붙기 전 바꾼 값은 하이드레이션 때 실제 조건으로 되돌아간다(목록과 어긋나지 않음). -->
-		<form class="ctl" method="GET" action={base} onsubmit={(e) => e.preventDefault()}>
-			<label>
-				<span class="sr-only">종목</span>
-				<select
-					class="tk-select select"
-					name="ticker"
-					value={shown.ticker}
-					onchange={(e) => navigate({ ticker: e.currentTarget.value })}
-				>
-					<option value="">모든 종목</option>
-					{#each tickerChoices as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
-				</select>
-			</label>
-			{@render keep(['type', 'view', 'q'])}
-		</form>
+		     종목(PPMB-48)은 요약 버튼 + 선택 창(취소·적용)이라 붙은 뒤에만 바꿀 수 있다(다른 폼은 지금 종목을 숨은 칸으로 싣는다). -->
+		<div class="tkp">
+			<FilterSelect
+				label="종목"
+				options={[
+					{ id: '', label: '모든 종목' },
+					...tickerChoices.map((o) => ({ id: o.value, label: o.label }))
+				]}
+				value={shown.ticker}
+				onapply={(v) => navigate({ ticker: v })}
+				testid="journal-ticker"
+			/>
+		</div>
 		<form class="ctl" method="GET" action={base}>
 			<SegmentedControl
 				ariaLabel="보기 방식"
@@ -680,14 +678,11 @@
 	.ctl {
 		display: contents;
 	}
-	/* 종목 필터: 가장 긴 이름으로 늘어나지 않게(묶음 5 r1 Nit-2). 모바일 줄은 지금처럼 전체 폭 */
-	.tk-select {
+	/* 종목 필터(PPMB-48 요약 알약): 가장 긴 이름으로 늘어나지 않게(묶음 5 r1 Nit-2) */
+	.tkp {
+		display: flex;
+		min-width: 0;
 		max-width: 14rem;
-	}
-	@media (max-width: 639px) {
-		.tk-select {
-			max-width: none;
-		}
 	}
 	/* 진행 표시: 자리는 늘 잡아 두고(visibility) 켜질 때만 돈다 → 줄 높이·폭이 밀리지 않는다 */
 	.spin {

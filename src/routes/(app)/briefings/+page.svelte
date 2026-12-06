@@ -14,7 +14,7 @@
 	import MonthGroupList from '$lib/components/ui/MonthGroupList.svelte';
 	import Tag from '$lib/components/ui/Tag.svelte';
 	import SearchBox from '$lib/components/ui/SearchBox.svelte';
-	import DateFilter from '$lib/components/ui/DateFilter.svelte';
+	import FilterDate from '$lib/components/ui/picker/FilterDate.svelte';
 	import { gotoListSearch } from '$lib/routing/listNav';
 	import { createSearchSync } from '$lib/routing/searchSync';
 	import {
@@ -86,21 +86,28 @@
 		Boolean(data.query.q || data.query.tag || data.query.month || data.query.date)
 	);
 
-	// 날짜: 고른 값은 load를 기다리지 않고 바로 칸에 보인다(이동이 끝나면 URL 값을 따른다).
-	let pendingDate = $state<string | null>(null);
-	let shownDate = $derived(pendingDate ?? data.query.date);
-	function pickDate(v: string) {
+	// 날짜(PPMB-48): 하루 또는 기간. 적용한 값은 load를 기다리지 않고 바로 칸에 보인다(이동이 끝나면 URL 값을 따른다).
+	let pendingDate = $state<{ from: string; to: string } | null>(null);
+	let shownFrom = $derived(pendingDate ? pendingDate.from : data.query.date);
+	let shownTo = $derived(pendingDate ? pendingDate.to : data.query.to);
+	function pickDate(v: { from: string; to: string }) {
 		pendingDate = v;
-		// 하루를 고르면 예전 주소의 month 조건은 함께 푼다(둘이 겹쳐 빈 목록이 되지 않게)
-		navigate({ date: v, month: '' });
+		// 날짜를 고르면 예전 주소의 month 조건은 함께 푼다(둘이 겹쳐 빈 목록이 되지 않게)
+		navigate({ date: v.from, to: v.to, month: '' });
 	}
 	$effect(() => {
 		void data.query.date;
+		void data.query.to;
 		pendingDate = null;
 	});
 	let countText = $derived.by(() => {
-		const d = data.query.date ? dateParts(data.query.date) : null;
-		return d ? `${d.month}월 ${d.day}일 · ${data.briefings.total}건` : `${data.briefings.total}건`;
+		const md = (s: string) => {
+			const d = dateParts(s);
+			return d ? `${d.month}월 ${d.day}일` : s;
+		};
+		const { date, to } = data.query;
+		const when = date ? (to ? `${md(date)}–${md(to)}` : md(date)) : '';
+		return when ? `${when} · ${data.briefings.total}건` : `${data.briefings.total}건`;
 	});
 	// t487: 필터 줄이 사라지면 위에 뜨는 컨텍스트 칩(같은 navigate)
 	let toolbarEl = $state<HTMLDivElement>();
@@ -146,7 +153,7 @@
 			/>
 		</div>
 		<div class="date">
-			<DateFilter value={shownDate} onchange={pickDate} />
+			<FilterDate from={shownFrom} to={shownTo} onapply={pickDate} />
 		</div>
 	</div>
 	{#if tags.length}
@@ -174,7 +181,8 @@
 				<button
 					type="button"
 					class="btn preset-outlined-surface-500"
-					onclick={() => navigate({ q: '', tag: '', month: '', date: '' })}>필터 초기화</button
+					onclick={() => navigate({ q: '', tag: '', month: '', date: '', to: '' })}
+					>필터 초기화</button
 				>
 			{/if}
 		{/snippet}
@@ -259,19 +267,11 @@
 		flex: 1 1 220px;
 		min-width: 0;
 	}
+	/* PPMB-48: 날짜 = 요약 알약(고른 값만 글로). 좁은 폭에서는 검색창 아래 줄로 내려간다 */
 	.date {
-		flex: 0 0 auto;
-		min-width: 160px;
+		flex: 0 1 auto;
+		min-width: 0;
 		display: flex;
-	}
-	.date > :global(*) {
-		flex: 1;
-	}
-	/* 390 등 좁은 폭: 검색창 아래 줄 전체 폭(아이콘만 남기지 않음) */
-	@media (max-width: 639px) {
-		.date {
-			flex-basis: 100%;
-		}
 	}
 	.chips {
 		display: flex;

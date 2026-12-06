@@ -33,8 +33,11 @@ export const DETAIL_MODES = ['summary', 'detail'] as const;
 export type DetailMode = (typeof DETAIL_MODES)[number];
 export const DEFAULT_DETAIL_MODE: DetailMode = 'summary';
 
-/** date: 하루(YYYY-MM-DD, 화면의 날짜 필터). month는 예전 주소 호환으로만 남는다(화면 입력 없음). */
-export type BriefingQuery = { q: string; tag: string; month: string; date: string };
+/**
+ * date: 하루 또는 기간의 시작(YYYY-MM-DD, 화면의 날짜 필터). to: 기간의 끝(포함, date보다 뒤일 때만, PPMB-48).
+ * month는 예전 주소 호환으로만 남는다(화면 입력 없음).
+ */
+export type BriefingQuery = { q: string; tag: string; month: string; date: string; to: string };
 export type JournalQuery = { type: JournalType | ''; ticker: string; view: JournalView; q: string };
 
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -81,13 +84,17 @@ function oneOf<T extends string>(list: readonly T[], v: string | null): T | null
 export function parseBriefingQuery(sp: URLSearchParams): BriefingQuery {
 	const month = sp.get('month') ?? '';
 	const date = sp.get('date') ?? '';
+	const to = sp.get('to') ?? '';
 	const tag = cleanText(sp.get('tag'), TAG_MAX);
+	const okDate = isDay(date);
 	return {
 		q: cleanText(sp.get('q')),
 		// 허용 밖 문자가 섞인 태그는 통째로 버린다(DB로 보내지 않는다).
 		tag: isValidTag(tag) ? tag : '',
 		month: MONTH_RE.test(month) ? month : '',
-		date: isDay(date) ? date : ''
+		date: okDate ? date : '',
+		// 끝은 시작이 있고 시작보다 뒤인 실제 날짜일 때만(같은 날·앞이면 하루 필터)
+		to: okDate && isDay(to) && to > date ? to : ''
 	};
 }
 
@@ -156,6 +163,7 @@ export function briefingSearch(
 		['tag', n.tag],
 		['month', n.month],
 		['date', n.date],
+		['to', n.to],
 		pageEntry(opts.page)
 	]);
 }
