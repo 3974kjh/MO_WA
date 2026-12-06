@@ -29,6 +29,10 @@
 		type QueueItem
 	} from '$lib/queue/proposals';
 	import Diff3 from './Diff3.svelte';
+	import CcyChips from './CcyChips.svelte';
+	import PositionRef from './PositionRef.svelte';
+	import { parseNum, type Side } from '$lib/portfolio/correctionPreview';
+	import { MediaQuery } from 'svelte/reactivity';
 
 	let {
 		item,
@@ -63,6 +67,7 @@
 			inputs = prefill(item);
 			reason = '';
 			step = 'edit';
+			putNote = '';
 		}
 	});
 
@@ -76,6 +81,34 @@
 	let rows3 = $derived(item ? diff3Rows(item, mine) : []);
 	let blocked = $derived(!!item && isPreBlocked(item));
 	let locked = $derived(blocked || conflict);
+
+	/* PPMB-52 참고: 평균 단가를 고칠 수 있는 요청만. PC는 오른쪽 칼럼, 좁으면 표 바로 아래 접히는 카드 */
+	const pc = new MediaQuery('(min-width: 1024px)', false);
+	let hasAvg = $derived(keys.includes('avg_price'));
+	const ccy = (v: unknown): Side['currency'] => (v === 'KRW' || v === 'USD' ? v : null);
+	const n = (v: unknown) => (typeof v === 'number' ? v : parseNum(v as string));
+	let before = $derived.by((): Side => {
+		const cur = item ? nowValues(item) : {};
+		return {
+			qty: n(cur.qty),
+			avg: n(cur.avg_price),
+			currency: ccy(cur.currency ?? item?.currency)
+		};
+	});
+	let after = $derived.by(
+		(): Side => ({
+			qty: keys.includes('qty') ? parseNum(inputs.qty) : before.qty,
+			avg: hasAvg ? parseNum(inputs.avg_price) : before.avg,
+			currency: keys.includes('currency') ? ccy(inputs.currency) : ccy(item?.currency)
+		})
+	);
+	let putNote = $state('');
+	/** [넣기]를 눌렀을 때만 '내가 고친 평균 단가' 칸을 채운다(자동 채움 없음) */
+	function put(p: number) {
+		if (locked) return;
+		inputs.avg_price = String(p);
+		putNote = `내가 고친 평균 단가 칸에 ${p.toLocaleString('ko-KR')}을 넣었어요.`;
+	}
 
 	function focusFirst() {
 		const f = check.field;
@@ -99,123 +132,139 @@
 	}
 </script>
 
+{#snippet refBox(it: QueueItem, wide: boolean)}
+	<PositionRef
+		instrumentId={it.instrument_id}
+		{before}
+		{after}
+		assetType={it.asset_type}
+		open={wide}
+		onput={put}
+	/>
+{/snippet}
+
 <Sheet
 	open={!!item && step === 'edit'}
 	{onclose}
+	size={hasAvg ? 'wide' : 'md'}
 	title={item ? `고쳐서 반영 · ${item.display_id}` : '고쳐서 반영'}
 >
 	{#if item}
-		<div class="form" data-testid="override-edit">
-			<h4 class="sheet-sec" data-toc="요청 내용">요청 내용</h4>
-			<p class="ov-meta">
-				<span class="ctype">{changeTypeLabel(item.change_type)}</span>
-				<span>{itemTitle(item)}</span>
-				<span>· 요청한 봇 {item.proposer_name}</span>
-			</p>
-			<Banner tone="info"
-				>봇 요청 값을 바탕으로 <b>이 요청이 바꾸는 항목만</b> 고쳐서 반영해요. 반영하면 바로
-				적용되고, 봇 요청 값과 다르면 이력에 <b>반영됨 · 값 고침</b>으로 남아요.</Banner
-			>
-			{#if conflict}
-				<Banner tone="err"
-					><b>반영 안 됨(보유가 달라짐)</b> 반영하는 사이에 보유 기록이 바뀌어 반영하지 않았어요. 이 요청은
-					‘확인 필요’로 옮겨졌어요. 새 요청이 필요해요.</Banner
+		<div class="cols" class:wide={pc.current && hasAvg}>
+			<div class="form" data-testid="override-edit">
+				<h4 class="sheet-sec" data-toc="요청 내용">요청 내용</h4>
+				<p class="ov-meta">
+					<span class="ctype">{changeTypeLabel(item.change_type)}</span>
+					<span>{itemTitle(item)}</span>
+					<span>· 요청한 봇 {item.proposer_name}</span>
+				</p>
+				<Banner tone="info"
+					>봇 요청 값을 바탕으로 <b>이 요청이 바꾸는 항목만</b> 고쳐서 반영해요. 반영하면 바로
+					적용되고, 봇 요청 값과 다르면 이력에 <b>반영됨 · 값 고침</b>으로 남아요.</Banner
 				>
-			{:else if blocked}
-				<Banner tone="err"
-					><b>지금은 반영할 수 없어요</b>
-					{preBlockedNote(item)} 값을 고쳐도 반영되지 않아요.</Banner
-				>
-			{:else if proposedProblemNote(item)}
-				<Banner tone="warn"
-					><span data-testid="override-proposed-problem">{proposedProblemNote(item)}</span></Banner
-				>
-			{/if}
+				{#if conflict}
+					<Banner tone="err"
+						><b>반영 안 됨(보유가 달라짐)</b> 반영하는 사이에 보유 기록이 바뀌어 반영하지 않았어요. 이
+						요청은 ‘확인 필요’로 옮겨졌어요. 새 요청이 필요해요.</Banner
+					>
+				{:else if blocked}
+					<Banner tone="err"
+						><b>지금은 반영할 수 없어요</b>
+						{preBlockedNote(item)} 값을 고쳐도 반영되지 않아요.</Banner
+					>
+				{:else if proposedProblemNote(item)}
+					<Banner tone="warn"
+						><span data-testid="override-proposed-problem">{proposedProblemNote(item)}</span
+						></Banner
+					>
+				{/if}
 
-			<h4 class="sheet-sec" data-toc="바뀌는 값">바뀌는 값</h4>
-			<div class="d3" role="table" aria-label="지금 · 봇 요청 값 · 내가 고친 값(입력)">
-				<div role="row" class="row head">
-					<span role="columnheader">항목</span>
-					<span role="columnheader">지금</span>
-					<span role="columnheader">봇 요청 값</span>
-					<span role="columnheader">내가 고친 값</span>
-				</div>
-				{#each keys as k (k)}
-					{@const changed = rows3.find((r) => r.key === k)?.changed ?? false}
-					<div role="row" class="row">
-						<span role="rowheader" class="k">{FIELD_LABEL[k]}</span>
-						<span role="cell" class="cur num"
-							><span class="lbl">지금</span>{formatField(
-								k,
-								nowValues(item)[k],
-								item.currency,
-								item.asset_type
-							)}</span
-						>
-						<span role="cell" class="bot num"
-							><span class="lbl">봇 요청 값</span>{formatField(
-								k,
-								item.proposed_values[k],
-								item.currency,
-								item.asset_type
-							)}</span
-						>
-						<span role="cell" class="mine" class:changed>
-							<label class="lbl" for="{uid}-{k}">내가 고친 값</label>
-							{#if k === 'currency'}
-								<select
-									id="{uid}-{k}"
-									class="select"
-									bind:value={inputs.currency}
-									disabled={locked}
-									aria-label="내가 고친 통화"
-									aria-invalid={check.invalid.includes(k) ? 'true' : undefined}
-								>
-									<option value="KRW">원 (KRW)</option>
-									<option value="USD">달러 (USD)</option>
-								</select>
-							{:else}
-								<input
-									id="{uid}-{k}"
-									class="num input"
-									type="text"
-									autocomplete="off"
-									inputmode={k === 'qty' ? 'numeric' : 'decimal'}
-									bind:value={inputs[k]}
-									disabled={locked}
-									aria-label="내가 고친 {FIELD_LABEL[k]}"
-									aria-invalid={check.invalid.includes(k) ? 'true' : undefined}
-								/>
-							{/if}
-						</span>
+				<h4 class="sheet-sec" data-toc="바뀌는 값">바뀌는 값</h4>
+				<div class="d3" role="table" aria-label="지금 · 봇 요청 값 · 내가 고친 값(입력)">
+					<div role="row" class="row head">
+						<span role="columnheader">항목</span>
+						<span role="columnheader">지금</span>
+						<span role="columnheader">봇 요청 값</span>
+						<span role="columnheader">내가 고친 값</span>
 					</div>
-				{/each}
+					{#each keys as k (k)}
+						{@const changed = rows3.find((r) => r.key === k)?.changed ?? false}
+						<div role="row" class="row">
+							<span role="rowheader" class="k">{FIELD_LABEL[k]}</span>
+							<span role="cell" class="cur num"
+								><span class="lbl">지금</span>{formatField(
+									k,
+									nowValues(item)[k],
+									item.currency,
+									item.asset_type
+								)}</span
+							>
+							<span role="cell" class="bot num"
+								><span class="lbl">봇 요청 값</span>{formatField(
+									k,
+									item.proposed_values[k],
+									item.currency,
+									item.asset_type
+								)}</span
+							>
+							<span role="cell" class="mine" class:changed>
+								<label class="lbl" for="{uid}-{k}">내가 고친 값</label>
+								{#if k === 'currency'}
+									<CcyChips
+										id="{uid}-{k}"
+										label="내가 고친 통화"
+										bind:value={inputs.currency}
+										disabled={locked}
+										invalid={check.invalid.includes(k)}
+									/>
+								{:else}
+									<input
+										id="{uid}-{k}"
+										class="num input"
+										type="text"
+										autocomplete="off"
+										inputmode={k === 'qty' ? 'numeric' : 'decimal'}
+										bind:value={inputs[k]}
+										disabled={locked}
+										aria-label="내가 고친 {FIELD_LABEL[k]}"
+										aria-invalid={check.invalid.includes(k) ? 'true' : undefined}
+									/>
+								{/if}
+							</span>
+						</div>
+					{/each}
+				</div>
+				<p class="locked">
+					고칠 수 있는 항목: <b>{keys.map((k) => FIELD_LABEL[k]).join('·')}</b>{item.change_type ===
+					'set_qty_avg'
+						? ' (이 유형은 통화를 바꿀 수 없어요)'
+						: ''}.{item.currency === 'USD'
+						? ' 달러 평균 단가는 화면에서 소수 2자리로 보여요(저장은 4자리).'
+						: ''} 감시 가격·방향·손익분기 가격·관심만은 봇이 직접 기록하는 값이라 여기서 고칠 수 없어요.
+				</p>
+				{#if putNote}<p class="hint put" role="status">{putNote}</p>{/if}
+				{#if hasAvg && !pc.current}{@render refBox(item, false)}{/if}
+				<h4 class="sheet-sec" data-toc="고친 이유" id="{uid}-whyh">고친 이유</h4>
+				<label class="field" for="{uid}-why">
+					<span id="{uid}-whyl">한 줄, 필수</span>
+					<input
+						id="{uid}-why"
+						aria-labelledby="{uid}-whyh {uid}-whyl"
+						class="input"
+						maxlength={OVERRIDE_REASON_MAX}
+						bind:value={reason}
+						disabled={locked}
+						aria-describedby="{uid}-whyn"
+					/>
+					<span class="hint" id="{uid}-whyn"
+						><span class="num">{[...reason].length}</span>/{OVERRIDE_REASON_MAX}자 · 활동 기록과
+						이력에 남아요</span
+					>
+				</label>
 			</div>
-			<p class="locked">
-				고칠 수 있는 항목: <b>{keys.map((k) => FIELD_LABEL[k]).join('·')}</b>{item.change_type ===
-				'set_qty_avg'
-					? ' (이 유형은 통화를 바꿀 수 없어요)'
-					: ''}.{item.currency === 'USD'
-					? ' 달러 평균 단가는 화면에서 소수 2자리로 보여요(저장은 4자리).'
-					: ''} 감시 가격·방향·손익분기 가격·관심만은 봇이 직접 기록하는 값이라 여기서 고칠 수 없어요.
-			</p>
-			<h4 class="sheet-sec" data-toc="고친 이유" id="{uid}-whyh">고친 이유</h4>
-			<label class="field" for="{uid}-why">
-				<span id="{uid}-whyl">한 줄, 필수</span>
-				<input
-					id="{uid}-why"
-					aria-labelledby="{uid}-whyh {uid}-whyl"
-					class="input"
-					maxlength={OVERRIDE_REASON_MAX}
-					bind:value={reason}
-					disabled={locked}
-					aria-describedby="{uid}-whyn"
-				/>
-				<span class="hint" id="{uid}-whyn"
-					><span class="num">{[...reason].length}</span>/{OVERRIDE_REASON_MAX}자 · 활동 기록과
-					이력에 남아요</span
-				>
-			</label>
+			{#if hasAvg && pc.current}<aside class="side" aria-label="참고 자료">
+					{@render refBox(item, true)}
+				</aside>{/if}
 		</div>
 	{/if}
 	{#snippet footer()}
@@ -261,6 +310,21 @@
 </Sheet>
 
 <style>
+	.cols.wide {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) minmax(300px, 380px);
+		gap: 24px;
+		align-items: start;
+	}
+	.side {
+		position: sticky;
+		top: 0;
+		min-width: 0;
+	}
+	.put {
+		color: var(--color-accent);
+		font-weight: 600;
+	}
 	.form {
 		display: flex;
 		flex-direction: column;
@@ -321,7 +385,7 @@
 		background: var(--color-accent-soft);
 	}
 	.mine .input,
-	.mine .select {
+	.mine :global(.ccy) {
 		width: 100%;
 	}
 	.lbl {
@@ -377,7 +441,7 @@
 			font-weight: 600;
 		}
 		.mine .input,
-		.mine .select {
+		.mine :global(.ccy) {
 			flex: 1 1 140px;
 		}
 	}

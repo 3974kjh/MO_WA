@@ -32,12 +32,15 @@
 		ref,
 		kind,
 		onpickprice,
-		open = $bindable(true)
+		open = $bindable(true),
+		target = '가격 칸'
 	}: {
 		ref: JournalRef;
 		kind: JournalType;
 		onpickprice: (price: number) => void;
 		open?: boolean;
+		/** [넣기]가 채우는 칸 이름(포트폴리오 기록 수정은 '평균 단가 칸') */
+		target?: string;
 	} = $props();
 
 	let cur = $derived(refCurrency(ref));
@@ -149,7 +152,7 @@
 
 		<!-- 2. 가격 막대 -->
 		<section class="sec" aria-labelledby="ref-lv">
-			<h4 id="ref-lv">가격대 <span class="sub">누르면 가격 칸에 넣어요</span></h4>
+			<h4 id="ref-lv">가격대 <span class="sub">누르면 {target}에 넣어요</span></h4>
 			{#if levels.length === 0}
 				<p class="muted">저장된 가격이 없어요.</p>
 			{:else}
@@ -194,7 +197,7 @@
 							<button
 								type="button"
 								class="put"
-								aria-label="{l.label} {money(l.price)}을 가격 칸에 넣기"
+								aria-label="{l.label} {money(l.price)}을 {target}에 넣기"
 								data-testid="ref-put"
 								onclick={() => pick(l)}>{picked === l.key ? '넣었어요' : '넣기'}</button
 							>

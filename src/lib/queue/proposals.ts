@@ -563,6 +563,8 @@ export function diff3Rows(item: QueueItem, mine: FieldValues): Diff3Row[] {
 
 export type CorrectionTarget = {
 	id: string;
+	/** 참고 패널(GET /journal/ref)용 종목 id. 읽기 전용 — 저장 payload에는 넣지 않는다 */
+	instrument_id?: string | null;
 	name: string;
 	status: string;
 	currency: Ccy;

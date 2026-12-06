@@ -101,6 +101,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 		const m = instrumentById.get(p.instrument_id);
 		return {
 			id: p.id,
+			instrument_id: p.instrument_id,
 			name: m?.name?.trim() || m?.ticker?.trim() || '이름 없는 종목',
 			status: p.status,
 			currency: p.currency,

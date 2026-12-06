@@ -284,7 +284,9 @@
 		.cards tr:last-child {
 			border-bottom: 0;
 		}
-		.cards tbody tr:hover td {
+		.cards tbody tr:hover td,
+		.cards.sticky-first tbody tr:hover td:first-child {
+			/* t496: 터치에서 눌린 카드 제목 칸에 회색 배경이 남지 않게(stickyFirst hover 규칙이 이기던 문제) */
 			background: transparent;
 		}
 		.cards td {

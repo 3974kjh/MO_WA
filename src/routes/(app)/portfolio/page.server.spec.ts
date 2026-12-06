@@ -262,6 +262,7 @@ describe('FE-07 portfolio load', () => {
 		expect(out.holdings).toEqual([
 			{
 				id: 'p1',
+				instrument_id: 'i1',
 				name: '실데이터종목',
 				status: 'holding',
 				currency: 'KRW',

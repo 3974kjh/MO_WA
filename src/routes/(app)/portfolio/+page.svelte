@@ -14,7 +14,8 @@
 	 * - 서버가 반영 안 됨(보유가 달라짐)을 돌려주면 '확인 필요'로 옮긴다(일반 오류 토스트 아님).
 	 *   미리 막힌 카드(approval_version ≠ base_version)는 배지 그대로, 반영 버튼만 aria-disabled.
 	 */
-	import StockNameLink from '$lib/components/stocks/StockNameLink.svelte';
+	import { stockHref } from '$lib/stocks/view';
+	import { resolve } from '$app/paths';
 	import { onDestroy, onMount } from 'svelte';
 	import { beforeNavigate, invalidateAll } from '$app/navigation';
 	import { deserialize } from '$app/forms';
@@ -28,7 +29,8 @@
 	import StatusBadge from '$lib/components/ui/StatusBadge.svelte';
 	import type { Col } from '$lib/components/ui/types';
 	import LazyChart from '$lib/components/charts/LazyChart.svelte';
-	import { lazyImport } from '$lib/lazyImport';
+	import { lazyImport, notifyChunkFailed } from '$lib/lazyImport';
+	import { idleImport } from '$lib/lazy';
 	const barChunk = lazyImport(() => import('$lib/components/charts/BarChart.svelte'));
 	const tmChunk = lazyImport(() => import('$lib/components/charts/TreemapChart.svelte'));
 	const loadBar = () => barChunk.load();
@@ -63,8 +65,6 @@
 	import { toast } from '$lib/components/ui/toast.svelte';
 	import QueueCard from '$lib/components/queue/QueueCard.svelte';
 	import DiffTable from '$lib/components/queue/DiffTable.svelte';
-	import OverrideSheet from '$lib/components/queue/OverrideSheet.svelte';
-	import CorrectionSheet from '$lib/components/queue/CorrectionSheet.svelte';
 	import PrincipleBody from '$lib/components/queue/PrincipleBody.svelte';
 	import { createDeferredSender, UNDO_GRACE_MS } from '$lib/queue/deferred';
 	import {
@@ -108,6 +108,35 @@
 	let overrideConflict = $state(false);
 	let correctionTarget = $state<CorrectionTarget | null>(null);
 
+	// PPMB-52: 기록 수정·고쳐서 반영 시트(선택 칩·참고 패널 포함)는 처음 열 때 받는 청크. 첫 화면 뒤 유휴 시간에 미리 받는다.
+	const corrChunk = lazyImport(() => import('$lib/components/queue/CorrectionSheet.svelte'));
+	const ovChunk = lazyImport(() => import('$lib/components/queue/OverrideSheet.svelte'));
+	type CorrC = (typeof import('$lib/components/queue/CorrectionSheet.svelte'))['default'];
+	type OvC = (typeof import('$lib/components/queue/OverrideSheet.svelte'))['default'];
+	let CorrSheet = $state<CorrC | null>(null);
+	let OvSheet = $state<OvC | null>(null);
+	const SHEET_FAIL = '수정 화면을 불러오지 못했어요. 새로고침해 주세요.';
+	$effect(() => {
+		if (correctionTarget && !CorrSheet)
+			corrChunk.load().then(
+				(m) => (CorrSheet = m.default),
+				() => {
+					correctionTarget = null;
+					notifyChunkFailed(SHEET_FAIL);
+				}
+			);
+	});
+	$effect(() => {
+		if (overrideTarget && !OvSheet)
+			ovChunk.load().then(
+				(m) => (OvSheet = m.default),
+				() => {
+					overrideTarget = null;
+					notifyChunkFailed(SHEET_FAIL);
+				}
+			);
+	});
+
 	const sender = createDeferredSender();
 	onDestroy(() => sender.dispose());
 	beforeNavigate(({ from, to }) => {
@@ -116,6 +145,8 @@
 	});
 
 	onMount(() => {
+		idleImport(() => corrChunk.load({ silent: true }));
+		idleImport(() => ovChunk.load({ silent: true }));
 		const h = location.hash.replace('#', '');
 		if (h === 'queue' || h === 'holdings' || h === 'weights') section = h;
 		if (h === 'queue') {
@@ -483,13 +514,9 @@
 </script>
 
 {#snippet nameCell(r: PortfolioRow)}
+	{@const h = stockHref(r.ticker, r.asset_type ?? null)}
 	<div class="t-name">
-		<StockNameLink
-			name={positionLabel(r)}
-			ticker={r.ticker}
-			assetType={r.asset_type ?? null}
-			srText="종목 화면"
-		/>
+		<span class="t-nm">{positionLabel(r)}</span>
 		{#if r.status === 'planned'}
 			<Badge tone="info">{r.watch_only ? '관심' : STATUS_LABEL.planned}</Badge>
 		{:else if r.status === 'closed'}
@@ -505,6 +532,16 @@
 				>통화 확인</Badge
 			>
 		{/if}
+		{#if h}<a class="go" href={resolve(h)} aria-label="종목 상세 · {positionLabel(r)}"
+				><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"
+					><path
+						d="M6 3.5L10.5 8 6 12.5"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="1.8"
+					/></svg
+				></a
+			>{/if}
 	</div>
 {/snippet}
 
@@ -933,24 +970,24 @@
 	{/snippet}
 </Sheet>
 
-<OverrideSheet
-	item={overrideTarget}
-	conflict={overrideConflict}
-	onclose={() => {
-		overrideTarget = null;
-		overrideConflict = false;
-	}}
-	onsubmit={({ item, overrides, note }) => {
-		overrideTarget = null;
-		commitApprove(item, overrides, note);
-	}}
-/>
+{#if OvSheet}<OvSheet
+		item={overrideTarget}
+		conflict={overrideConflict}
+		onclose={() => {
+			overrideTarget = null;
+			overrideConflict = false;
+		}}
+		onsubmit={({ item, overrides, note }) => {
+			overrideTarget = null;
+			commitApprove(item, overrides, note);
+		}}
+	/>{/if}
 
-<CorrectionSheet
-	target={correctionTarget}
-	onclose={() => (correctionTarget = null)}
-	onsubmit={commitCorrection}
-/>
+{#if CorrSheet}<CorrSheet
+		target={correctionTarget}
+		onclose={() => (correctionTarget = null)}
+		onsubmit={commitCorrection}
+	/>{/if}
 
 <style>
 	.pf {
@@ -1124,6 +1161,28 @@
 		flex-wrap: wrap;
 		align-items: center;
 		gap: 4px 6px;
+	}
+	/* t496: 제목 줄은 눌러도 반응 없음 — 상세 이동은 오른쪽 아이콘만(터치 44px) */
+	.go {
+		margin-left: -6px;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 44px;
+		height: 44px;
+		margin-block: -10px;
+		border-radius: 999px;
+		color: var(--color-muted);
+	}
+	@media (hover: hover) {
+		.go:hover {
+			color: var(--color-accent);
+			background: var(--color-surface-2);
+		}
+	}
+	.go:focus-visible {
+		outline: 2px solid var(--color-focus);
+		outline-offset: -2px;
 	}
 	.t-sub {
 		font-size: var(--text-xs);

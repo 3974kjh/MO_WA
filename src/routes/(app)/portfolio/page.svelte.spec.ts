@@ -1,7 +1,7 @@
 /**
  * FE-07 변경 요청 화면 렌더(client). 값은 시안 샘플과 겹치지 않는 임의 숫자.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { flushSync } from 'svelte';
 
@@ -33,6 +33,24 @@ import Page from './+page.svelte';
 import { makeItem } from '../../../../tests/queue/testItem';
 import { makeRow } from '../../../../tests/portfolio/testRow';
 import { toast } from '$lib/components/ui/toast.svelte';
+
+// PPMB-52: 기록 수정·고쳐서 반영 시트는 지연 청크. 미리 받아 두면 화면의 import()가 마이크로태스크로 끝난다.
+beforeAll(async () => {
+	await import('$lib/components/queue/CorrectionSheet.svelte');
+	await import('$lib/components/queue/OverrideSheet.svelte');
+	await import('$lib/components/journal/JournalRefPanel.svelte');
+});
+const realTimeout = globalThis.setTimeout.bind(globalThis);
+/** 지연 시트가 그려질 때까지(진짜 시계로 기다림 — 가짜 타이머의 5초 유예는 움직이지 않는다) */
+async function sheet(testid: string): Promise<HTMLElement> {
+	for (let i = 0; i < 400; i++) {
+		flushSync();
+		const el = document.querySelector(`[data-testid="${testid}"]`);
+		if (el) return el as HTMLElement;
+		await new Promise((r) => realTimeout(r, 5));
+	}
+	throw new Error(`sheet ${testid} not rendered`);
+}
 
 const base = {
 	title: '포트폴리오',
@@ -566,12 +584,11 @@ describe('FE-07 변경 요청 렌더', () => {
 			} as never
 		});
 		(cardOf(container, 'P-0801').querySelector('[data-action="override"]') as HTMLElement).click();
-		flushSync();
-		const sheet = document.querySelector('[data-testid="override-edit"]') as HTMLElement;
-		const inputs = [...sheet.querySelectorAll('input, select')] as HTMLInputElement[];
+		const ov = await sheet('override-edit');
+		const inputs = [...ov.querySelectorAll('input, select')] as HTMLInputElement[];
 		const labels = inputs.map((i) => i.getAttribute('aria-label'));
 		expect(labels).toEqual(['내가 고친 수량', '내가 고친 평균 단가', null]);
-		expect(text(sheet)).not.toMatch(/내가 고친 통화/);
+		expect(text(ov)).not.toMatch(/내가 고친 통화/);
 		const next = document.querySelector('[data-action="override-next"]') as HTMLElement;
 		expect(next.getAttribute('aria-disabled')).toBe('true');
 		inputs[0].value = '12';
@@ -585,11 +602,17 @@ describe('FE-07 변경 요청 렌더', () => {
 		expect(document.querySelector('[data-testid="override-confirm"]')).not.toBeNull();
 		(document.querySelector('[data-action="override-submit"]') as HTMLElement).click();
 		flushSync();
+		// PPMB-52: 시트의 참고 패널은 읽기 전용 GET /journal/ref 만 부른다(쓰기 아님)
+		const refCalls = () =>
+			fetchSpy.mock.calls.filter((c) => String((c as [string])[0]).startsWith('/journal/ref'));
+		const actionCalls = () =>
+			fetchSpy.mock.calls.filter((c) => !String((c as [string])[0]).startsWith('/journal/ref'));
+		expect(refCalls().every((c) => !(c as [string, RequestInit])[1]?.method)).toBe(true);
 		await vi.advanceTimersByTimeAsync(4000);
-		expect(fetchSpy).not.toHaveBeenCalled();
+		expect(actionCalls()).toHaveLength(0);
 		await vi.advanceTimersByTimeAsync(1100);
-		expect(fetchSpy).toHaveBeenCalledTimes(1);
-		const body = (fetchSpy.mock.calls[0] as [string, RequestInit])[1].body as FormData;
+		expect(actionCalls()).toHaveLength(1);
+		const body = (actionCalls()[0] as [string, RequestInit])[1].body as FormData;
 		expect(JSON.parse(String(body.get('overrides')))).toEqual({ qty: 12 });
 		expect(body.get('note')).toBe('체결 수량 확인');
 	});
@@ -632,10 +655,10 @@ describe('FE-07 변경 요청 렌더', () => {
 			} as never
 		});
 		(container.querySelector('[data-action="correct"]') as HTMLElement).click();
-		flushSync();
-		const sheet = document.querySelector('[data-testid="correction-edit"]') as HTMLElement;
-		expect(text(sheet)).not.toMatch(/고쳐서 반영|값 고침/);
-		const [, qty, , , reason] = [...sheet.querySelectorAll('input, select')] as HTMLInputElement[];
+		const ce = await sheet('correction-edit');
+		expect(text(ce)).not.toMatch(/고쳐서 반영|값 고침/);
+		// 통화는 칩(radiogroup)이라 입력란은 종목·수량·평균 단가·이유
+		const [, qty, , reason] = [...ce.querySelectorAll('input, select')] as HTMLInputElement[];
 		qty.value = '8';
 		qty.dispatchEvent(new Event('input', { bubbles: true }));
 		reason.value = '증권사 앱 확인';
@@ -680,11 +703,10 @@ describe('FE-07 변경 요청 렌더', () => {
 	};
 	const correctBtn = (c: Element) => c.querySelector('[data-action="correct"]') as HTMLElement;
 	const correctionSheet = () => document.querySelector('[data-testid="correction-edit"]');
-	const submitCorrection = (c: Element, qtyValue: string, reasonValue: string) => {
+	const submitCorrection = async (c: Element, qtyValue: string, reasonValue: string) => {
 		correctBtn(c).click();
-		flushSync();
-		const sheet = correctionSheet() as HTMLElement;
-		const [, qty, , , reason] = [...sheet.querySelectorAll('input, select')] as HTMLInputElement[];
+		const ce = await sheet('correction-edit');
+		const [, qty, , reason] = [...ce.querySelectorAll('input, select')] as HTMLInputElement[];
 		qty.value = qtyValue;
 		qty.dispatchEvent(new Event('input', { bubbles: true }));
 		reason.value = reasonValue;
@@ -711,7 +733,7 @@ describe('FE-07 변경 요청 렌더', () => {
 		);
 		const { container } = render(Page, { data: correctionData as never });
 		expect(correctBtn(container).getAttribute('aria-disabled')).toBeNull();
-		submitCorrection(container, '8', '증권사 앱 확인');
+		await submitCorrection(container, '8', '증권사 앱 확인');
 		expect(correctionSheet()).toBeNull();
 
 		// 유예 중: 잠김 — 다시 눌러도 시트가 열리지 않는다
@@ -765,19 +787,18 @@ describe('FE-07 변경 요청 렌더', () => {
 		await vi.advanceTimersByTimeAsync(6000);
 		expect(correctCalls()).toHaveLength(1);
 		correctBtn(container).click();
-		flushSync();
-		expect(correctionSheet()).not.toBeNull();
+		expect(await sheet('correction-edit')).not.toBeNull();
 	});
 
 	it('Low-2: 되돌리기 뒤에는 같은 행 기록 수정이 다시 열리고 새 수정이 예약된다(첫 수정은 보내지 않음)', async () => {
 		vi.useFakeTimers();
 		const { container } = render(Page, { data: correctionData as never });
-		submitCorrection(container, '8', '첫 수정');
+		await submitCorrection(container, '8', '첫 수정');
 		expect(correctBtn(container).getAttribute('aria-disabled')).toBe('true');
 		toast.items.findLast((t) => t.action?.label === '되돌리기')!.action!.onclick();
 		flushSync();
 		expect(correctBtn(container).getAttribute('aria-disabled')).toBeNull();
-		submitCorrection(container, '9', '다시 수정');
+		await submitCorrection(container, '9', '다시 수정');
 		expect(correctBtn(container).getAttribute('aria-disabled')).toBe('true');
 		await vi.advanceTimersByTimeAsync(5100);
 		expect(correctCalls()).toHaveLength(1);
@@ -792,7 +813,7 @@ describe('FE-07 변경 요청 렌더', () => {
 			throw new Error('network');
 		});
 		const { container } = render(Page, { data: correctionData as never });
-		submitCorrection(container, '8', '증권사 앱 확인');
+		await submitCorrection(container, '8', '증권사 앱 확인');
 		expect(correctBtn(container).getAttribute('aria-disabled')).toBe('true');
 		await vi.advanceTimersByTimeAsync(5100);
 		expect(correctCalls()).toHaveLength(1);
@@ -814,7 +835,7 @@ describe('FE-07 변경 요청 렌더', () => {
 		flushSync();
 		(document.querySelector('[data-action="approve-confirm"]') as HTMLElement).click();
 		flushSync();
-		submitCorrection(container, '8', '증권사 앱 확인');
+		await submitCorrection(container, '8', '증권사 앱 확인');
 		expect(toast.items.filter((t) => t.action?.label === '되돌리기')).toHaveLength(2);
 		window.dispatchEvent(new Event('pagehide'));
 		flushSync();
@@ -1356,13 +1377,13 @@ describe('FE-07 변경 요청 렌더', () => {
 				throw new Error('network');
 			});
 			const { container } = render(Page, { data: correctionData as never });
-			submitCorrection(container, '8', '증권사 앱 확인');
+			await submitCorrection(container, '8', '증권사 앱 확인');
 			await vi.advanceTimersByTimeAsync(5100);
 			await vi.waitFor(() => {
 				flushSync();
 				expect(correctBtn(container).getAttribute('aria-disabled')).toBeNull();
 			});
-			submitCorrection(container, '9', '증권사 앱 확인');
+			await submitCorrection(container, '9', '증권사 앱 확인');
 			await vi.advanceTimersByTimeAsync(5100);
 			await vi.waitFor(() => expect(correctCalls()).toHaveLength(2));
 			expect(correctBody(1).get('qty')).toBe('9');
@@ -1379,15 +1400,15 @@ describe('FE-07 변경 요청 렌더', () => {
 			const dualData = () =>
 				({ ...correctionData, queue: { items: [linked()], total: 1 } }) as never;
 			// 반영(P-0801)과 기록 수정(pos-9)을 동시에 유예 상태로 둔다.
-			const startBoth = (c: Element) => {
+			const startBoth = async (c: Element) => {
 				confirmApproveOf(c, 'P-0801');
-				submitCorrection(c, '8', '증권사 앱 확인');
+				await submitCorrection(c, '8', '증권사 앱 확인');
 			};
 
 			it('다른 화면으로 이동하면 되돌리기 토스트 2개가 사라지고 아무것도 보내지 않으며 잠금도 풀린다', async () => {
 				vi.useFakeTimers();
 				const { container } = render(Page, { data: dualData() });
-				startBoth(container);
+				await startBoth(container);
 				expect(undoCount()).toBe(2);
 				nav('/portfolio', '/journal');
 				flushSync();
@@ -1400,7 +1421,7 @@ describe('FE-07 변경 요청 렌더', () => {
 			it('탭을 닫는 이동(to=null)도 같은 방식으로 버린다', async () => {
 				vi.useFakeTimers();
 				const { container } = render(Page, { data: dualData() });
-				startBoth(container);
+				await startBoth(container);
 				nav('/portfolio', null);
 				flushSync();
 				expect(undoCount()).toBe(0);
@@ -1411,7 +1432,7 @@ describe('FE-07 변경 요청 렌더', () => {
 			it('같은 화면 안 #이동은 그대로 두고 5초 뒤 각각 한 번만 보낸다', async () => {
 				vi.useFakeTimers();
 				const { container } = render(Page, { data: dualData() });
-				startBoth(container);
+				await startBoth(container);
 				nav('/portfolio', '/portfolio#queue');
 				flushSync();
 				expect(undoCount()).toBe(2);
@@ -1426,7 +1447,7 @@ describe('FE-07 변경 요청 렌더', () => {
 			it('화면이 사라지면(unmount) 토스트를 내리고 보내지 않으며, 그 뒤 pagehide도 무해하다', async () => {
 				vi.useFakeTimers();
 				const r = render(Page, { data: dualData() });
-				startBoth(r.container);
+				await startBoth(r.container);
 				r.unmount();
 				expect(undoCount()).toBe(0);
 				window.dispatchEvent(new Event('pagehide'));
