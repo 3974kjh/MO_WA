@@ -1,5 +1,5 @@
 /**
- * 홈 스트리밍 블록(확인 대기 · 최근 브리핑 · 코스피 추이) 로더.
+ * 홈 스트리밍 블록(확인 대기 · 최근 브리핑 · 코스피 추이 · 자산 추이) 로더.
  * 홈 load(`(app)/+page.server.ts`)와 카드별 [다시 시도] GET(`(app)/home-block/[block]/+server.ts`)이 같이 쓴다.
  * 오류 원문은 서버 로그에만 남기고 화면에는 일반 문구만 보낸다(publicListError).
  */
@@ -11,6 +11,9 @@ import {
 import {
 	countHomeQueue,
 	forUser,
+	isAssetTrendRecordingOn,
+	listPortfolioTrend,
+	recordPortfolioTrendPoint,
 	listBriefingsWithKospi,
 	listIndicatorSeries,
 	listInstrumentLabels,
@@ -32,6 +35,13 @@ import {
 	type HomeQueueItem,
 	type HomeSeriesBlock
 } from '$lib/dashboard/home';
+import {
+	kstToday,
+	snapshotToRecord,
+	withToday,
+	type HomeTrendBlock,
+	type ValuationLike
+} from '$lib/dashboard/assetTrend';
 
 export type RepoClient = ReturnType<typeof forUser>;
 export type PositionsResult = { data: PositionCard[]; error: Error | null };
@@ -174,6 +184,40 @@ export async function loadSeriesBlock(repo: RepoClient): Promise<HomeSeriesBlock
 	};
 }
 
+/**
+ * t500 전체 자산 추이. portfolio_snapshots에 실제로 남은 날만 싣는다(추정·채우기 없음).
+ * valuationP가 있고 기록 스위치가 켜져 있으면, 모든 보유 종목 평가금액이 계산될 때만 오늘(KST) 1행을 기록한다.
+ * 기록 실패는 서버 로그에만 남기고 읽은 기록은 그대로 보인다. [다시 시도] 경로는 valuationP 없이 읽기만.
+ */
+export async function loadTrendBlock(
+	repo: RepoClient,
+	valuationP?: Promise<{ data: ValuationLike | null; error: Error | null }>
+): Promise<HomeTrendBlock> {
+	const [series, recording, valuation] = await Promise.all([
+		listPortfolioTrend(repo),
+		valuationP ? isAssetTrendRecordingOn(repo) : Promise.resolve(false),
+		valuationP ?? Promise.resolve(null)
+	]);
+	if (series.error) {
+		return {
+			points: [],
+			recording,
+			trendError: publicListError('home.trend', series.error, INFO_LOAD_ERROR)
+		};
+	}
+	let points = series.data;
+	if (recording && valuation && !valuation.error) {
+		const today = kstToday();
+		const row = snapshotToRecord(valuation.data, today, points);
+		if (row) {
+			const res = await recordPortfolioTrendPoint(repo, row);
+			if (res.error) publicListError('home.trend.record', res.error, INFO_LOAD_ERROR);
+			else points = withToday(points, { as_of: row.as_of, total: row.total_value });
+		}
+	}
+	return { points, recording, trendError: null };
+}
+
 /** 실패 대체값(그 카드만 오류 상태). */
 export const QUEUE_BLOCK_FAILED: HomeQueueBlock = {
 	queue: { items: [], total: 0, pendingCount: null },
@@ -189,7 +233,13 @@ export const SERIES_BLOCK_FAILED: HomeSeriesBlock = {
 	kospiSeriesError: INFO_LOAD_ERROR
 };
 
-export const HOME_BLOCKS = ['queue', 'briefings', 'series'] as const;
+export const TREND_BLOCK_FAILED: HomeTrendBlock = {
+	points: [],
+	recording: false,
+	trendError: INFO_LOAD_ERROR
+};
+
+export const HOME_BLOCKS = ['queue', 'briefings', 'series', 'trend'] as const;
 export type HomeBlockName = (typeof HOME_BLOCKS)[number];
 export function isHomeBlockName(v: string): v is HomeBlockName {
 	return (HOME_BLOCKS as readonly string[]).includes(v);
@@ -199,7 +249,7 @@ export function isHomeBlockName(v: string): v is HomeBlockName {
 export function loadHomeBlock(
 	repo: RepoClient,
 	name: HomeBlockName
-): Promise<HomeQueueBlock | HomeBriefingsBlock | HomeSeriesBlock> {
+): Promise<HomeQueueBlock | HomeBriefingsBlock | HomeSeriesBlock | HomeTrendBlock> {
 	if (name === 'queue') {
 		return settle(
 			loadQueueBlock(repo, listPositionCards(repo), countHomeQueue(repo)),
@@ -209,6 +259,9 @@ export function loadHomeBlock(
 	}
 	if (name === 'briefings') {
 		return settle(loadBriefingsBlock(repo), 'home.briefings.block', () => BRIEFINGS_BLOCK_FAILED);
+	}
+	if (name === 'trend') {
+		return settle(loadTrendBlock(repo), 'home.trend.block', () => TREND_BLOCK_FAILED);
 	}
 	return settle(loadSeriesBlock(repo), 'home.kospiSeries.block', () => SERIES_BLOCK_FAILED);
 }

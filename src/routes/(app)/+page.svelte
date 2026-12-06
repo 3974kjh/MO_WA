@@ -31,10 +31,16 @@
 	import Icon from '$lib/components/ui/Icon.svelte';
 	import { Streamed } from '$lib/stream/streamed.svelte';
 	import type { HomeBriefingsBlock, HomeQueueBlock, HomeSeriesBlock } from '$lib/dashboard/home';
+	import type { HomeTrendBlock } from '$lib/dashboard/assetTrend';
 	import LazyChart from '$lib/components/charts/LazyChart.svelte';
 	import { lazyImport } from '$lib/lazyImport';
 	const lineChunk = lazyImport(() => import('$lib/components/charts/LineChart.svelte'));
 	const tmChunk = lazyImport(() => import('$lib/components/charts/TreemapChart.svelte'));
+	// t500 전체 자산 추이: 그래프 청크는 기록이 있을 때만 불러온다
+	const trendChunk = lazyImport(() => import('$lib/components/dashboard/AssetTrendChart.svelte'));
+	const loadTrend = () => trendChunk.load();
+	let trendLoad = $state(loadTrend);
+	const retryTrendChunk = () => (trendLoad = () => trendChunk.load());
 	const loadLine = () => lineChunk.load();
 	const loadTm = () => tmChunk.load();
 	import TriggerGauge from '$lib/components/dashboard/TriggerGauge.svelte';
@@ -91,8 +97,12 @@
 		() => data.seriesBlock,
 		() => ({ kospiSeries: [], kospiSeriesError: LOAD_ERROR })
 	);
+	const trendS = new Streamed<HomeTrendBlock>(
+		() => data.trendBlock,
+		() => ({ points: [], recording: false, trendError: LOAD_ERROR })
+	);
 	// 카드 하나만 다시 읽기([다시 시도]) — 홈 load 전체를 다시 돌리지 않는다.
-	type HomeBlockName = 'queue' | 'briefings' | 'series';
+	type HomeBlockName = 'queue' | 'briefings' | 'series' | 'trend';
 	async function fetchBlock<T>(name: HomeBlockName): Promise<T> {
 		const res = await fetch(resolve(`/home-block/${name}`));
 		if (!res.ok) throw new Error(`home-block ${name} ${res.status}`);
@@ -101,6 +111,8 @@
 	const retryQueue = () => queueS.retry(() => fetchBlock<HomeQueueBlock>('queue'));
 	const retryBriefings = () => briefingsS.retry(() => fetchBlock<HomeBriefingsBlock>('briefings'));
 	const retrySeries = () => seriesS.retry(() => fetchBlock<HomeSeriesBlock>('series'));
+	const retryTrend = () => trendS.retry(() => fetchBlock<HomeTrendBlock>('trend'));
+	let tb = $derived(trendS.value);
 
 	let qb = $derived(queueS.value);
 	// 첫 응답의 건수로 스켈레톤 행 수를 정한다(채워질 항목 수와 같게). 건수를 못 읽었으면 3행.
@@ -421,6 +433,38 @@
 		{/if}
 	</div>
 
+	<!-- t500 전체 자산 추이: 기록한 날의 총 평가금액만(빈 날 채우지 않음) -->
+	<Card class="c-12" title="전체 자산 추이" sub="기록한 날의 총 평가금액">
+		<div class="trend-slot" data-testid="home-trend">
+			{#if !tb}
+				<div class="trend-wait" aria-busy="true" aria-label="자산 추이 불러오는 중"></div>
+			{:else if tb.trendError}
+				<div class="trend-wait">
+					<BlockFail message="자산 추이를 불러오지 못했어요." onretry={retryTrend} />
+				</div>
+			{:else if tb.points.length === 0}
+				<div class="trend-empty" data-testid="home-trend-empty">
+					<b>아직 쌓인 자산 기록이 없어요</b>
+					<span
+						>{tb.recording
+							? '홈을 연 날마다 그날 총 평가금액을 한 번 기록해요. 이틀 이상 쌓이면 날짜별 그래프가 보여요.'
+							: '날짜별 총 평가금액 기록이 시작되면 여기에 그래프가 보여요.'}</span
+					>
+				</div>
+			{:else}
+				{#await trendLoad()}
+					<div class="trend-wait" aria-busy="true"></div>
+				{:then { default: Trend }}
+					<Trend points={tb.points} />
+				{:catch}
+					<div class="trend-wait">
+						<BlockFail message="그래프를 불러오지 못했어요." onretry={retryTrendChunk} />
+					</div>
+				{/await}
+			{/if}
+		</div>
+	</Card>
+
 	<Card class="c-5" title="자산 비중" sub="평가금액 기준">
 		{#if data.valuationError}
 			<ErrorState desc="잠시 후 다시 시도해 주세요." />
@@ -667,6 +711,44 @@
 	.asof {
 		font-size: var(--text-sm);
 		color: var(--color-muted);
+	}
+	.trend-slot {
+		display: flex;
+		flex-direction: column;
+	}
+	.trend-wait {
+		flex: 1;
+		display: flex;
+		align-items: stretch;
+		min-height: 353px;
+		border-radius: var(--radius-sm);
+		background: var(--color-surface-2);
+	}
+	.trend-wait :global(.block-fail) {
+		align-self: center;
+	}
+	.trend-empty {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		gap: 6px;
+		text-align: center;
+		padding: 24px 16px;
+		border-radius: var(--radius-sm);
+		background: var(--color-surface-2);
+		font-size: var(--text-sm);
+		color: var(--color-muted);
+	}
+	.trend-empty b {
+		font-size: 15px;
+		color: var(--color-text);
+	}
+	@media (max-width: 479.98px) {
+		.trend-wait {
+			min-height: 394px;
+		}
 	}
 	/* 12열(≥1024) · 태블릿 2열(640~1023) · 모바일 1열 — 시안 c-N · t-N 규칙 */
 	.dash {

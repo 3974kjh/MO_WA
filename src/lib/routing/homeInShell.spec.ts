@@ -41,6 +41,9 @@ const repoMock = vi.hoisted(() => ({
 		})
 	),
 	countHomeQueue: vi.fn(async () => ({ data: { total: 0, pending: 0 }, error: null })),
+	listPortfolioTrend: vi.fn(async () => ({ data: [], error: null })),
+	isAssetTrendRecordingOn: vi.fn(async () => false),
+	recordPortfolioTrendPoint: vi.fn(async () => ({ error: null })),
 	listIndicatorSeries: vi.fn(
 		async (): Promise<{ data: unknown[]; error: unknown }> => ({
 			data: [],
@@ -80,9 +83,9 @@ async function catchRedirect(fn: () => unknown) {
 /** 홈 load의 스트리밍 블록(확인 대기·최근 브리핑·코스피 추이)을 기다려 예전처럼 한 객체로 펼친다. */
 async function flatHome(p: unknown): Promise<Record<string, unknown>> {
 	const d = (await p) as Record<string, unknown>;
-	const { queueBlock, briefingsBlock, seriesBlock, ...rest } = d;
-	const [q, b, sr] = await Promise.all([queueBlock, briefingsBlock, seriesBlock]);
-	return { ...rest, ...(q as object), ...(b as object), ...(sr as object) };
+	const { queueBlock, briefingsBlock, seriesBlock, trendBlock, ...rest } = d;
+	const [q, b, sr, tr] = await Promise.all([queueBlock, briefingsBlock, seriesBlock, trendBlock]);
+	return { ...rest, ...(q as object), ...(b as object), ...(sr as object), ...(tr as object) };
 }
 
 describe('홈(`/`)은 (app) 셸 안 (#12 Low 1, 사용자 결정 21:27)', () => {
@@ -190,7 +193,10 @@ describe('홈(`/`)은 (app) 셸 안 (#12 Low 1, 사용자 결정 21:27)', () => 
 			kospiSeries: [],
 			kospiSeriesError: null,
 			recentBriefings: [],
-			briefingsError: null
+			briefingsError: null,
+			points: [],
+			recording: false,
+			trendError: null
 		});
 		expect(data).not.toHaveProperty('actions');
 		// L-8: URL의 page/pageSize를 따르지 않는다.

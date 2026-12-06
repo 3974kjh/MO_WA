@@ -12,9 +12,11 @@ import {
 	BRIEFINGS_BLOCK_FAILED,
 	QUEUE_BLOCK_FAILED,
 	SERIES_BLOCK_FAILED,
+	TREND_BLOCK_FAILED,
 	loadBriefingsBlock,
 	loadQueueBlock,
 	loadSeriesBlock,
+	loadTrendBlock,
 	settle
 } from '$lib/server/web/homeBlocks';
 import {
@@ -67,6 +69,24 @@ export const load: PageServerLoad = async ({ locals }) => {
 		() => SERIES_BLOCK_FAILED
 	);
 
+	// 평가금액: 포지션(최신가 포함)과 환율 티커 조회가 끝나면 바로 계산한다(추가 요청 없음).
+	// 환율은 위 티커 조회에서 이미 읽었다(같은 getLatestIndicator('usdkrw')) — 다시 읽지 않는다.
+	const valuationP = Promise.all([positionsP, indicatorsP]).then(([pr, ir]) =>
+		pr.error
+			? { data: null, error: pr.error }
+			: loadDashboardValuation(
+					repo,
+					pr.data ?? [],
+					ir[HOME_TICKERS.findIndex((t) => t.key === 'usdkrw')]
+				)
+	);
+	// t500 자산 추이(스트리밍): 기록을 읽고, 켜져 있으면 오늘 평가금액 1행을 남긴다. 첫 화면은 기다리지 않는다.
+	const trendBlock = settle(
+		loadTrendBlock(repo, valuationP),
+		'home.trend.block',
+		() => TREND_BLOCK_FAILED
+	);
+
 	const [positionsRes, indicatorRes, queueCount] = await Promise.all([
 		positionsP,
 		indicatorsP,
@@ -79,12 +99,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 	};
 	const positionCards = positionsRes.error ? [] : (positionsRes.data ?? []);
 
-	// 환율은 위 티커 조회에서 이미 읽었다(같은 getLatestIndicator('usdkrw')) — 다시 읽지 않는다.
-	// 포지션 카드에 최신가가 실려 있어 평가금액 계산은 추가 요청이 없다.
-	const usdkrwRes = indicatorRes[HOME_TICKERS.findIndex((t) => t.key === 'usdkrw')];
-	const valuation = positionsRes.error
-		? { data: null, error: positionsRes.error }
-		: await loadDashboardValuation(repo, positionCards, usdkrwRes);
+	const valuation = await valuationP;
 	const valueById = new Map((valuation.data?.positions ?? []).map((v) => [v.id, v.valueKrw]));
 
 	const positions: HomePosition[] = positionCards.map((p) => {
@@ -136,6 +151,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 		// 스트리밍(기다리지 않음): 확인 대기 · 최근 브리핑(오늘 요약 헤드라인 포함) · 코스피 추이
 		queueBlock,
 		briefingsBlock,
-		seriesBlock
+		seriesBlock,
+		trendBlock
 	};
 };
