@@ -234,7 +234,10 @@
 	let formKey = $state(0);
 	let formBusy = $state(false);
 	const FORM_ID = 'journal-edit-form';
+	/** PPMB-49: 1024px 이상이면 넓은 시트 + 참고 자료 오른쪽 칼럼(열 때 한 번 정한다) */
+	let formWide = $state(false);
 	function openForm(item: JournalItem | null) {
+		formWide = pc.current;
 		formItem = item;
 		formKey += 1;
 		formOpen = true;
@@ -589,6 +592,7 @@
 	open={formOpen}
 	onclose={() => (formOpen = false)}
 	variant="bottom"
+	size="wide"
 	title={formItem ? '일지 수정' : '일지 쓰기'}
 >
 	{#if formOpen}
@@ -601,6 +605,7 @@
 				{onsaved}
 				formId={FORM_ID}
 				bind:busy={formBusy}
+				wide={formWide}
 			/>
 		{/key}
 	{/if}

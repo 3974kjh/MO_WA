@@ -305,13 +305,41 @@ describe('FE-06 작성 폼', () => {
 		return document.querySelector('[data-testid="journal-form"]') as HTMLFormElement;
 	}
 
+	/** PPMB-49: 구분·통화·상태는 칩(radiogroup, data-field), 종목은 선택 창(FilterSelect) */
+	const chip = (form: HTMLElement, field: string, value: string) => {
+		(
+			form.querySelector(`[data-field="${field}"] [data-value="${value}"]`) as HTMLButtonElement
+		).click();
+		flushSync();
+	};
+	const field = (form: HTMLElement, name: string) =>
+		form.querySelector(`[name="${name}"]`) ?? form.querySelector(`[data-field="${name}"]`);
+	async function pickOption(testid: string, label: string) {
+		(document.querySelector(`[data-testid="${testid}"]`) as HTMLButtonElement).click();
+		await vi.waitFor(() =>
+			expect(
+				document.querySelector(`[data-testid="${testid}-sheet"] [role="radio"]`)
+			).not.toBeNull()
+		);
+		const opt = [
+			...document.querySelectorAll(`[data-testid="${testid}-sheet"] [role="radio"]`)
+		].find((o) => text(o).includes(label)) as HTMLButtonElement;
+		opt.click();
+		flushSync();
+		(document.querySelector('[data-testid="picker-apply"]') as HTMLButtonElement).click();
+		await vi.waitFor(() =>
+			expect(
+				document.querySelector(`[data-testid="${testid}-sheet"]`)?.closest('.sheet.open')
+			).toBeFalsy()
+		);
+		flushSync();
+	}
+
 	it('매수는 종목·가격·수량·통화 필수, 오류는 aria-describedby로 연결(규칙 번호는 화면에 없음)', async () => {
 		const fetchSpy = vi.spyOn(globalThis, 'fetch');
 		render(Page, { data: makeData() });
 		const form = openForm();
-		const kind = form.querySelector('select[name="kind"]') as HTMLSelectElement;
-		kind.value = 'buy';
-		kind.dispatchEvent(new Event('change', { bubbles: true }));
+		chip(form, 'kind', 'buy');
 		const title = form.querySelector('input[name="title"]') as HTMLInputElement;
 		title.value = '테스트 매수';
 		title.dispatchEvent(new Event('input', { bubbles: true }));
@@ -319,8 +347,8 @@ describe('FE-06 작성 폼', () => {
 		form.requestSubmit();
 		flushSync();
 		for (const name of ['instrument_id', 'price', 'qty', 'currency']) {
-			const el = form.querySelector(`[name="${name}"]`)!;
-			expect(el.getAttribute('aria-invalid'), name).toBe('true');
+			const el = field(form, name)!;
+			expect(el.getAttribute('aria-invalid') ?? el.getAttribute('data-invalid'), name).toBe('true');
 			const id = el.getAttribute('aria-describedby')!;
 			const msg = document.getElementById(id.split(' ')[0])!;
 			expect(text(msg).length, name).toBeGreaterThan(0);
@@ -331,23 +359,47 @@ describe('FE-06 작성 폼', () => {
 		fetchSpy.mockRestore();
 	});
 
-	it('생각·판단은 종목 없이도 통과하고 연결 종목은 instruments 코드만 고를 수 있다', () => {
+	it('생각·판단은 종목 없이도 통과하고 함께 본 종목은 instruments 코드만 고를 수 있다', async () => {
 		render(Page, { data: makeData() });
 		const form = openForm();
-		const sel = form.querySelector('select[name="tickers"]') as HTMLSelectElement;
-		const codes = [...sel.options].map((o) => o.value).filter(Boolean);
-		expect(codes).toEqual(['000111', 'QQQX']);
-		expect(form.querySelector('[name="instrument_id"]')?.getAttribute('aria-required')).toBeNull();
+		(form.querySelector('.sub-toggle') as HTMLButtonElement).click();
+		flushSync();
+		(document.querySelector('[data-testid="journal-tickers"]') as HTMLButtonElement).click();
+		await vi.waitFor(() =>
+			expect(
+				document.querySelector('[data-testid="journal-tickers-sheet"] [role="radio"]')
+			).not.toBeNull()
+		);
+		const labels = [
+			...document.querySelectorAll('[data-testid="journal-tickers-sheet"] [role="radio"]')
+		].map((o) => text(o).trim());
+		expect(labels).toEqual(['종목 추가', '가나종목 (000111)', '라마종목 (QQQX)']);
+		expect(field(form, 'instrument_id')?.getAttribute('aria-required')).toBeNull();
+	});
+
+	it('리포트 연결은 전체 목록이 아니라 종목을 고른 뒤 그 종목 리포트 추천만(기본 연결 안 함)', () => {
+		render(Page, { data: makeData() });
+		const form = openForm();
+		(form.querySelector('.sub-toggle') as HTMLButtonElement).click();
+		flushSync();
+		const reps = [...form.querySelectorAll('[data-field="report_id"] [role="radio"]')];
+		expect(reps.map((r) => text(r).trim())).toEqual(['연결 안 함']);
+		expect(reps[0].getAttribute('aria-checked')).toBe('true');
+		expect(text(form.querySelector('[data-field="report_id"]'))).toContain('종목을 고르면');
 	});
 
 	it('저장 성공(매수)은 포지션 반영 안내 토스트 + invalidateAll', async () => {
-		const fetchSpy = vi
-			.spyOn(globalThis, 'fetch')
-			.mockResolvedValue(
-				new Response(
-					JSON.stringify({ type: 'success', status: 200, data: { ok: true, id: I1, trade: true } })
-				)
-			);
+		const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) =>
+			String(input).startsWith('/journal/ref')
+				? new Response('{}', { status: 503 })
+				: new Response(
+						JSON.stringify({
+							type: 'success',
+							status: 200,
+							data: { ok: true, id: I1, trade: true }
+						})
+					)
+		);
 		const { toast } = await import('$lib/components/ui/toast.svelte');
 		render(Page, { data: makeData() });
 		const form = openForm();
@@ -356,19 +408,27 @@ describe('FE-06 작성 폼', () => {
 			el.value = value;
 			el.dispatchEvent(new Event(ev, { bubbles: true }));
 		};
-		set('kind', 'buy', 'change');
-		flushSync();
+		chip(form, 'kind', 'buy');
 		set('title', '가나 매수');
-		set('instrument_id', 'i-a', 'change');
+		await pickOption('journal-instrument', '가나종목');
 		set('price', '70100');
 		set('qty', '2');
 		flushSync();
-		expect((form.querySelector('[name="currency"]') as HTMLSelectElement).value).toBe('KRW');
+		expect(
+			form
+				.querySelector('[data-field="currency"] [aria-checked="true"]')
+				?.getAttribute('data-value')
+		).toBe('KRW');
+		// 종목을 고르면 참고 자료를 따로 받는다(실패해도 저장은 된다)
+		expect(String(fetchSpy.mock.calls[0][0])).toMatch(/^\/journal\/ref\?i=i-a$/);
 		form.requestSubmit();
 		await vi.waitFor(() => expect(nav.invalidateAll).toHaveBeenCalled());
-		expect(fetchSpy.mock.calls[0][0]).toBe('/journal?/create');
-		const body = fetchSpy.mock.calls[0][1]!.body as FormData;
+		const save = fetchSpy.mock.calls.find((c) => c[0] === '/journal?/create')!;
+		const body = save[1]!.body as FormData;
 		expect(body.get('kind')).toBe('buy');
+		expect(body.get('instrument_id')).toBe('i-a');
+		expect(body.get('currency')).toBe('KRW');
+		expect(body.get('report_id')).toBe('');
 		expect(body.get('client_ref')).toBeTruthy();
 		expect(body.get('owner_id')).toBeNull();
 		expect(toast.items.some((t) => t.message.includes('포지션 반영은 변경 요청에서'))).toBe(true);
@@ -738,7 +798,7 @@ describe('묶음 5: 종목 코드 대신 이름(표시만, 값·주소는 코드
 		const edit = [...document.querySelectorAll('button')].find((b) => text(b).trim() === '수정');
 		edit?.click();
 		flushSync();
-		const chipEl = document.querySelector('ul.chips .mw-chip[data-ticker="QQQX"]');
+		const chipEl = document.querySelector('ul.tchips .mw-chip[data-ticker="QQQX"]');
 		expect(chipEl).not.toBeNull();
 		expect(text(chipEl)).toBe('라마종목QQQX');
 		expect(chipEl?.querySelector('.chip-code')?.textContent).toBe('QQQX');

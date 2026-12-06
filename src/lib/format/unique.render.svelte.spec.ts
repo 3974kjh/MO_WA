@@ -78,7 +78,7 @@ describe('중복 값 렌더 (값-키 each)', () => {
 			onsaved: () => {},
 			formId: 'f'
 		});
-		const chips = [...container.querySelectorAll('ul.chips .mw-chip')].map((c) => c.textContent);
+		const chips = [...container.querySelectorAll('ul.tchips .mw-chip')].map((c) => c.textContent);
 		expect(chips).toEqual(['005930', '035420']);
 	});
 });

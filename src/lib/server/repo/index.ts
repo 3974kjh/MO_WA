@@ -53,3 +53,4 @@ export * from './stocks.repo';
 export * from './principles.repo';
 export * from './realestate.repo';
 export * from './stockProfiles.repo';
+export * from './journalRef.repo';

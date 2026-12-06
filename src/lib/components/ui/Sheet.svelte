@@ -29,8 +29,11 @@
 		footer,
 		tocKind = 'dots',
 		resetKey,
+		size = 'md',
 		children
 	}: {
+		/** PPMB-49: 'wide' = 1024px 이상에서 넓은 시트(폼 + 오른쪽 칼럼). 그보다 좁으면 md와 같다 */
+		size?: 'md' | 'wide';
 		/** t485: 본문 목차 모양 — 'dots'(오른쪽 점, 기본) 또는 'panel'(종목 상세와 같은 고정 너비 목차, 본문 오른쪽 아래) */
 		tocKind?: 'dots' | 'panel';
 		/** 바뀌면 본문 스크롤을 맨 위로(같은 시트에서 이전·다음 항목으로 옮길 때) */
@@ -208,6 +211,7 @@
 	<div
 		bind:this={panel}
 		class="sheet {variant}"
+		class:wide={size === 'wide'}
 		class:open
 		class:more-up={view.up}
 		class:more-down={view.down}
@@ -616,6 +620,11 @@
 		.grab,
 		.back {
 			display: none;
+		}
+	}
+	@media (min-width: 1024px) {
+		.sheet.wide {
+			width: min(980px, calc(100vw - 48px));
 		}
 	}
 </style>
