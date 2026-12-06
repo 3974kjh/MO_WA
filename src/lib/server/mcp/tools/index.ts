@@ -1,6 +1,7 @@
 import type { McpContext } from '../types';
 import { ALL_MCP_TOOL_NAMES, filterToolsByScopes } from '../scopes';
 import { registerFeedTools } from './feed';
+import { registerHouseholdTools } from './household';
 import { registerJournalTools } from './journal';
 import { registerMarketTools } from './market';
 import { registerPortfolioTools } from './portfolio';
@@ -35,4 +36,5 @@ export function registerAllMcpTools(reg: ToolRegistrationContext): void {
 	registerMarketTools(reg);
 	registerFeedTools(reg);
 	registerStockProfileTools(reg);
+	registerHouseholdTools(reg);
 }

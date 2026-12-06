@@ -92,7 +92,7 @@ Notable gate rule IDs from `errors.ts` / `tool-gate.ts` / `scopes.ts`:
 
 ## Tools
 
-Registered tools: **33** (must match `ALL_MCP_TOOL_NAMES`).
+Registered tools: **39** (must match `ALL_MCP_TOOL_NAMES`).
 
 ### `add_journal_entry`
 
@@ -529,6 +529,38 @@ Registered tools: **33** (must match `ALL_MCP_TOOL_NAMES`).
 
 `R-PERM-13`, `R-SYS-01`
 
+### `get_household_summary`
+
+- **Title:** Household totals, this/next month cash flow and projection
+- **Source:** `src/lib/server/mcp/tools/household.ts`
+- **Required scope:** `household:read`
+- **Annotations:** readOnlyHint=true
+
+총자산·부채·순자산(최근 입력 잔액 + 포트폴리오 주식 평가금액), 이번 달(입력값 우선·없으면 예정)·다음 달(예정) 수입·지출·저축·남는 돈, 미래 예상(해마다, 가정 기반 — 실제 값이 아님). projection_years로 기간만 바꿔 볼 수 있다(저장 안 함). 금액은 원(KRW) 정수·0 이상, 월은 YYYY-MM. 소유자는 키에서만 정한다(R-PERM-03). 봇은 삭제·보관·복원을 못 한다. 
+
+#### Input JSON Schema
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "month": {
+      "type": "string"
+    },
+    "projection_years": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 40
+    }
+  },
+  "additionalProperties": false
+}
+```
+
+#### Notable rule IDs (from description + implementing module)
+
+`R-HH-00`, `R-HH-01`, `R-HH-02`, `R-HH-03`, `R-HH-04`, `R-HH-05`, `R-PERM-03`
+
 ### `get_report`
 
 - **Title:** Get report
@@ -682,6 +714,39 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
 #### Notable rule IDs (from description + implementing module)
 
 `R-PERM-13`, `R-SYS-01`
+
+### `list_household`
+
+- **Title:** List household accounts, cash-flow items and monthly values
+- **Source:** `src/lib/server/mcp/tools/household.ts`
+- **Required scope:** `household:read`
+- **Annotations:** readOnlyHint=true
+
+가계 자산·부채 계좌, 수입·고정지출·변동지출·저축 항목, 가정값, 기간 안의 월별 칸(잔액·실제 금액)을 읽는다. 기본 기간 = 지난 11달~앞으로 12달, 최대 60달. 칸이 없으면 입력하지 않은 것(0이 아님). 금액은 원(KRW) 정수·0 이상, 월은 YYYY-MM. 소유자는 키에서만 정한다(R-PERM-03). 봇은 삭제·보관·복원을 못 한다. 
+
+#### Input JSON Schema
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "from_month": {
+      "type": "string"
+    },
+    "to_month": {
+      "type": "string"
+    },
+    "include_archived": {
+      "type": "boolean"
+    }
+  },
+  "additionalProperties": false
+}
+```
+
+#### Notable rule IDs (from description + implementing module)
+
+`R-HH-00`, `R-HH-01`, `R-HH-02`, `R-HH-03`, `R-HH-04`, `R-HH-05`, `R-PERM-03`
 
 ### `list_instruments`
 
@@ -1205,6 +1270,86 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
 
 `R-PERM-04`, `R-PERM-05`, `R-PERM-13`, `R-PERM-15`
 
+### `record_household_values`
+
+- **Title:** Record monthly household values (sheet cells)
+- **Source:** `src/lib/server/mcp/tools/household.ts`
+- **Required scope:** `household:write`
+- **Annotations:** idempotentHint=true, destructiveHint=false
+
+월별 칸 여러 개를 저장(있으면 덮어씀). kind=balance: 계좌 id의 그 달 말 잔액, kind=flow: 항목 id의 그 달 실제 금액. value=null이면 칸 비우기. 한 번에 400칸까지, 같은 칸이 여러 번이면 마지막 값. dry_run 필수. 확실한 값만 보낸다(추정 금지). 금액은 원(KRW) 정수·0 이상, 월은 YYYY-MM. 소유자는 키에서만 정한다(R-PERM-03). 봇은 삭제·보관·복원을 못 한다. 
+
+#### Input JSON Schema
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "cells": {
+      "minItems": 1,
+      "maxItems": 400,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "balance",
+              "flow"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          },
+          "month": {
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 999999999999999
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "month",
+          "value"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "dry_run": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "cells",
+    "dry_run"
+  ],
+  "additionalProperties": false
+}
+```
+
+#### Notable rule IDs (from description + implementing module)
+
+`R-HH-00`, `R-HH-01`, `R-HH-02`, `R-HH-03`, `R-HH-04`, `R-HH-05`, `R-PERM-03`
+
 ### `record_market_indicators`
 
 - **Title:** Record market indicators
@@ -1642,6 +1787,104 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
 
 `R-FEED-01`, `R-FEED-02`, `R-FEED-03`, `R-FEED-04`, `R-FEED-05`, `R-FEED-06`, `R-FEED-07`, `R-FEED-08`, `R-FEED-09`, `R-FEED-10`, `R-FEED-11`, `R-FEED-12`, `R-FEED-13`, `R-FEED-14`, `R-FEED-20`, `R-FEED-21`, `R-FEED-22`, `R-FEED-23`, `R-FEED-24`, `R-FEED-25`, `R-FEED-26`, `R-FEED-27`, `R-FEED-30`, `R-FEED-31`, `R-FEED-32`, `R-FEED-33`, `R-FEED-34`, `R-PERM-03`
 
+### `update_household_settings`
+
+- **Title:** Update household projection assumptions
+- **Source:** `src/lib/server/mcp/tools/household.ts`
+- **Required scope:** `household:write`
+- **Annotations:** idempotentHint=true, destructiveHint=false
+
+미래 예상 가정값(연 %) 중 보낸 칸만 바꾼다: income_growth_pct 소득 인상률, inflation_pct 물가, invest_return_pct 주식 수익률, 종류별 이율(deposit/savings/insurance/pension/cash/real_estate/other/loan _rate_pct), surplus_save_pct 남는 돈 모으는 비율, projection_years 기간(1~40), include_stocks. dry_run 필수. 금액은 원(KRW) 정수·0 이상, 월은 YYYY-MM. 소유자는 키에서만 정한다(R-PERM-03). 봇은 삭제·보관·복원을 못 한다. 
+
+#### Input JSON Schema
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "income_growth_pct": {
+      "type": "number",
+      "minimum": -20,
+      "maximum": 50
+    },
+    "inflation_pct": {
+      "type": "number",
+      "minimum": -10,
+      "maximum": 30
+    },
+    "invest_return_pct": {
+      "type": "number",
+      "minimum": -50,
+      "maximum": 50
+    },
+    "deposit_rate_pct": {
+      "type": "number",
+      "minimum": -50,
+      "maximum": 100
+    },
+    "savings_rate_pct": {
+      "type": "number",
+      "minimum": -50,
+      "maximum": 100
+    },
+    "insurance_rate_pct": {
+      "type": "number",
+      "minimum": -50,
+      "maximum": 100
+    },
+    "pension_rate_pct": {
+      "type": "number",
+      "minimum": -50,
+      "maximum": 100
+    },
+    "cash_rate_pct": {
+      "type": "number",
+      "minimum": -50,
+      "maximum": 100
+    },
+    "real_estate_rate_pct": {
+      "type": "number",
+      "minimum": -50,
+      "maximum": 100
+    },
+    "other_rate_pct": {
+      "type": "number",
+      "minimum": -50,
+      "maximum": 100
+    },
+    "loan_rate_pct": {
+      "type": "number",
+      "minimum": -50,
+      "maximum": 100
+    },
+    "surplus_save_pct": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "projection_years": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 40
+    },
+    "include_stocks": {
+      "type": "boolean"
+    },
+    "dry_run": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "dry_run"
+  ],
+  "additionalProperties": false
+}
+```
+
+#### Notable rule IDs (from description + implementing module)
+
+`R-HH-00`, `R-HH-01`, `R-HH-02`, `R-HH-03`, `R-HH-04`, `R-HH-05`, `R-PERM-03`
+
 ### `update_journal_entry`
 
 - **Title:** Update journal entry
@@ -1992,6 +2235,212 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
 #### Notable rule IDs (from description + implementing module)
 
 `R-PERM-03`, `R-PERM-04`, `R-SYS-01`
+
+### `upsert_household_account`
+
+- **Title:** Create or replace a household asset/liability account
+- **Source:** `src/lib/server/mcp/tools/household.ts`
+- **Required scope:** `household:write`
+- **Annotations:** idempotentHint=false, destructiveHint=false
+
+자산·부채 계좌 1개. id 없으면 새로 만들고, id가 있으면 그 계좌의 칸을 이 값으로 바꾼다(빠진 선택 칸은 비운다). kind: deposit 예금·savings 적금·insurance 보험(해지환급금)·pension 연금·cash 현금·real_estate 부동산·other 기타·loan 대출(부채). dry_run 필수. 계좌는 100개까지. 금액은 원(KRW) 정수·0 이상, 월은 YYYY-MM. 소유자는 키에서만 정한다(R-PERM-03). 봇은 삭제·보관·복원을 못 한다. 
+
+#### Input JSON Schema
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "dry_run": {
+      "type": "boolean"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "deposit",
+        "savings",
+        "insurance",
+        "pension",
+        "cash",
+        "real_estate",
+        "other",
+        "loan"
+      ]
+    },
+    "name": {
+      "type": "string"
+    },
+    "institution": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "annual_rate_pct": {
+      "default": null,
+      "anyOf": [
+        {
+          "type": "number",
+          "minimum": -50,
+          "maximum": 100
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "maturity_month": {
+      "default": null,
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "memo": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "sort_order": {
+      "default": 0,
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9999
+    }
+  },
+  "required": [
+    "dry_run",
+    "kind",
+    "name",
+    "annual_rate_pct",
+    "maturity_month",
+    "sort_order"
+  ],
+  "additionalProperties": false
+}
+```
+
+#### Notable rule IDs (from description + implementing module)
+
+`R-HH-00`, `R-HH-01`, `R-HH-02`, `R-HH-03`, `R-HH-04`, `R-HH-05`, `R-PERM-03`
+
+### `upsert_household_flow`
+
+- **Title:** Create or replace a household cash-flow item
+- **Source:** `src/lib/server/mcp/tools/household.ts`
+- **Required scope:** `household:write`
+- **Annotations:** idempotentHint=false, destructiveHint=false
+
+수입·지출·저축 항목 1개(예정 금액·주기·기간). direction: income 수입·fixed 고정지출·variable 변동지출·saving 저축·투자. cycle: monthly 매달·yearly 매년(start_month의 달)·once 한 번(start_month). account_id(선택): 저축은 넣는 계좌, 고정지출은 갚는 대출. id가 있으면 바꾸기(빠진 선택 칸은 기본값). dry_run 필수. 항목은 200개까지. 금액은 원(KRW) 정수·0 이상, 월은 YYYY-MM. 소유자는 키에서만 정한다(R-PERM-03). 봇은 삭제·보관·복원을 못 한다. 
+
+#### Input JSON Schema
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "dry_run": {
+      "type": "boolean"
+    },
+    "direction": {
+      "type": "string",
+      "enum": [
+        "income",
+        "fixed",
+        "variable",
+        "saving"
+      ]
+    },
+    "category": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "amount": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 999999999999999
+    },
+    "cycle": {
+      "default": "monthly",
+      "type": "string",
+      "enum": [
+        "monthly",
+        "yearly",
+        "once"
+      ]
+    },
+    "start_month": {
+      "type": "string"
+    },
+    "end_month": {
+      "default": null,
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "account_id": {
+      "default": null,
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "grows": {
+      "default": true,
+      "type": "boolean"
+    },
+    "memo": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "sort_order": {
+      "default": 0,
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9999
+    }
+  },
+  "required": [
+    "dry_run",
+    "direction",
+    "category",
+    "name",
+    "amount",
+    "cycle",
+    "start_month",
+    "end_month",
+    "account_id",
+    "grows",
+    "sort_order"
+  ],
+  "additionalProperties": false
+}
+```
+
+#### Notable rule IDs (from description + implementing module)
+
+`R-HH-00`, `R-HH-01`, `R-HH-02`, `R-HH-03`, `R-HH-04`, `R-HH-05`, `R-PERM-03`
 
 ### `upsert_instrument`
 

@@ -1,0 +1,12 @@
+-- 롤백: 20261207090000_household_finance.sql (t502 가계 자산·현금흐름)
+-- ⚠️ 새 테이블 5개와 그 안의 데이터(사용자가 입력한 계좌·항목·월별 값·가정값)를 모두 지운다.
+--    적용 직후 문제가 있을 때만 쓴다. 기존 테이블·정책·함수는 건드리지 않는다.
+-- 확장자 .sql.txt → apply-migrations.mjs가 읽지 않는다. PM이 execute_sql로만 실행.
+begin;
+drop table if exists public.hh_flow_values;
+drop table if exists public.hh_balances;
+drop table if exists public.hh_flows;
+drop table if exists public.hh_settings;
+drop table if exists public.hh_accounts;
+drop function if exists public.mowa_hh_guard();
+commit;

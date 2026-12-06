@@ -58,7 +58,13 @@ export const TOOL_REQUIRED_SCOPE: Readonly<Record<string, string>> = {
 	archive_decision: 'decisions:write',
 	upsert_event: EVENT_WRITE_SENTINEL,
 	archive_event: EVENT_WRITE_SENTINEL,
-	upsert_stock_profile: 'stocks:profile'
+	upsert_stock_profile: 'stocks:profile',
+	list_household: 'household:read',
+	get_household_summary: 'household:read',
+	upsert_household_account: 'household:write',
+	upsert_household_flow: 'household:write',
+	record_household_values: 'household:write',
+	update_household_settings: 'household:write'
 };
 
 /**
@@ -125,6 +131,19 @@ export const FEED_TOOLS = new Set(['submit_daily_market_feed']);
  */
 export const STOCK_PROFILE_TOOLS = new Set(['upsert_stock_profile']);
 
+/**
+ * t502 가계 자산·현금흐름 tools. Opened only by `household:read` / `household:write` (granted by the PM);
+ * `import:all` must NOT unlock them (personal finance data, narrow key).
+ */
+export const HOUSEHOLD_SCOPE_TOOLS = new Set([
+	'list_household',
+	'get_household_summary',
+	'upsert_household_account',
+	'upsert_household_flow',
+	'record_household_values',
+	'update_household_settings'
+]);
+
 /** @deprecated alias — prefer PROPOSAL_TOOLS (principles subset of proposal tools). */
 export const PRINCIPLES_WRITE_TOOLS = new Set([
 	'propose_principle_change',
@@ -145,7 +164,12 @@ export function hasScope(ctx: Pick<McpContext, 'scopes'>, scope: string): boolea
  * Not a wildcard: proposal tools (positions + principles) and the daily feed stay excluded.
  */
 export function importAllUnlocksTool(tool: string): boolean {
-	return !PROPOSAL_TOOLS.has(tool) && !FEED_TOOLS.has(tool) && !STOCK_PROFILE_TOOLS.has(tool);
+	return (
+		!PROPOSAL_TOOLS.has(tool) &&
+		!FEED_TOOLS.has(tool) &&
+		!STOCK_PROFILE_TOOLS.has(tool) &&
+		!HOUSEHOLD_SCOPE_TOOLS.has(tool)
+	);
 }
 
 /** Scopes that allow at least one report kind write (principles are never writable). */

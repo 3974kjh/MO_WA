@@ -682,6 +682,7 @@
 		<a href="#queue" aria-current={section === 'queue'} onclick={() => (section = 'queue')}
 			>변경 요청 <Pill count={data.pendingCount ?? 0} /></a
 		>
+		<a href={resolve('/portfolio/household')} data-testid="tab-household">자산·현금흐름</a>
 	</nav>
 
 	<div class="grid">
@@ -1028,6 +1029,10 @@
 	@media (max-width: 639px) {
 		.tabs {
 			top: var(--size-topbar-m);
+			gap: 0;
+		}
+		.tabs a {
+			padding: 10px 10px;
 		}
 	}
 	.tabs a:hover {

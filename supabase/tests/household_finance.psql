@@ -1,0 +1,101 @@
+-- t502 household finance: local-only checks (RLS, grants, guard, FK). Run against mowa_local_* only.
+\set ON_ERROR_STOP 1
+\set QUIET 1
+begin;
+insert into auth.users (id, email) values
+  ('11111111-1111-4111-8111-111111111111', 'a@test'),
+  ('22222222-2222-4222-8222-222222222222', 'b@test');
+insert into public.bot_clients (id, owner_id, name, profile, key_prefix, key_hash, scopes) values
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', '11111111-1111-4111-8111-111111111111', 'fm', 'finance-manager', 'abcdefghij', repeat('a', 64), '{read,household:write}'),
+  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', '22222222-2222-4222-8222-222222222222', 'fm2', 'finance-manager', 'bcdefghijk', repeat('b', 64), '{read,household:write}');
+
+create or replace function pg_temp.expect_fail(p_sql text, p_label text) returns void language plpgsql as $$
+begin
+  begin
+    execute p_sql;
+  exception when others then
+    raise notice 'PASS (rejected) %: %', p_label, sqlerrm;
+    return;
+  end;
+  raise exception 'FAIL: expected rejection: %', p_label;
+end $$;
+grant execute on function pg_temp.expect_fail(text, text) to authenticated, service_role, anon;
+
+-- ── user A (authenticated, RLS)
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated"}', true);
+insert into public.hh_accounts (id, owner_id, kind, name, annual_rate_pct, source_bot_id)
+  values ('c0000000-0000-4000-8000-000000000001', '11111111-1111-4111-8111-111111111111', 'deposit', '정기예금', 3.2, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+select case when source_bot_id is null then 'PASS user source_bot_id forced null' else 'FAIL source_bot_id kept' end
+  from public.hh_accounts where id = 'c0000000-0000-4000-8000-000000000001';
+insert into public.hh_flows (id, owner_id, direction, category, name, amount, cycle, start_month, account_id)
+  values ('f0000000-0000-4000-8000-000000000001', '11111111-1111-4111-8111-111111111111', 'saving', '적금', '청년적금', 500000, 'monthly', '2026-01-01', 'c0000000-0000-4000-8000-000000000001');
+insert into public.hh_balances (owner_id, account_id, month, balance) values
+  ('11111111-1111-4111-8111-111111111111', 'c0000000-0000-4000-8000-000000000001', '2026-11-01', 12000000);
+insert into public.hh_balances (owner_id, account_id, month, balance) values
+  ('11111111-1111-4111-8111-111111111111', 'c0000000-0000-4000-8000-000000000001', '2026-11-01', 12500000)
+  on conflict (owner_id, account_id, month) do update set balance = excluded.balance;
+update public.hh_balances set balance = null where month = '2026-11-01';
+insert into public.hh_flow_values (owner_id, flow_id, month, amount) values
+  ('11111111-1111-4111-8111-111111111111', 'f0000000-0000-4000-8000-000000000001', '2026-11-01', 500000);
+insert into public.hh_settings (owner_id, income_growth_pct) values ('11111111-1111-4111-8111-111111111111', 4)
+  on conflict (owner_id) do update set income_growth_pct = excluded.income_growth_pct;
+update public.hh_accounts set archived_at = now() where id = 'c0000000-0000-4000-8000-000000000001';
+update public.hh_accounts set archived_at = null where id = 'c0000000-0000-4000-8000-000000000001';
+select pg_temp.expect_fail($q$delete from public.hh_balances$q$, 'user delete balances (no grant)');
+select pg_temp.expect_fail($q$delete from public.hh_accounts$q$, 'user delete accounts (no grant)');
+select pg_temp.expect_fail($q$truncate public.hh_flows$q$, 'user truncate');
+select pg_temp.expect_fail($q$insert into public.hh_accounts (owner_id, kind, name) values ('22222222-2222-4222-8222-222222222222','cash','x')$q$, 'user insert for other owner (RLS)');
+select pg_temp.expect_fail($q$insert into public.hh_accounts (owner_id, kind, name) values ('11111111-1111-4111-8111-111111111111','stocks','x')$q$, 'bad kind');
+select pg_temp.expect_fail($q$insert into public.hh_balances (owner_id, account_id, month, balance) values ('11111111-1111-4111-8111-111111111111','c0000000-0000-4000-8000-000000000001','2026-11-15',1)$q$, 'month not first day');
+select pg_temp.expect_fail($q$insert into public.hh_balances (owner_id, account_id, month, balance) values ('11111111-1111-4111-8111-111111111111','c0000000-0000-4000-8000-000000000001','2026-10-01',-1)$q$, 'negative balance');
+select pg_temp.expect_fail($q$insert into public.hh_flows (owner_id, direction, category, name, amount, start_month, end_month) values ('11111111-1111-4111-8111-111111111111','income','급여','월급',1,'2026-05-01','2026-04-01')$q$, 'end before start');
+select pg_temp.expect_fail($q$update public.hh_accounts set owner_id = '22222222-2222-4222-8222-222222222222'$q$, 'owner change');
+select pg_temp.expect_fail($q$insert into public.hh_settings (owner_id, projection_years) values ('11111111-1111-4111-8111-111111111111', 99) on conflict (owner_id) do update set projection_years = 99$q$, 'projection_years range');
+
+-- ── user B sees nothing of A; cannot link A's account
+select set_config('request.jwt.claims', '{"sub":"22222222-2222-4222-8222-222222222222","role":"authenticated"}', true);
+select case when (select count(*) from public.hh_accounts) + (select count(*) from public.hh_balances)
+                 + (select count(*) from public.hh_flows) + (select count(*) from public.hh_flow_values)
+                 + (select count(*) from public.hh_settings) = 0
+            then 'PASS B sees 0 rows of A' else 'FAIL B sees A rows' end;
+select pg_temp.expect_fail($q$insert into public.hh_balances (owner_id, account_id, month, balance) values ('22222222-2222-4222-8222-222222222222','c0000000-0000-4000-8000-000000000001','2026-11-01',1)$q$, 'B balance on A account (composite FK)');
+select pg_temp.expect_fail($q$insert into public.hh_flows (owner_id, direction, category, name, amount, start_month, account_id) values ('22222222-2222-4222-8222-222222222222','saving','적금','x',1,'2026-01-01','c0000000-0000-4000-8000-000000000001')$q$, 'B flow linked to A account (composite FK)');
+update public.hh_accounts set name = 'hack';  -- RLS: 0 rows
+reset role;
+select case when name = '정기예금' then 'PASS B update hit 0 rows' else 'FAIL B updated A' end from public.hh_accounts where id = 'c0000000-0000-4000-8000-000000000001';
+
+-- ── anon has nothing
+set local role anon;
+select pg_temp.expect_fail($q$select * from public.hh_accounts$q$, 'anon select');
+reset role;
+
+-- ── bot (service_role) for owner A
+set local role service_role;
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+select set_config('request.headers', '{"x-mowa-bot-id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}', true);
+insert into public.hh_accounts (id, owner_id, kind, name) values ('c0000000-0000-4000-8000-000000000002', '11111111-1111-4111-8111-111111111111', 'loan', '전세대출');
+select case when source_bot_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' then 'PASS bot stamp' else 'FAIL bot stamp' end
+  from public.hh_accounts where id = 'c0000000-0000-4000-8000-000000000002';
+insert into public.hh_balances (owner_id, account_id, month, balance) values ('11111111-1111-4111-8111-111111111111', 'c0000000-0000-4000-8000-000000000002', '2026-11-01', 150000000)
+  on conflict (owner_id, account_id, month) do update set balance = excluded.balance;
+update public.hh_accounts set name = '전세자금대출' where id = 'c0000000-0000-4000-8000-000000000001';
+select case when source_bot_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' then 'PASS bot update stamps' else 'FAIL' end
+  from public.hh_accounts where id = 'c0000000-0000-4000-8000-000000000001';
+select pg_temp.expect_fail($q$update public.hh_accounts set archived_at = now() where id = 'c0000000-0000-4000-8000-000000000002'$q$, 'bot archive');
+select pg_temp.expect_fail($q$insert into public.hh_flows (owner_id, direction, category, name, amount, start_month, archived_at) values ('11111111-1111-4111-8111-111111111111','fixed','통신','폰',1,'2026-01-01',now())$q$, 'bot insert archived');
+select pg_temp.expect_fail($q$delete from public.hh_balances where account_id = 'c0000000-0000-4000-8000-000000000002'$q$, 'bot delete (no grant)');
+select pg_temp.expect_fail($q$truncate public.hh_balances$q$, 'bot truncate');
+select pg_temp.expect_fail($q$insert into public.hh_accounts (owner_id, kind, name) values ('22222222-2222-4222-8222-222222222222','cash','x')$q$, 'bot writes other owner (tenant)');
+select set_config('request.headers', '{}', true);
+select pg_temp.expect_fail($q$insert into public.hh_accounts (owner_id, kind, name) values ('11111111-1111-4111-8111-111111111111','cash','x')$q$, 'service without bot id');
+reset role;
+
+-- ── grants snapshot
+select string_agg(distinct grantee || ':' || privilege_type, ',' order by grantee || ':' || privilege_type) as grants
+  from information_schema.role_table_grants
+ where table_schema = 'public' and table_name like 'hh\_%' and grantee in ('anon','authenticated','service_role','PUBLIC');
+select tablename, count(*) as policies from pg_policies where tablename like 'hh\_%' group by 1 order by 1;
+select relname, relrowsecurity from pg_class where relname like 'hh\_%' and relkind = 'r' order by 1;
+rollback;
+\echo 'household_finance.psql done'
