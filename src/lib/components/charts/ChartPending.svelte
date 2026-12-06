@@ -2,7 +2,6 @@
 	/**
 	 * 선·막대 차트 청크가 오기 전 자리. 높이만 잡아 밀림을 막고, 연한 면으로 ‘자리’임을 드러낸다.
 	 * 스피너·문구·애니메이션 없음. 차트와 같이 <480에서 190.
-	 * 도넛은 DonutPending(범례는 즉시)을 쓴다.
 	 */
 	import type { Snippet } from 'svelte';
 	import ChartFailBody from './ChartFailBody.svelte';

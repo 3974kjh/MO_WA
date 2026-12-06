@@ -38,21 +38,6 @@ describe('LazyChart 실패 상태', () => {
 		expect(onretry).toHaveBeenCalledTimes(1);
 	});
 
-	it('도넛: 실패해도 범례는 그대로 있고 180 칸 안에서 안내가 나온다', async () => {
-		let fail!: (e: unknown) => void;
-		const load = () => new Promise<never>((_, rej) => (fail = rej));
-		const { container } = render(Harness, { load, kind: 'donut' });
-		const root = container as HTMLElement;
-		const before = root.querySelector<HTMLElement>('.donut-shell')!.getBoundingClientRect();
-		fail(chunkErr());
-		await expect.poll(() => root.querySelector('.fail-msg')).not.toBeNull();
-		const after = root.querySelector<HTMLElement>('.donut-shell')!.getBoundingClientRect();
-		expect(Math.round(after.height)).toBe(Math.round(before.height));
-		expect(root.querySelectorAll('.leg-table tbody tr').length).toBe(2);
-		expect(root.querySelector('.donut')?.querySelector('button')).not.toBeNull();
-		expect(root.querySelector('[aria-busy]')).toBeNull();
-	});
-
 	it('성공하면 자리가 사라지고 차트가 그려진다', async () => {
 		const { container } = render(Harness, { load: async () => Ok() });
 		const root = container as HTMLElement;

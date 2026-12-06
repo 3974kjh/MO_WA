@@ -28,12 +28,11 @@
 	import StatusBadge from '$lib/components/ui/StatusBadge.svelte';
 	import type { Col } from '$lib/components/ui/types';
 	import LazyChart from '$lib/components/charts/LazyChart.svelte';
-	import LazyDonut from '$lib/components/charts/LazyDonut.svelte';
 	import { lazyImport } from '$lib/lazyImport';
 	const barChunk = lazyImport(() => import('$lib/components/charts/BarChart.svelte'));
-	const donutChunk = lazyImport(() => import('$lib/components/charts/DonutChart.svelte'));
+	const tmChunk = lazyImport(() => import('$lib/components/charts/TreemapChart.svelte'));
 	const loadBar = () => barChunk.load();
-	const loadDonut = () => donutChunk.load();
+	const loadTm = () => tmChunk.load();
 	import TriggerGauge from '$lib/components/dashboard/TriggerGauge.svelte';
 	import { holdingSummary, positionLabel, weightItems } from '$lib/dashboard/home';
 	import { DIRECTION_BADGE, distanceLabel, triggerState } from '$lib/dashboard/trigger';
@@ -698,13 +697,16 @@
 			{:else if weights.length === 0}
 				<EmptyState icon="◔" title="비중을 낼 평가금액이 없어요" />
 			{:else}
-				<LazyDonut
-					load={loadDonut}
-					items={weights}
-					ariaLabel="보유 종목 비중"
-					total={summary.totalKrw ?? undefined}
-					sub="총 평가금액"
-					valueKind="KRW"
+				<LazyChart
+					load={loadTm}
+					height={200}
+					props={{
+						items: weights,
+						ariaLabel: '보유 종목 비중',
+						total: summary.totalKrw ?? undefined,
+						sub: '총 평가금액',
+						valueKind: 'KRW'
+					}}
 				/>
 				<dl class="kv">
 					<dt>달러 자산</dt>

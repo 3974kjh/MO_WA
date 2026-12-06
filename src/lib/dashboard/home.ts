@@ -238,13 +238,13 @@ export function positionLabel(p: { name: string | null; ticker: string | null })
 	return p.name?.trim() || p.ticker?.trim() || '이름 없는 종목';
 }
 
-/** 자산 비중 도넛 입력(평가금액 있는 보유 종목만). */
+/** 자산 비중 트리맵 입력(평가금액 있는 보유 종목만, 수익률은 있을 때만). */
 export function weightItems(
 	positions: readonly HomePosition[]
-): Array<{ label: string; value: number }> {
+): Array<{ label: string; value: number; delta: number | null }> {
 	return positions
 		.filter((p) => p.status === 'holding' && p.value_krw != null && p.value_krw > 0)
-		.map((p) => ({ label: positionLabel(p), value: p.value_krw! }));
+		.map((p) => ({ label: positionLabel(p), value: p.value_krw!, delta: returnPct(p) }));
 }
 
 /** 수익률(%) — 현재가·평균 단가가 모두 있을 때만. */

@@ -1,6 +1,6 @@
 /**
  * 차트 계산 (FE-14, DS §7-4, H §3). 화면(Svelte)과 떼어 둔 순수 함수라 서버 테스트로 검사한다.
- * 참고 구현: design/shared/charts.js(bars 축 계산, 도넛 호 계산). 그리기 좌표는 d3 scale·shape를 쓴다.
+ * 참고 구현: design/shared/charts.js(bars 축 계산). 그리기 좌표는 d3 scale·shape를 쓴다.
  */
 import { MINUS } from '$lib/format/money';
 
@@ -9,12 +9,6 @@ export const CHART_MOBILE_MAX = 480;
 export const CHART_MOBILE_HEIGHT = 190;
 export const LINE_DEFAULT_HEIGHT = 260;
 export const BAR_DEFAULT_HEIGHT = 200;
-/** 도넛 최대 조각 수와 '기타'로 묶는 비중 기준(%) */
-export const DONUT_MAX_SLICES = 8;
-export const DONUT_MIN_PCT = 6;
-export const DONUT_OTHER_LABEL = '기타';
-/** 원래 이름이 '기타'인 개별 항목을 묶음 '기타'와 구분하는 표시 이름 */
-export const DONUT_OWN_OTHER_LABEL = '기타 (개별)';
 /** 숫자가 아닌 값(NaN·Infinity)의 표시 */
 export const NON_FINITE = '—';
 /** 카테고리 색은 chart-1~8만 쓴다(상승/하락 색 금지). */
@@ -186,71 +180,6 @@ export function plainNumber(v: number, digits: number): string {
 		maximumFractionDigits: digits
 	});
 	return (v < 0 && Number(Math.abs(v).toFixed(digits)) !== 0 ? MINUS : '') + body;
-}
-
-export interface DonutInput {
-	label: string;
-	/** 비중의 근거 값(%, 금액 등 같은 단위면 무엇이든). 0 이하·NaN은 뺀다 */
-	value: number;
-}
-
-export interface DonutSlice {
-	label: string;
-	value: number;
-	/** 전체 대비 % (0~100) */
-	pct: number;
-	/** '기타' 조각이면 묶인 원래 항목 이름들 */
-	members?: string[];
-	color: string;
-}
-
-/**
- * 도넛 조각 정리(DS §7-4, H §13-5):
- * 1) 6% 미만은 '기타'로 묶는다. 2) 그래도 8조각을 넘으면 작은 것부터 '기타'에 더 넣어 8조각(기타 포함)으로 맞춘다.
- * 큰 순서로 정렬하고 '기타'는 맨 뒤. 색은 순서대로 chart-1~8.
- */
-export function groupDonut(items: readonly DonutInput[]): DonutSlice[] {
-	const valid = items.filter((it) => Number.isFinite(it.value) && it.value > 0);
-	const total = valid.reduce((a, b) => a + b.value, 0);
-	if (total <= 0) return [];
-	const sorted = [...valid].sort((a, b) => b.value - a.value);
-	const pctOf = (v: number) => (v / total) * 100;
-
-	let keep = sorted.filter((it) => pctOf(it.value) >= DONUT_MIN_PCT);
-	let other = sorted.filter((it) => pctOf(it.value) < DONUT_MIN_PCT);
-	const maxKeep = DONUT_MAX_SLICES - (other.length > 0 || keep.length > DONUT_MAX_SLICES ? 1 : 0);
-	if (keep.length > maxKeep) {
-		other = [...keep.slice(maxKeep), ...other];
-		keep = keep.slice(0, maxKeep);
-	}
-
-	const hasGroup = other.length > 0;
-	const slices: Omit<DonutSlice, 'color'>[] = keep.map((it) => ({
-		label: hasGroup && it.label === DONUT_OTHER_LABEL ? DONUT_OWN_OTHER_LABEL : it.label,
-		value: it.value,
-		pct: pctOf(it.value)
-	}));
-	if (other.length > 0) {
-		const v = other.reduce((a, b) => a + b.value, 0);
-		slices.push({
-			label: DONUT_OTHER_LABEL,
-			value: v,
-			pct: pctOf(v),
-			members: other.map((o) => o.label)
-		});
-	}
-	return slices.map((s, i) => ({ ...s, color: categoryColor(i) }));
-}
-
-/** 도넛 요약 문장: 큰 조각 3개 + 나머지 개수 */
-export function donutSummary(title: string, slices: readonly DonutSlice[]): string {
-	if (slices.length === 0) return `${title}. 데이터 없음`;
-	const top = slices
-		.slice(0, 3)
-		.map((s) => `${s.label} ${s.pct.toFixed(1)}%`)
-		.join(', ');
-	const rest = slices.length > 3 ? ` 외 ${slices.length - 3}개` : '';
-	return `${title}. ${top}${rest}`;
 }
 
 export interface LineSeriesInput {

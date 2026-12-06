@@ -11,8 +11,6 @@ import {
 	categoryColor,
 	chartHeight,
 	CHART_MOBILE_HEIGHT,
-	donutSummary,
-	groupDonut,
 	lineSummary,
 	lineTickMax,
 	nearestIndex,
@@ -133,62 +131,10 @@ describe('compactNumber · 라벨 간격 (큰 수 막대, M1)', () => {
 	});
 });
 
-describe('groupDonut (도넛 조각)', () => {
-	const weights = [
-		{ label: '채권·IRP 등', value: 42.6 },
-		{ label: 'NAVER', value: 18.07 },
-		{ label: 'SGOV', value: 17.25 },
-		{ label: 'KT', value: 14.14 },
-		{ label: '알파벳 A', value: 7.54 },
-		{ label: 'QBTS', value: 0.4 }
-	];
-	it('6% 미만은 기타로 묶고 기타는 맨 뒤', () => {
-		const s = groupDonut(weights);
-		expect(s.map((x) => x.label)).toEqual([
-			'채권·IRP 등',
-			'NAVER',
-			'SGOV',
-			'KT',
-			'알파벳 A',
-			'기타'
-		]);
-		expect(s[5].members).toEqual(['QBTS']);
-		expect(s.reduce((a, b) => a + b.pct, 0)).toBeCloseTo(100, 6);
-	});
-	it('8조각을 넘으면 기타 포함 8조각으로 맞춘다', () => {
-		const many = Array.from({ length: 11 }, (_, i) => ({ label: `S${i}`, value: 9 + i }));
-		const s = groupDonut(many);
-		expect(s.length).toBe(8);
-		expect(s[7].label).toBe('기타');
-		expect(s[7].members?.length).toBe(4);
-		expect(s.slice(0, 7).every((x) => x.pct >= 6)).toBe(true);
-	});
-	it('정확히 8조각이고 작은 것이 없으면 그대로', () => {
-		const eight = Array.from({ length: 8 }, (_, i) => ({ label: `S${i}`, value: 10 + i }));
-		const s = groupDonut(eight);
-		expect(s.length).toBe(8);
-		expect(s.some((x) => x.label === '기타')).toBe(false);
-	});
-	it('색은 chart-1~8만 쓰고 up/down 색을 쓰지 않는다', () => {
-		const many = Array.from({ length: 20 }, (_, i) => ({ label: `S${i}`, value: 1 + i }));
-		for (const x of groupDonut(many)) {
-			expect(x.color).toMatch(/^var\(--color-chart-[1-8]\)$/);
-		}
+describe('categoryColor', () => {
+	it('chart-1~8을 돌려 쓴다', () => {
+		expect(categoryColor(0)).toBe('var(--color-chart-1)');
 		expect(categoryColor(8)).toBe('var(--color-chart-1)');
-	});
-	it('0·음수·NaN은 빼고, 다 빠지면 빈 배열', () => {
-		expect(groupDonut([{ label: 'a', value: 0 }])).toEqual([]);
-		expect(
-			groupDonut([
-				{ label: 'a', value: NaN },
-				{ label: 'b', value: 5 }
-			]).map((x) => x.label)
-		).toEqual(['b']);
-	});
-	it('요약 문장: 큰 3개 + 나머지 개수', () => {
-		expect(donutSummary('자산 비중', groupDonut(weights))).toBe(
-			'자산 비중. 채권·IRP 등 42.6%, NAVER 18.1%, SGOV 17.3% 외 3개'
-		);
 	});
 });
 

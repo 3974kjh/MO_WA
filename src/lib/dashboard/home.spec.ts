@@ -114,7 +114,7 @@ describe('기타', () => {
 				pos({ id: 'b', value_krw: null }),
 				pos({ status: 'planned' })
 			])
-		).toEqual([{ label: 'X', value: 1100 }]);
+		).toEqual([{ label: 'X', value: 1100, delta: 10 }]);
 	});
 	it('positionLabel: 이름 → 코드 → 대체 문구', () => {
 		expect(positionLabel({ name: ' ', ticker: 'NVDA' })).toBe('NVDA');

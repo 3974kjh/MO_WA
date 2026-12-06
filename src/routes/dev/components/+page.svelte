@@ -5,7 +5,7 @@
 	 */
 	import { resolve } from '$app/paths';
 	import BarChart from '$lib/components/charts/BarChart.svelte';
-	import DonutChart from '$lib/components/charts/DonutChart.svelte';
+	import TreemapChart from '$lib/components/charts/TreemapChart.svelte';
 	import LineChart from '$lib/components/charts/LineChart.svelte';
 	import Sparkline from '$lib/components/charts/Sparkline.svelte';
 	import Badge from '$lib/components/ui/Badge.svelte';
@@ -477,8 +477,13 @@
 			<Card title="막대 (음수만)" headingLevel={3}>
 				<BarChart ariaLabel="평균 단가 대비 손익" items={pnlNegativeOnly} />
 			</Card>
-			<Card title="도넛 (비중)" headingLevel={3}>
-				<DonutChart ariaLabel="자산 비중" items={weights} total={24_141_484} sub="평가금액 기준" />
+			<Card title="트리맵 (비중)" headingLevel={3}>
+				<TreemapChart
+					ariaLabel="자산 비중"
+					items={weights}
+					total={24_141_484}
+					sub="평가금액 기준"
+				/>
 			</Card>
 			<Card title="스파크라인" headingLevel={3}>
 				<p class="spark-demo">
