@@ -994,10 +994,13 @@
 		flex-direction: column;
 		gap: 6px;
 	}
+	/* PPMB-51: min-height(44)가 내용보다 크면 남는 높이가 늘어난 행 아래로 몰려 글자가 위에 붙었다(baseline + 행 늘림).
+	   행을 내용 크기로 두고 가운데(align-content), 항목도 가운데(align-items) */
 	.rep {
 		display: grid;
 		grid-template-columns: auto minmax(0, 1fr) auto;
-		align-items: baseline;
+		align-items: center;
+		align-content: center;
 		gap: 8px;
 		min-height: 44px;
 		padding: 8px 12px;
