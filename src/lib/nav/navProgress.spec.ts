@@ -2,6 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
 	FINISH_HOLD_MS,
 	IDLE_STATE,
+	OVERLAY_DELAY_MS,
+	OVERLAY_FADE_MS,
+	OVERLAY_MIN_BEFORE_POP_MS,
+	OVERLAY_POP_MS,
 	RECV_CAP,
 	RECV_FLOOR,
 	REQ_CAP,
@@ -108,7 +112,7 @@ describe('진행률 규칙', () => {
 	it('완료하면 100%를 채우고, 잠깐 둔 뒤 사라진다', () => {
 		const { p } = setup();
 		p.begin('/stocks');
-		vi.advanceTimersByTime(700);
+		vi.advanceTimersByTime(300);
 		p.received();
 		p.finish();
 		expect(p.state).toMatchObject({ phase: 'done', percent: 100, visible: true, active: true });
@@ -208,5 +212,129 @@ describe('취소·연속 클릭·정리', () => {
 		const pct = p.state.percent;
 		p.received();
 		expect(p.state.percent).toBe(pct);
+	});
+});
+
+describe('오버레이 단계(t506)', () => {
+	it('0.4초 안에 끝나면 오버레이 상태가 한 번도 나오지 않는다', () => {
+		const { p, seen } = setup();
+		p.begin('/a');
+		vi.advanceTimersByTime(OVERLAY_DELAY_MS - 70);
+		p.received();
+		p.finish();
+		vi.advanceTimersByTime(5000);
+		expect(seen.some((s) => s.overlay)).toBe(false);
+		expect(p.state).toEqual(IDLE_STATE);
+	});
+
+	it('0.4초가 지나면 overlay가 켜지고 첫 단계(bars 1)부터 시작한다', () => {
+		const { p } = setup();
+		p.begin('/a');
+		vi.advanceTimersByTime(OVERLAY_DELAY_MS + 80);
+		expect(p.state).toMatchObject({ overlay: true, visible: true, bars: 1, leaving: false });
+	});
+
+	it('단계는 신호로만 오른다: 코드 도착 → 2, 데이터 응답 → 3, 줄어들지 않는다', () => {
+		const { p, seen } = setup();
+		p.begin('/a');
+		vi.advanceTimersByTime(OVERLAY_DELAY_MS + 80);
+		vi.advanceTimersByTime(30_000); // 신호 없이 오래 기다려도 단계는 그대로(가짜로 차오르지 않는다)
+		expect(p.state.bars).toBe(1);
+		p.codeLoaded();
+		expect(p.state.bars).toBe(2);
+		p.codeLoaded(); // 중복은 무시
+		expect(p.state.bars).toBe(2);
+		p.received();
+		expect(p.state.bars).toBe(3);
+		const bars = seen.filter((s) => s.overlay).map((s) => s.bars);
+		expect([...bars].sort((a, b) => a - b)).toEqual(bars);
+		expect(bars).not.toContain(4);
+	});
+
+	it('코드 신호가 없어도 데이터 응답이면 3단계(2·3 함께)', () => {
+		const { p } = setup();
+		p.begin('/a');
+		vi.advanceTimersByTime(OVERLAY_DELAY_MS + 80);
+		p.received();
+		expect(p.state.bars).toBe(3);
+	});
+
+	it('오버레이가 뜨기 전에 온 신호도 뜬 뒤 단계에 반영된다', () => {
+		const { p } = setup();
+		p.begin('/a');
+		vi.advanceTimersByTime(100);
+		p.codeLoaded();
+		vi.advanceTimersByTime(OVERLAY_DELAY_MS);
+		expect(p.state).toMatchObject({ overlay: true, bars: 2 });
+	});
+
+	it('완료: 뜬 지 MIN 뒤 pop(bars 4) → leaving → 정리. 중간에 한 번도 퍼센트 100이 먼저 나오지 않는다', () => {
+		const { p, seen } = setup();
+		p.begin('/a');
+		vi.advanceTimersByTime(OVERLAY_DELAY_MS + 80);
+		p.received();
+		p.finish();
+		// 뜬 직후라 아직 pop 전: 최소 표시 시간을 채운다
+		expect(p.state).toMatchObject({ overlay: true, phase: 'received', bars: 3 });
+		expect(seen.some((s) => s.percent === 100)).toBe(false);
+		vi.advanceTimersByTime(OVERLAY_MIN_BEFORE_POP_MS);
+		expect(p.state).toMatchObject({ phase: 'done', bars: 4, percent: 100, leaving: false });
+		vi.advanceTimersByTime(OVERLAY_POP_MS + 1);
+		expect(p.state).toMatchObject({ phase: 'done', leaving: true, bars: 4 });
+		vi.advanceTimersByTime(OVERLAY_FADE_MS + 1);
+		expect(p.state).toEqual(IDLE_STATE);
+	});
+
+	it('오래 걸린 이동은 끝나자마자 pop(최소 시간은 이미 지남)', () => {
+		const { p } = setup();
+		p.begin('/a');
+		vi.advanceTimersByTime(3000);
+		p.finish();
+		vi.advanceTimersByTime(0);
+		expect(p.state).toMatchObject({ phase: 'done', bars: 4 });
+	});
+
+	it('취소하면 완료 연출 없이 바로 비운다(타이머도 남지 않는다)', () => {
+		const { p, seen } = setup();
+		p.begin('/a');
+		vi.advanceTimersByTime(OVERLAY_DELAY_MS + 80);
+		p.finish();
+		p.cancel();
+		vi.advanceTimersByTime(5000);
+		expect(p.state).toEqual(IDLE_STATE);
+		expect(seen.some((s) => s.phase === 'done')).toBe(false);
+	});
+
+	it('연속 클릭: 오버레이는 유지, 단계는 1부터 다시, 뜬 시각은 이어 쓴다', () => {
+		const { p } = setup();
+		p.begin('/a');
+		vi.advanceTimersByTime(OVERLAY_DELAY_MS + 80);
+		p.received();
+		expect(p.state.bars).toBe(3);
+		p.begin('/b');
+		expect(p.state).toMatchObject({ overlay: true, visible: true, bars: 1, phase: 'request' });
+		p.codeLoaded();
+		expect(p.state.bars).toBe(2);
+	});
+
+	it('연속 클릭이어도 아직 안 뜬 이동이면 오버레이를 새로 0.4초 센다', () => {
+		const { p } = setup();
+		p.begin('/a');
+		vi.advanceTimersByTime(300);
+		p.begin('/b');
+		vi.advanceTimersByTime(300);
+		expect(p.state.overlay).toBe(false);
+		vi.advanceTimersByTime(150);
+		expect(p.state.overlay).toBe(true);
+	});
+
+	it('0.18~0.4초 사이에 끝나면 오버레이 없이 카드 완료 연출만(FINISH_HOLD)', () => {
+		const { p } = setup();
+		p.begin('/a');
+		vi.advanceTimersByTime(300);
+		p.finish();
+		expect(p.state).toMatchObject({ phase: 'done', overlay: false, bars: 0, visible: true });
+		vi.advanceTimersByTime(FINISH_HOLD_MS + 5);
+		expect(p.state).toEqual(IDLE_STATE);
 	});
 });

@@ -9,12 +9,14 @@
 	 * 이동이 취소될 때 그 요소로 돌려놓는다(스크롤은 높이가 유지돼 그대로다).
 	 * 알려진 동작: 목적지 __data.json이 끝내 오지 않으면 타임아웃 없이 패널이 58% 이하에서 멈춘다. 다른 메뉴를 누르면
 	 * 새 이동으로 바뀌어 복구된다(현재 동작 그대로 둔다. 필요하면 타임아웃·다시 시도는 따로 정한다).
+	 * t506: 이동이 0.4초를 넘기면 카드 대신 오버레이(NavOverlay: 아이콘 + 막대 4개, 단계 기반)로 바뀐다. 이때는 이전 본문을 가리지 않고
+	 * scrim으로 흐리게 두며(포인터·포커스 차단), 사이드바·상단바는 이 영역 밖이라 계속 눌린다. 새 이동이 시작되면 오버레이는 유지한 채 단계만 처음부터 다시 센다.
 	 * 진행률 규칙은 $lib/nav/navProgress.ts, 문구는 navCopy.ts. 서버 load·훅은 건드리지 않는다.
 	 */
-	import { tick, type Snippet } from 'svelte';
+	import { onMount, tick, type Component, type Snippet } from 'svelte';
 	import { afterNavigate } from '$app/navigation';
 	import { navigating } from '$app/state';
-	import { observeDataResponse } from '$lib/nav/dataSignal';
+	import { observeCodeLoad, observeDataResponse } from '$lib/nav/dataSignal';
 	import { NAV_DONE_TEXT, navCopyFor } from '$lib/nav/navCopy';
 	import {
 		IDLE_STATE,
@@ -27,12 +29,32 @@
 
 	let { children }: { children: Snippet } = $props();
 
+	// 오버레이(아이콘·막대·스타일)는 첫 화면 번들에서 빼고 화면이 한가할 때 받는다. 아직 못 받았으면 카드가 대신 보인다.
+	type OverlayProps = {
+		name: string;
+		step: string;
+		bars: number;
+		done?: boolean;
+		leaving?: boolean;
+	};
+	let Overlay = $state.raw<Component<OverlayProps> | null>(null);
+	const loadOverlay = () =>
+		void import('./NavOverlay.svelte').then(
+			(m) => (Overlay = m.default),
+			() => {}
+		);
+	onMount(() => {
+		const idle = window.requestIdleCallback ?? ((cb: () => void) => setTimeout(cb, 1500));
+		idle(loadOverlay);
+	});
+
 	let nav = $state.raw<NavProgressState>(IDLE_STATE);
 	let name = $state('화면');
 	let steps = $state<readonly [string, string, string]>(['', '', '']);
 
 	const progress: NavProgress = createNavProgress({ onChange: (s) => (nav = s) });
 	let stopObserve: (() => void) | null = null;
+	let stopCode: (() => void) | null = null;
 	let tracked: object | null = null;
 	let completed = false;
 	let contentEl: HTMLElement | undefined;
@@ -60,7 +82,8 @@
 
 	function stop() {
 		stopObserve?.();
-		stopObserve = null;
+		stopCode?.();
+		stopObserve = stopCode = null;
 		tracked = null;
 	}
 
@@ -105,24 +128,38 @@
 		if (active instanceof HTMLElement && active !== document.body && contentEl?.contains(active))
 			focusBefore = active;
 		stopObserve?.();
+		stopCode?.();
 		tracked = to;
 		completed = false;
 		stay = null;
 		const copy = navCopyFor(to.route.id);
 		name = copy.name;
 		steps = copy.steps;
+		if (!Overlay) loadOverlay();
 		progress.begin(to.url.href);
 		stopObserve = observeDataResponse(to.url.pathname, () => progress.received());
+		stopCode = observeCodeLoad(() => progress.codeLoaded());
 	});
 
 	$effect(() => () => {
 		stopObserve?.();
+		stopCode?.();
 		progress.dispose();
 	});
 </script>
 
-<div class="stage" aria-busy={nav.active && nav.visible}>
-	{#if nav.visible}
+<div class="stage" class:with-ov={nav.overlay && !!Overlay} aria-busy={nav.active && nav.visible}>
+	{#if nav.overlay && Overlay}
+		{@const View = Overlay}
+		<div class="scrim" class:leaving={nav.leaving} aria-hidden="true"></div>
+		<View
+			{name}
+			step={nav.phase === 'done' ? NAV_DONE_TEXT : steps[Math.min(2, Math.max(0, nav.bars - 1))]}
+			bars={nav.bars}
+			done={nav.phase === 'done'}
+			leaving={nav.leaving}
+		/>
+	{:else if nav.visible}
 		<NavLoading
 			{name}
 			step={nav.phase === 'done' ? NAV_DONE_TEXT : steps[nav.step]}
@@ -130,7 +167,12 @@
 			done={nav.phase === 'done'}
 		/>
 	{/if}
-	<div class="content" class:hidden={nav.visible} inert={nav.visible} bind:this={contentEl}>
+	<div
+		class="content"
+		class:hidden={nav.visible && !(nav.overlay && Overlay)}
+		inert={nav.visible && !nav.leaving}
+		bind:this={contentEl}
+	>
 		{@render children()}
 	</div>
 </div>
@@ -141,5 +183,36 @@
 	}
 	.content.hidden {
 		visibility: hidden;
+	}
+	/* 오버레이 중 본문만 흐리게·막는다(stage 안에서만: 사이드바·상단바는 영향 없음). 오버레이 중에만 기준 위치를 잡는다 */
+	.stage.with-ov {
+		position: relative;
+	}
+	.scrim {
+		position: absolute;
+		inset: 0;
+		z-index: 5;
+		background: color-mix(in srgb, var(--color-canvas) 64%, transparent);
+		animation: nv-dim 200ms var(--ease-out) both;
+	}
+	.scrim.leaving {
+		pointer-events: none;
+		animation: nv-undim 180ms var(--ease-out) forwards;
+	}
+	@keyframes nv-dim {
+		from {
+			opacity: 0;
+		}
+	}
+	@keyframes nv-undim {
+		to {
+			opacity: 0;
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.scrim,
+		.scrim.leaving {
+			animation-duration: 0.01ms;
+		}
 	}
 </style>

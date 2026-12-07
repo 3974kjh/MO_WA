@@ -41,6 +41,11 @@
 		>
 			<div class="fill" style:transform="translateX({percent - 100}%)"></div>
 		</div>
+		<!-- 내용 자리 표시(스켈레톤): 장식, 읽히지 않는다 -->
+		<div class="sk" aria-hidden="true">
+			<span style="width: 72%"></span><span style="width: 94%"></span><span style="width: 58%"
+			></span>
+		</div>
 	</section>
 </div>
 
@@ -90,18 +95,52 @@
 		font-weight: 700;
 		color: var(--color-accent);
 	}
+	/* t506: 더 가늘고(5px) 둥근 막대. 채움은 부드럽게 따라오고, 광택이 지나간다(오버레이와 같은 accent) */
 	.track {
-		height: 8px;
+		height: 5px;
 		border-radius: var(--radius-full);
-		background: var(--color-surface-3);
+		background: color-mix(in srgb, var(--color-muted) 22%, transparent);
 		overflow: hidden;
 	}
 	.fill {
 		height: 100%;
 		border-radius: var(--radius-full);
 		background: var(--color-accent);
-		transition: transform 420ms var(--ease-out);
+		transition: transform 520ms cubic-bezier(0.22, 0.8, 0.24, 1);
 		overflow: hidden;
+	}
+	.sk {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+		margin-top: 16px;
+	}
+	.sk span {
+		display: block;
+		height: 9px;
+		border-radius: var(--radius-full);
+		background: linear-gradient(
+			90deg,
+			color-mix(in srgb, var(--color-muted) 14%, transparent) 30%,
+			color-mix(in srgb, var(--color-muted) 28%, transparent) 50%,
+			color-mix(in srgb, var(--color-muted) 14%, transparent) 70%
+		);
+		background-size: 300% 100%;
+		animation: nl-sk 1.6s ease-in-out infinite;
+	}
+	.sk span:nth-child(2) {
+		animation-delay: 120ms;
+	}
+	.sk span:nth-child(3) {
+		animation-delay: 240ms;
+	}
+	@keyframes nl-sk {
+		from {
+			background-position: 100% 0;
+		}
+		to {
+			background-position: 0 0;
+		}
 	}
 	/* 은은한 광택: 게이지 안에서만 지나간다 */
 	.fill::after {
@@ -118,6 +157,9 @@
 		animation: nl-sheen 1.6s ease-in-out infinite;
 	}
 	/* 완료: 막대와 숫자가 같은 프레임에 100%(전환 없음) → 120ms 두었다가 120ms 페이드(FINISH_HOLD_MS 안). 본문은 그 뒤에 보인다 */
+	.done .sk span {
+		animation-play-state: paused;
+	}
 	.done {
 		animation: nl-out 120ms var(--ease-out) 120ms forwards;
 	}
@@ -142,6 +184,9 @@
 	@media (prefers-reduced-motion: reduce) {
 		.fill::after {
 			display: none;
+		}
+		.sk span {
+			animation: none;
 		}
 	}
 </style>

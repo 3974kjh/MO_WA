@@ -61,3 +61,15 @@ describe('observeDataResponse', () => {
 		expect(() => observeDataResponse('/', () => {})()).not.toThrow();
 	});
 });
+
+describe('observeCodeLoad 경로 규칙(t506)', () => {
+	it('화면 노드 모듈(nodes/*.js)만 화면 코드 신호로 본다', async () => {
+		const { CODE_PATH } = await import('./dataSignal');
+		expect(CODE_PATH.test('/_app/immutable/nodes/12.AbC.js')).toBe(true);
+		expect(CODE_PATH.test('/_app/immutable/chunks/Sheet.x.js')).toBe(false);
+		expect(CODE_PATH.test('/_app/immutable/assets/12.x.css')).toBe(false);
+		expect(CODE_PATH.test('/stocks/__data.json')).toBe(false);
+		expect(CODE_PATH.test('/api/mcp')).toBe(false);
+		expect(CODE_PATH.test('/fonts/pretendard/pretendard.css')).toBe(false);
+	});
+});

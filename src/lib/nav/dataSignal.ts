@@ -35,3 +35,33 @@ export function observeDataResponse(pathname: string, onResponse: () => void): (
 	}
 	return () => observer.disconnect();
 }
+
+/**
+ * 화면 코드 관측: 이동을 시작한 뒤 화면 노드 모듈(`/_app/immutable/nodes/<번호>.<해시>.js` — 목적지 페이지·레이아웃)의 응답이 끝나면
+ * "화면 코드 도착"이다. 공용 청크·css·한가할 때 받는 지연 로드는 목적지와 무관할 수 있어 세지 않는다.
+ * 이미 받아 둔 화면은 신호가 없다(그땐 데이터 응답 단계가 2·3단계를 함께 채운다).
+ */
+export const CODE_PATH = /^\/_app\/immutable\/nodes\/[^/]+\.js$/;
+
+export function observeCodeLoad(onLoad: () => void): () => void {
+	if (typeof PerformanceObserver === 'undefined') return () => {};
+	let observer: PerformanceObserver;
+	try {
+		observer = new PerformanceObserver((list) => {
+			for (const entry of list.getEntries()) {
+				try {
+					if (CODE_PATH.test(new URL(entry.name, location.href).pathname)) {
+						onLoad();
+						return;
+					}
+				} catch {
+					continue;
+				}
+			}
+		});
+		observer.observe({ type: 'resource' });
+	} catch {
+		return () => {};
+	}
+	return () => observer.disconnect();
+}
