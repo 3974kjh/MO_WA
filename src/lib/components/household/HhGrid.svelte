@@ -8,6 +8,7 @@
 	 */
 	import { deserialize } from '$app/forms';
 	import { toast } from '$lib/components/ui/toast.svelte';
+	import { stickyCol } from '$lib/actions/stickyCol';
 	import SegmentedControl from '$lib/components/ui/SegmentedControl.svelte';
 	import { cellMap, plannedAmount } from '$lib/household/calc';
 	import {
@@ -302,6 +303,7 @@
 			aria-label="월별 입력 시트 (가로로 넘겨 보기)"
 			tabindex="-1"
 			bind:this={scroller}
+			use:stickyCol
 		>
 			<table bind:this={tbl} class="sheet">
 				<thead>
@@ -509,7 +511,16 @@
 		border-right: 1px solid var(--color-line);
 	}
 	thead .rh {
-		z-index: 2;
+		z-index: 4;
+	}
+	/* t512: 옆으로 밀렸을 때만 고정 열 경계 그림자 */
+	.rh,
+	.grp th {
+		transition: box-shadow 0.15s ease;
+	}
+	.scroll:global([data-scrolled]) .rh,
+	.scroll:global([data-scrolled]) .grp th {
+		box-shadow: 6px 0 10px -6px rgb(0 0 0 / 0.28);
 	}
 	.nm {
 		display: block;
@@ -540,6 +551,7 @@
 		background: var(--color-surface-2);
 		position: sticky;
 		left: 0;
+		z-index: 1;
 	}
 	td.now {
 		background: color-mix(in srgb, var(--color-accent) 5%, var(--color-surface));

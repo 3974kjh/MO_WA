@@ -1,6 +1,8 @@
 <script lang="ts">
 	import ContextChip, { type ChipGroup } from '$lib/components/ui/ContextChip.svelte';
 	import { upDownClass } from '$lib/format/updown';
+	import { stickyCol } from '$lib/actions/stickyCol';
+	import '$lib/styles/sticky-col.css';
 	/**
 	 * FE-11 `/stocks` 보드(시안 design/screens/stocks.html, DS §7-15). 표시 전용 — 관심 종목 추가·삭제 없음.
 	 * PC ≥1024 표(행 전체 클릭 + 이름 링크) / 640~1023 카드 2열 / <640 카드 1열(카드 전체 링크).
@@ -175,7 +177,7 @@
 			<EmptyState title="검색 결과가 없어요" desc="다른 이름이나 코드로 찾아보세요." />
 		</div>
 	{:else}
-		<div class="tw">
+		<div class="tw mw-sc" use:stickyCol>
 			<table class="tbl">
 				<thead>
 					<tr>
@@ -468,6 +470,8 @@
 	}
 	.tw {
 		overflow-x: auto;
+		--mw-sc-head: var(--color-surface);
+		--mw-sc-hover: var(--color-surface-2);
 	}
 	.tbl {
 		width: 100%;
@@ -556,6 +560,12 @@
 		.px {
 			grid-column: auto;
 			display: block;
+		}
+		/* t512: 카드형(<1024)에서는 첫 열 고정을 풀고 카드 머리로 */
+		.tw tbody > tr > .nm-c {
+			position: static;
+			background-color: transparent;
+			box-shadow: none;
 		}
 		.nm::after {
 			content: '';

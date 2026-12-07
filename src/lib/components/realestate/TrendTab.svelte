@@ -1,5 +1,6 @@
 <script lang="ts">
 	import ScrollBox from '$lib/components/ui/ScrollBox.svelte';
+	import { stickyCol } from '$lib/actions/stickyCol';
 	/**
 	 * 시세 동향 탭: 출처(부동산원·KB) · 주기(주간·월간) · 지표(매매·전세·매수우위)를 링크로 바꿔 가며 본다(주소 `?src&cad&metric`).
 	 * 위 칸: 서울·경기·인천 최근 값(크게) + 직전 값. 아래 표: 지역 × 최근 기준일(최신 먼저). 색은 회색과 강조색 하나만.
@@ -50,7 +51,10 @@
 	let pq = $state<TrendQuery | null>(null);
 	const nav = createTabNav<TrendModel | null>({
 		key: () => trendHref(base, query),
-		data: () => trend
+		data: () => trend,
+		id: 'trend',
+		// t514: 시세 동향 조합은 부모 탭(얕은 이동일 수 있음) 안이라 받은 주소를 믿을 수 없어 예전처럼 캐시 먼저 + 다시 받기
+		freshMs: 0
 	});
 	let aq = $derived(nav.pending || nav.failed ? (pq ?? query) : query);
 	let vtrend = $derived(nav.pending ? nav.cachedView : trend);
@@ -190,31 +194,33 @@
 		{/if}
 
 		<Card flush>
-			<ScrollBox label="시세 추이 표">
-				<table data-testid="re-trend-table">
-					<caption class="sr-only">지역별 {unitNote}, 최근 기준일부터</caption>
-					<thead>
-						<tr>
-							<th scope="col" class="rg">지역</th>
-							{#each vtrend.columns as c, i (c.asOf)}
-								<th scope="col" class="num" class:cur={i === 0}>{shortDay(c.asOf)}</th>
-							{/each}
-						</tr>
-					</thead>
-					<tbody>
-						{#each vtrend.rows as r (r.region)}
-							<tr class:sido={r.sido}>
-								<th scope="row" class="rg">{r.region}</th>
-								{#each r.cells as v, i (i)}
-									<td class="num {ud(v)}" class:cur={i === 0}
-										>{formatTrendValue(query.metric, v)}</td
-									>
+			<div class="sc-host" use:stickyCol>
+				<ScrollBox label="시세 추이 표">
+					<table data-testid="re-trend-table">
+						<caption class="sr-only">지역별 {unitNote}, 최근 기준일부터</caption>
+						<thead>
+							<tr>
+								<th scope="col" class="rg">지역</th>
+								{#each vtrend.columns as c, i (c.asOf)}
+									<th scope="col" class="num" class:cur={i === 0}>{shortDay(c.asOf)}</th>
 								{/each}
 							</tr>
-						{/each}
-					</tbody>
-				</table>
-			</ScrollBox>
+						</thead>
+						<tbody>
+							{#each vtrend.rows as r (r.region)}
+								<tr class:sido={r.sido}>
+									<th scope="row" class="rg">{r.region}</th>
+									{#each r.cells as v, i (i)}
+										<td class="num {ud(v)}" class:cur={i === 0}
+											>{formatTrendValue(query.metric, v)}</td
+										>
+									{/each}
+								</tr>
+							{/each}
+						</tbody>
+					</table>
+				</ScrollBox>
+			</div>
 		</Card>
 
 		{#if vtrend.links.length}
@@ -337,9 +343,19 @@
 		background: var(--color-surface);
 		font-weight: 500;
 		min-width: 112px;
+		z-index: 1;
+		transition: box-shadow 0.15s ease;
 	}
+	/* t512: 머리 교차 칸(위 sticky + 왼쪽 sticky)이 가장 위 */
 	thead th.rg {
 		background: var(--color-surface-2);
+		z-index: 4;
+	}
+	/* 옆으로 밀렸을 때만 고정 열 오른쪽 경계 그림자 */
+	.sc-host :global(.mw-sbx-in[data-scrolled] th.rg) {
+		box-shadow:
+			inset -1px 0 0 var(--color-line),
+			6px 0 10px -6px rgb(0 0 0 / 0.28);
 	}
 	tbody tr:last-child th,
 	tbody tr:last-child td {

@@ -5,12 +5,20 @@
 	 */
 	import { resolve } from '$app/paths';
 	import LogOut from '@lucide/svelte/icons/log-out';
+	import ExternalLink from '@lucide/svelte/icons/external-link';
 	import Sheet from '$lib/components/ui/Sheet.svelte';
 	import ThemeIcon from '$lib/components/theme/ThemeIcon.svelte';
 	import { THEME_LABEL } from '$lib/theme/theme';
 	import { themeState } from '$lib/theme/themeState.svelte';
 	import NavItem from './NavItem.svelte';
-	import { ACCOUNT_NAV, INVEST_NAV, LOGOUT_PATH, SOON_NAV, type SectionId } from './nav';
+	import {
+		ACCOUNT_NAV,
+		DEV_DOCS_URL,
+		INVEST_NAV,
+		LOGOUT_PATH,
+		SOON_NAV,
+		type SectionId
+	} from './nav';
 
 	let {
 		open,
@@ -46,6 +54,18 @@
 				<span>로그아웃</span>
 			</button>
 		</form>
+		<!-- eslint-disable svelte/no-navigation-without-resolve -- 앱 밖 외부 주소(개발 문서, 새 탭) -->
+		<a
+			class="docs"
+			href={DEV_DOCS_URL}
+			target="_blank"
+			rel="noopener noreferrer"
+			data-testid="dev-docs-more"
+			onclick={onclose}
+			aria-label="개발 문서 (새 탭에서 열림)"
+			><span>개발 문서</span><ExternalLink size={14} strokeWidth={1.8} aria-hidden="true" /></a
+		>
+		<!-- eslint-enable svelte/no-navigation-without-resolve -->
 	</nav>
 </Sheet>
 
@@ -81,6 +101,26 @@
 	}
 	form {
 		margin: 0;
+	}
+	/* t513: 맨 아래 은은한 보조 링크(새 탭) */
+	.docs {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		margin-top: 6px;
+		padding: 10px;
+		min-height: 44px;
+		border-top: 1px solid var(--color-line);
+		color: var(--color-subtle);
+		font-size: var(--text-sm);
+		text-decoration: none;
+	}
+	.docs:hover {
+		color: var(--color-muted);
+		text-decoration: none;
+	}
+	.docs :global(svg) {
+		flex: none;
 	}
 	.row :global(svg) {
 		color: var(--color-muted);

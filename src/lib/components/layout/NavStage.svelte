@@ -193,10 +193,15 @@
 	.stage.with-ov {
 		position: relative;
 	}
+	/* t514: 보이는 본문 영역만 덮는다(오버레이와 같은 자리). 상단바·사이드바·하단 탭은 덮지 않아 계속 눌린다 */
 	.scrim {
-		position: absolute;
-		inset: 0;
-		z-index: 5;
+		position: fixed;
+		top: calc(var(--size-topbar) + var(--safe-top));
+		left: var(--size-sidebar);
+		right: 0;
+		bottom: 0;
+		/* t514: 본문 sticky 층(탭 줄·조건 칩·목차·고정 열)까지 덮는다(오버레이 47 바로 아래) */
+		z-index: 46;
 		background: color-mix(in srgb, var(--color-canvas) 64%, transparent);
 		animation: nv-dim 200ms var(--ease-out) both;
 	}
@@ -212,6 +217,17 @@
 	@keyframes nv-undim {
 		to {
 			opacity: 0;
+		}
+	}
+	@media (max-width: 1023px) {
+		.scrim {
+			left: var(--size-sidebar-rail);
+		}
+	}
+	@media (max-width: 639px) {
+		.scrim {
+			top: calc(var(--size-topbar-m) + var(--safe-top));
+			left: 0;
 		}
 	}
 	@media (prefers-reduced-motion: reduce) {

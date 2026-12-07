@@ -33,6 +33,8 @@ declare global {
 			realestate?: { sel: string | null; noC?: boolean };
 			/** PPMB-48 선택 창이 열린 동안 쌓은 얕은 항목(뒤로 가기 = 취소) */
 			mwPicker?: string;
+			/** t514 탭 얕은 이동: 탭 줄 id → 캐시로 보이는 탭 키(서버에 다시 묻지 않은 탭) */
+			mwTab?: Record<string, string>;
 		}
 		interface Platform {
 			env: Env;

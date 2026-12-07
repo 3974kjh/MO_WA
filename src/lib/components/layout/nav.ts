@@ -85,6 +85,8 @@ export const ALL_NAV: NavEntry[] = [...PRIMARY_NAV, ...INVEST_NAV, ...SOON_NAV, 
  * 셸·더보기 시트·홈이 모두 이 값을 쓴다. `/`의 위치와 무관하게 어느 화면에서도 같은 경로다.
  */
 export const LOGOUT_PATH = '/logout' as const;
+/** t513 개발 문서(외부, 새 탭) — 로그인 뒤 화면(사이드바 맨 아래·더보기 맨 아래·설정)에만 */
+export const DEV_DOCS_URL = 'https://3974kjh.github.io/finance-dashboard/' as const;
 
 /** 경로 → 현재 섹션. 상세 경로(/briefings/2026-11-20)도 상위 섹션으로 본다. */
 export function sectionFromPath(pathname: string): SectionId | null {

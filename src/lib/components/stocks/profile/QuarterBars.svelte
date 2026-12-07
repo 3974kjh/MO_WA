@@ -8,6 +8,8 @@
 	import { observeWidth } from '$lib/charts/observeWidth';
 	import Delta from '$lib/components/ui/Delta.svelte';
 	import type { FinancialTable } from '$lib/stocks/profile';
+	import { stickyCol } from '$lib/actions/stickyCol';
+	import '$lib/styles/sticky-col.css';
 
 	let { table }: { table: FinancialTable } = $props();
 
@@ -100,7 +102,7 @@
 		aria-expanded={showTable}
 		onclick={() => (showTable = !showTable)}>{showTable ? '표 닫기' : '표로 보기'}</button
 	>
-	<div class={showTable ? 'tw' : 'sr-only'}>
+	<div class={showTable ? 'tw mw-sc' : 'sr-only'} use:stickyCol>
 		<table class={showTable ? 'ft text-sm' : undefined}>
 			<thead
 				><tr
@@ -191,6 +193,7 @@
 	}
 	.tw {
 		overflow-x: auto;
+		--mw-sc-head: var(--color-surface);
 	}
 	.ft {
 		width: 100%;
@@ -204,7 +207,11 @@
 		text-align: right;
 		white-space: nowrap;
 	}
+	.ft th[scope='col']:first-child {
+		text-align: left;
+	}
 	.ft th[scope='row'] {
+		padding-right: 10px;
 		text-align: left;
 		font-weight: 500;
 	}

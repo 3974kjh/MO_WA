@@ -3,7 +3,7 @@
 	 * 표 (FE-02, DS §7-3, H §3)
 	 * - PC: 헤더 고정, 숫자 우측 정렬 + tabular-nums, 행 호버
 	 * - 모바일(<640): mobile='auto'면 열 ≥5 & 행 ≤10 → 카드형(data-label 자동), 아니면 가로 스크롤 + 첫 열 고정 + 우측 스크롤 힌트
-	 * - PC(≥640): nowrap이면 칸 줄바꿈 없이 가로 스크롤(열이 많아 칸이 글자 단위로 꺾이는 것을 막는다). 첫 열 고정은 stickyFirst와 함께 쓴다
+	 * - PC(≥640): nowrap이면 칸 줄바꿈 없이 가로 스크롤(열이 많아 칸이 글자 단위로 꺾이는 것을 막는다). 첫 열 고정은 stickyFirst(t512 기본 켬)
 	 * - 행 클릭: tabindex=0 + Enter
 	 * - fit(t508): ≥640에서도 표가 감싸는 칸보다 넓어지면(가로 스크롤이 생기면) 카드 격자(2열)로 바꾼다.
 	 *   표일 때 잰 원래 폭이 다시 들어가면 표로 돌아온다. 숫자 위주 열이 많은 표(포트폴리오)용
@@ -17,7 +17,7 @@
 		columns,
 		rows,
 		mobile = 'auto',
-		stickyFirst = false,
+		stickyFirst = true,
 		nowrap = false,
 		fit = false,
 		caption,
@@ -51,6 +51,8 @@
 	let canScrollRight = $state(false);
 	/** fit: 지금 카드 격자인지 + 표일 때 잰 원래 폭 */
 	let squeeze = $state(false);
+	/** t512: 옆으로 밀렸는지 — 고정 첫 칸 오른쪽 경계 그림자를 이때만 */
+	let scrolled = $state(false);
 	let natural = 0;
 
 	function updateHint() {
@@ -61,6 +63,7 @@
 				if (natural > wrap.clientWidth + 1 && wrap.clientWidth > 0) squeeze = true;
 			} else if (wrap.clientWidth >= natural) squeeze = false;
 		}
+		scrolled = Math.abs(wrap.scrollLeft) > 1;
 		canScrollRight = wrap.scrollLeft + wrap.clientWidth < wrap.scrollWidth - 1;
 	}
 
@@ -99,7 +102,12 @@
 	data-mode={mode}
 	data-nowrap={nowrap ? '' : undefined}
 >
-	<div class="tbl-wrap table-wrap" bind:this={wrap} onscroll={updateHint}>
+	<div
+		class="tbl-wrap table-wrap"
+		bind:this={wrap}
+		onscroll={updateHint}
+		data-scrolled={scrolled ? '' : undefined}
+	>
 		<table
 			class="tbl table {mode}"
 			class:sticky-first={stickyFirst && !squeeze}
@@ -248,11 +256,18 @@
 		left: 0;
 		z-index: 1;
 		background: var(--color-surface);
-		box-shadow: 1px 0 0 var(--color-line);
+		transition: box-shadow 0.15s ease;
 	}
 	.sticky-first th:first-child {
 		background: var(--color-surface-2);
-		z-index: 2;
+		z-index: 3;
+	}
+	/* t512: 밀렸을 때만 고정 칸 오른쪽 1px 선 + 옅은 그림자 */
+	.tbl-wrap[data-scrolled] .sticky-first :is(th, td):first-child,
+	.tbl-wrap[data-scrolled] .sticky-m :is(th, td):first-child {
+		box-shadow:
+			inset -1px 0 0 var(--color-line),
+			6px 0 10px -6px rgb(0 0 0 / 0.28);
 	}
 	.sticky-first tbody tr:hover td:first-child {
 		background: var(--color-surface-2);
@@ -336,11 +351,10 @@
 			left: 0;
 			z-index: 1;
 			background: var(--color-surface);
-			box-shadow: 1px 0 0 var(--color-line);
 		}
 		.sticky-m th:first-child {
 			background: var(--color-surface-2);
-			z-index: 2;
+			z-index: 3;
 		}
 		.scroll th,
 		.scroll td {

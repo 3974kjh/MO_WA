@@ -151,3 +151,12 @@ describe('NavLoading 렌더·접근성', () => {
 		expect(document.querySelector('[class*="dark:"]')).toBeNull();
 	});
 });
+
+describe('t514 NavLoading 쌓임 순서', () => {
+	it('본문 sticky 층(탭 줄 6·목차 40·조건 칩 45)보다 위, 하단 탭(50)·시트(60)보다 아래', () => {
+		render(NavLoading, { name: '종목', step: 's', percent: 10 });
+		const z = Number(getComputedStyle(document.querySelector<HTMLElement>('.wrap')!).zIndex);
+		expect(z).toBeGreaterThan(45);
+		expect(z).toBeLessThan(50);
+	});
+});

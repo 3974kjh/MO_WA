@@ -2,6 +2,7 @@
  * DataTable nowrap (768 포트폴리오 표 줄바꿈 후속): ≥640 에서 열이 많은 표가 칸마다 글자 단위로 꺾이지 않고
  * 가로 스크롤 + 첫 열 고정으로 보이는지. 브라우저 실제 레이아웃으로 잰다.
  */
+import '../../../app.css';
 import { afterEach, describe, expect, it } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { page } from 'vitest/browser';
@@ -123,5 +124,46 @@ describe('DataTable fit (t508)', () => {
 		const wrap = host.querySelector<HTMLElement>('.tbl-wrap')!;
 		expect(host.querySelector('table')!.classList.contains('fit')).toBe(false);
 		expect(wrap.scrollWidth).toBeGreaterThan(wrap.clientWidth);
+	});
+});
+
+describe('DataTable 첫 열 고정 기본값 (t512)', () => {
+	const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+	it('≥640: stickyFirst를 주지 않아도 첫 열(머리 포함)이 고정되고 배경이 불투명', async () => {
+		await page.viewport(768, 900);
+		const { host } = mount({ nowrap: true });
+		const td = host.querySelector<HTMLElement>('tbody tr:first-child td:first-child')!;
+		const th = host.querySelector<HTMLElement>('thead th:first-child')!;
+		expect(getComputedStyle(td).position).toBe('sticky');
+		expect(getComputedStyle(th).left).toBe('0px');
+		expect(Number(getComputedStyle(th).zIndex)).toBeGreaterThan(
+			Number(getComputedStyle(td).zIndex)
+		);
+		for (const c of [td, th])
+			expect(getComputedStyle(c).backgroundColor).not.toMatch(/rgba\(.*, 0\)|transparent/);
+	});
+	it('경계 그림자는 옆으로 밀렸을 때만', async () => {
+		await page.viewport(768, 900);
+		const { host } = mount({ nowrap: true });
+		const wrap = host.querySelector<HTMLElement>('.tbl-wrap')!;
+		const td = host.querySelector<HTMLElement>('tbody tr:first-child td:first-child')!;
+		expect(getComputedStyle(td).boxShadow).toBe('none');
+		wrap.scrollLeft = 80;
+		wrap.dispatchEvent(new Event('scroll'));
+		await frame();
+		expect(wrap.hasAttribute('data-scrolled')).toBe(true);
+		expect(getComputedStyle(td).boxShadow).not.toBe('none');
+		wrap.scrollLeft = 0;
+		wrap.dispatchEvent(new Event('scroll'));
+		await frame();
+		expect(wrap.hasAttribute('data-scrolled')).toBe(false);
+	});
+	it('fit으로 카드가 되면 고정하지 않는다', async () => {
+		await page.viewport(1280, 900);
+		const { host } = mount({ nowrap: true, fit: true });
+		const table = host.querySelector<HTMLElement>('table')!;
+		await expect.poll(() => table.classList.contains('fit'), { timeout: 2000 }).toBe(true);
+		const td = host.querySelector<HTMLElement>('tbody tr:first-child td:first-child')!;
+		expect(getComputedStyle(td).position).not.toBe('sticky');
 	});
 });

@@ -42,19 +42,22 @@
 	let { data }: { data: PageData } = $props();
 	let tab = $derived(data.query.tab);
 	/** t484: 탭을 누르면 활성 표시·패널을 먼저 바꾸고 서버 load 동안 진행 표시(이미 본 탭은 캐시로 바로) */
-	const nav = createTabNav<PageData>({ key: () => data.query.tab, data: () => data });
-	/** 패널이 그릴 자료·탭: 진행 중이면 그 탭의 캐시, 아니면 지금 자료 */
-	let vd = $derived(nav.cachedView ?? data);
-	let vt = $derived((nav.pending as RealestateTab | null) ?? tab);
+	const nav = createTabNav<PageData>({ key: () => data.query.tab, data: () => data, id: 're' });
+	/** 패널이 그릴 자료·탭: 진행 중·얕은 이동(t514: 신선한 캐시 탭은 다시 받지 않음)이면 그 탭의 캐시, 아니면 지금 자료 */
+	let vd = $derived(nav.view);
+	let vt = $derived(nav.viewKey as RealestateTab);
 	/** 이 history 항목에서 화면이 바꾼 상태(없으면 서버가 렌더한 주소 그대로) */
 	let st = $derived(page.state.realestate);
 	let selq = $derived.by(() => {
-		const fromUrl = parseRealestateSel(page.url.searchParams);
+		// t514: 얕게 보는 캐시 탭이면 그 탭 주소(주소창)의 sel
+		const fromUrl = parseRealestateSel(
+			vt !== tab ? new URL(location.href).searchParams : page.url.searchParams
+		);
 		// 화면이 한 번이라도 고쳐 쓴 항목은 도착(go)을 이미 처리했다 → 뒤로 와도 다시 재생하지 않는다
 		return st ? { sel: st.sel, go: false } : fromUrl;
 	});
 	/** 옛 딥링크 ?c=(점수 근거 시트). 시트를 닫았으면 이 항목에선 다시 열지 않는다 */
-	let cq = $derived(st?.noC ? null : data.query.c);
+	let cq = $derived(st?.noC ? null : vd.query.c);
 	/**
 	 * 지도 탭이 처음 고를 단지. 화면이 고쳐 쓴 항목(st)은 그 선택만 따른다 — 해제(sel=null)한 뒤 떠났다 뒤로 와도
 	 * 옛 딥링크 ?c=로 되살아나지 않는다(리뷰 Nit-D).
@@ -92,9 +95,10 @@
 		};
 		// 지도 탭의 c는 '처음 고를 단지'일 뿐: 화면이 선택을 바꾸면(해제 포함) 주소에서 c를 지워
 		// 새로고침·공유 주소가 화면 선택(sel)과 같게 한다(리뷰 Nit-F)
-		const mapSelChange = tab === 'map' && patch.sel !== undefined;
+		const mapSelChange = vt === 'map' && patch.sel !== undefined;
 		if (patch.noC || st?.noC || mapSelChange) next.noC = true;
-		const u = new URL(page.url);
+		// t514: 캐시 탭을 얕게 보는 중이면 page.url은 마지막으로 받은 다른 탭 주소 → 지금 주소창(그 탭 자료의 주소)에서 시작
+		const u = new URL(vt !== tab ? location.href : page.url);
 		if (next.sel) u.searchParams.set('sel', next.sel);
 		else u.searchParams.delete('sel');
 		u.searchParams.delete('go');
@@ -104,7 +108,7 @@
 	}
 	/** 이 항목 주소의 sel이 쓸 수 없는 값(형식 밖·이 목록에 없는 단지)이거나 짝 없는 go가 남았는지(Nit-C) */
 	function staleSelInUrl(): boolean {
-		if (st || data.error || (tab !== 'watch' && tab !== 'map')) return false;
+		if (st || data.error || vt !== tab || (tab !== 'watch' && tab !== 'map')) return false;
 		const sp = page.url.searchParams;
 		const raw = sp.get('sel');
 		if (raw !== null && (!selq.sel || !data.items.some((i) => i.id === selq.sel))) return true;
@@ -125,7 +129,7 @@
 	const syncSel = (id: string | null) => writeState({ sel: id });
 	/** 옛 딥링크(?c=)로 연 점수 시트를 닫음: 주소에서 c를 지운다(새로고침·뒤로에 다시 안 열림) */
 	function closeLegacySheet() {
-		if (data.query.c && !st?.noC) writeState({ noC: true });
+		if (vd.query.c && !st?.noC) writeState({ noC: true });
 	}
 
 	const SUBS_EMPTY = {
@@ -172,6 +176,7 @@
 		<a
 			href={tabHref(t.id)}
 			aria-current={nav.activeKey === t.id ? 'page' : undefined}
+			data-sveltekit-preload-data={nav.fresh(t.id) ? 'off' : undefined}
 			onclick={(e) => {
 				if (!isPlainClick(e)) return;
 				e.preventDefault();

@@ -62,7 +62,8 @@
 		align-items: center;
 		justify-content: center;
 		pointer-events: none;
-		z-index: 6;
+		/* t514: 본문 안 sticky 층(탭 줄 6·고정 열 4·목차 40·조건 칩 45)보다 항상 위, 시트(60~)·하단 탭(50)·토스트보다는 아래 */
+		z-index: 47;
 		animation: nl-fade 200ms var(--ease-out) both;
 	}
 	/* 보이는 본문 영역(상단바 아래·사이드바 옆·하단 탭 위)의 가운데. 레일(640~1023)은 72, 모바일은 상단바 52 + 하단 탭 */

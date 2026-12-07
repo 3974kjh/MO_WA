@@ -6,7 +6,11 @@ import { render } from 'vitest-browser-svelte';
 import type { SanitizedHtml } from '$lib/markdown/types';
 import Page from './+page.svelte';
 
-vi.mock('$app/navigation', () => ({ goto: vi.fn(async () => {}) }));
+vi.mock('$app/navigation', () => ({
+	goto: vi.fn(async () => {}),
+	pushState: vi.fn(),
+	replaceState: vi.fn()
+}));
 vi.mock('$app/state', () => ({
 	page: { url: new URL('http://localhost/realestate/briefs/2026-12-01/daily'), state: {} }
 }));

@@ -13,12 +13,14 @@
 	import Ellipsis from '@lucide/svelte/icons/ellipsis';
 	import MoWaLogo from '$lib/components/brand/MoWaLogo.svelte';
 	import LogOut from '@lucide/svelte/icons/log-out';
+	import ExternalLink from '@lucide/svelte/icons/external-link';
 	import NavInvest from './NavInvest.svelte';
 	import NavItem from './NavItem.svelte';
 	import TopBar from './TopBar.svelte';
 	import {
 		ACCOUNT_NAV,
 		ALL_NAV,
+		DEV_DOCS_URL,
 		LOGOUT_PATH,
 		PRIMARY_NAV,
 		SOON_NAV,
@@ -118,6 +120,22 @@
 			</button>
 		</form>
 		{#if userEmail}<div class="account t" title={userEmail}>{userEmail}</div>{/if}
+		<!-- eslint-disable svelte/no-navigation-without-resolve -- 앱 밖 외부 주소(개발 문서, 새 탭) -->
+		<a
+			class="docs"
+			href={DEV_DOCS_URL}
+			target="_blank"
+			rel="noopener noreferrer"
+			title="개발 문서 (새 탭)"
+			aria-label="개발 문서 (새 탭에서 열림)"
+			data-testid="dev-docs-side"
+			><span class="t">개발 문서</span><ExternalLink
+				size={14}
+				strokeWidth={1.8}
+				aria-hidden="true"
+			/></a
+		>
+		<!-- eslint-enable svelte/no-navigation-without-resolve -->
 	</div>
 </aside>
 
@@ -245,6 +263,20 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
+	/* t513: 맨 아래 은은한 보조 링크 */
+	.docs {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		padding: 8px 10px;
+		border-radius: var(--radius-sm);
+		color: var(--color-subtle);
+		font-size: var(--text-xs);
+	}
+	.docs:hover {
+		color: var(--color-muted);
+		text-decoration: none;
+	}
 	.main-col {
 		margin-left: var(--size-sidebar);
 		min-height: 100dvh;
@@ -290,7 +322,8 @@
 			clip: rect(0 0 0 0);
 			white-space: nowrap;
 		}
-		.logout {
+		.logout,
+		.docs {
 			justify-content: center;
 			padding: 10px;
 		}

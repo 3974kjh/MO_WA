@@ -338,3 +338,40 @@ describe('오버레이 단계(t506)', () => {
 		expect(p.state).toEqual(IDLE_STATE);
 	});
 });
+
+describe('t514 늦게 불린 완료는 로딩을 새로 띄우지 않는다(이중 표시 방지)', () => {
+	function lateSetup() {
+		let t = 0;
+		const seen: NavProgressState[] = [];
+		const p = createNavProgress({ onChange: (s) => seen.push(s), now: () => t });
+		return { p, seen, at: (ms: number) => (t = ms) };
+	}
+	it('틱이 돌기 전에 0.18초를 넘겨 끝나도(새 화면 그리기로 늦음) 카드가 새로 뜨지 않는다', () => {
+		const { p, seen, at } = lateSetup();
+		p.begin('/a');
+		at(SHOW_DELAY_MS + 40);
+		p.received();
+		p.finish();
+		expect(p.state).toEqual(IDLE_STATE);
+		expect(seen.some((s) => s.visible)).toBe(false);
+	});
+	it('0.4초를 넘겨 끝나도 아직 안 뜬 오버레이는 새로 띄우지 않는다', () => {
+		const { p, seen, at } = lateSetup();
+		p.begin('/a');
+		at(OVERLAY_DELAY_MS + 200);
+		p.finish();
+		vi.advanceTimersByTime(5000);
+		expect(seen.some((s) => s.overlay || s.visible)).toBe(false);
+		expect(p.state).toEqual(IDLE_STATE);
+	});
+	it('카드가 실제로 보이던 중이면 오버레이로 바꾸지 않고 카드 완료만 한다', () => {
+		const { p, at } = lateSetup();
+		p.begin('/a');
+		at(SHOW_DELAY_MS + 10);
+		vi.advanceTimersByTime(60); // 틱: 카드 보임
+		expect(p.state).toMatchObject({ visible: true, overlay: false });
+		at(OVERLAY_DELAY_MS + 300);
+		p.finish();
+		expect(p.state).toMatchObject({ phase: 'done', overlay: false, visible: true });
+	});
+});

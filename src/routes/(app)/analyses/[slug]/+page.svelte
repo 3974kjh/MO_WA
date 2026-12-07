@@ -64,7 +64,7 @@
 
 <svelte:head><title>{r.title} · MO_WA</title></svelte:head>
 
-<article class="detail" data-testid="analysis-detail" data-mode={data.mode}>
+<article class="detail" data-testid="analysis-detail" data-mode={modeNav.viewKey.split('|')[1]}>
 	<header class="head">
 		<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- load가 만든 /stocks 경로 -->
 		<a class="back" href={data.backHref} data-testid="analysis-back">{data.backLabel}</a>

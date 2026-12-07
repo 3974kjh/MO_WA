@@ -1,0 +1,26 @@
+/*
+ * t512 표 첫 열(항목명·종목명·지역 등) 고정 — 가로 스크롤 상자(.mw-sc)에 붙인다.
+ *  - 첫 칸은 sticky left 0, 불투명 배경(행 배경과 같게: --mw-sc-bg, 머리 --mw-sc-head, 호버 --mw-sc-hover)
+ *  - 머리 교차 칸이 위(z 4): 세로 스크롤 상자(thead sticky top, z 2)와 함께 써도 첫 칸 머리가 가장 위
+ *  - 밀렸을 때만(data-scrolled, actions/stickyCol) 오른쪽 1px 선 + 옅은 그림자
+ *  - 카드로 바뀌는 표(DataTable fit·모바일 카드형)에는 붙이지 않는다
+ */
+.mw-sc :is(thead, tbody, tfoot) > tr > :first-child {
+	position: sticky;
+	left: 0;
+	z-index: 1;
+	background-color: var(--mw-sc-bg, var(--color-surface));
+	transition: box-shadow 0.15s ease;
+}
+.mw-sc thead > tr > :first-child {
+	z-index: 4;
+	background-color: var(--mw-sc-head, var(--color-surface-2));
+}
+.mw-sc tbody > tr:hover > :first-child {
+	background-color: var(--mw-sc-hover, var(--mw-sc-bg, var(--color-surface)));
+}
+.mw-sc[data-scrolled] :is(thead, tbody, tfoot) > tr > :first-child {
+	box-shadow:
+		inset -1px 0 0 var(--color-line),
+		6px 0 10px -6px rgb(0 0 0 / 0.28);
+}

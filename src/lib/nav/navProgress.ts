@@ -209,10 +209,11 @@ export function createNavProgress({
 			if (!state.active || state.phase === 'done') return;
 			clearTimers();
 			const t = now();
-			const visible = state.visible || t - startAt >= SHOW_DELAY_MS;
-			// 보이지 않던 짧은 이동은 흔적 없이 끝낸다.
-			if (!visible) return reset();
-			const overlay = state.overlay || t - startAt >= OVERLAY_DELAY_MS;
+			// t514: 완료 시점에 '지금까지 지난 시간'으로 패널·오버레이를 새로 켜지 않는다. 실제로 이미 보인 것만 마무리한다.
+			// (예전: 틱(60ms) 사이·새 화면 그리기로 늦게 불린 finish가 0.18/0.4초를 넘겼다며 카드·오버레이를 새로 띄워
+			//  새 화면이 그려진 뒤에 로딩이 다시 뜨고 사라지는 이중 표시가 났다)
+			if (!state.visible) return reset();
+			const overlay = state.overlay;
 			if (!overlay) {
 				set({ ...state, visible: true, phase: 'done', percent: 100, step: 2 });
 				holdTimer = setTimeout(reset, FINISH_HOLD_MS);

@@ -11,6 +11,8 @@
 	import { uniqueValues } from '$lib/format/unique';
 	import StockNameLink from '$lib/components/stocks/StockNameLink.svelte';
 	import { onMount } from 'svelte';
+	import { stickyCol } from '$lib/actions/stickyCol';
+	import '$lib/styles/sticky-col.css';
 	import { resolve } from '$app/paths';
 	import type { PageData } from './$types';
 	import Badge from '$lib/components/ui/Badge.svelte';
@@ -657,7 +659,7 @@
 		{:else if held.length === 0}
 			<div class="pad"><EmptyState icon="💼" title="아직 보유 종목이 없어요" /></div>
 		{:else}
-			<div class="tbl-wrap">
+			<div class="tbl-wrap mw-sc" use:stickyCol>
 				<table class="tbl" data-testid="home-holdings">
 					<thead>
 						<tr>
@@ -1287,6 +1289,7 @@
 	.tbl-wrap {
 		overflow-x: auto;
 		margin-top: 8px;
+		--mw-sc-head: var(--color-surface);
 	}
 	.tbl {
 		width: 100%;

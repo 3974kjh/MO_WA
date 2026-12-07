@@ -63,7 +63,12 @@
 
 <svelte:head><title>{formatBriefingDate(b.report_date)} 부동산 브리핑 · MO_WA</title></svelte:head>
 
-<article class="detail" data-testid="re-brief-detail" data-mode={data.mode} data-slug={b.slug}>
+<article
+	class="detail"
+	data-testid="re-brief-detail"
+	data-mode={modeNav.viewKey.split('|')[1]}
+	data-slug={b.slug}
+>
 	<header class="head">
 		<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolve('/(app)/realestate')에 ?tab만 붙인 주소 -->
 		<a class="back text-sm" href={listHref}>← 부동산 브리핑 목록</a>

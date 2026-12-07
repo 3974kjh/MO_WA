@@ -22,7 +22,11 @@ const pageMock = vi.hoisted(() => ({
 // afterNavigate: 실제 SvelteKit처럼 마운트 직후(첫 이동 완료) 한 번 부른다
 vi.mock('$app/navigation', async () => {
 	const { onMount } = await import('svelte');
-	return { ...nav, afterNavigate: (fn: () => void) => onMount(() => fn()) };
+	return {
+		...nav,
+		pushState: vi.fn(),
+		afterNavigate: (fn: () => void) => onMount(() => fn())
+	};
 });
 vi.mock('$app/state', () => ({ page: pageMock }));
 const at = (search: string) => {

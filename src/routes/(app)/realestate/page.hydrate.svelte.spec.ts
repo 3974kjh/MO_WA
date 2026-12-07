@@ -26,6 +26,7 @@ vi.mock('$app/navigation', async () => {
 		replaceState: (u: string, s: App.PageState) => nav.replaceState(u, s),
 		invalidateAll: nav.invalidateAll,
 		goto: nav.goto,
+		pushState: vi.fn(),
 		// SvelteKit처럼 마운트 때 등록만 하고, 부르는 것은 하드로드 흉내(hydrate)가 한다
 		afterNavigate: (fn: () => void) =>
 			onMount(() => {

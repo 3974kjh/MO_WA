@@ -8,6 +8,8 @@
 	import { onMount } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
+	import ExternalLink from '@lucide/svelte/icons/external-link';
+	import { DEV_DOCS_URL } from '$lib/components/layout/nav';
 	import type { SubmitFunction } from '@sveltejs/kit';
 	import type { ActionData, PageData } from './$types';
 	import Banner from '$lib/components/ui/Banner.svelte';
@@ -341,6 +343,23 @@
 		<p class="muted">봇이 한 일과 경고를 확인해요.</p>
 		<a class="more" href={auditHref} data-testid="audit-link">활동 기록 보기</a>
 	</Card>
+
+	<!-- t513 개발 문서(외부, 새 탭) -->
+	<Card>
+		<h2 class="mw-h2">개발 문서</h2>
+		<p class="muted">MO_WA의 화면 정의·로직·데이터 구조·운영 규칙을 정리한 문서예요.</p>
+		<!-- eslint-disable svelte/no-navigation-without-resolve -- 앱 밖 외부 주소(개발 문서, 새 탭) -->
+		<a
+			class="more ext"
+			href={DEV_DOCS_URL}
+			target="_blank"
+			rel="noopener noreferrer"
+			data-testid="dev-docs-settings"
+			aria-label="개발 문서 열기 (새 탭에서 열림)"
+			>개발 문서 열기<ExternalLink size={14} strokeWidth={1.8} aria-hidden="true" /></a
+		>
+		<!-- eslint-enable svelte/no-navigation-without-resolve -->
+	</Card>
 </section>
 
 <!-- 사용 중지 확인(N-1): 폼은 시트 안에서 대상 키가 있을 때만 존재한다. 확인 버튼이 이 폼을 제출한다. -->
@@ -567,6 +586,11 @@
 		margin-top: 8px;
 		color: var(--color-ink);
 		text-decoration: underline;
+	}
+	.ext {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
 	}
 	.confirm {
 		margin: 0;

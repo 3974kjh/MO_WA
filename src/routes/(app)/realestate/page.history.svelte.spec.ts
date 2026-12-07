@@ -19,7 +19,11 @@ const nav = vi.hoisted(() => ({
 }));
 vi.mock('$app/navigation', async () => {
 	const { onMount } = await import('svelte');
-	return { ...nav, afterNavigate: (fn: () => void) => onMount(() => fn()) };
+	return {
+		...nav,
+		pushState: vi.fn(),
+		afterNavigate: (fn: () => void) => onMount(() => fn())
+	};
 });
 vi.mock('$app/state', async () => ({ page: (await import('./history.mock.svelte')).page }));
 

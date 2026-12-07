@@ -12,6 +12,7 @@
 	import type { ReportMode, SanitizedHtml } from '$lib/markdown/types';
 	import { visualizeReport } from '$lib/markdown/visualize';
 	import { tintUpDown } from '$lib/format/updown';
+	import { stickyCol } from '$lib/actions/stickyCol';
 	import { releaseDiagrams } from '$lib/diagram/svg';
 
 	let {
@@ -69,7 +70,7 @@
 </script>
 
 <!-- 본문 안 .gloss(tabindex=0)의 클릭·키 입력을 위임으로 받는다. 본문 자체는 상호작용 요소가 아니다. -->
-<article class="report-body {className}">
+<article class="report-body {className}" use:stickyCol>
 	<!-- svelte-ignore a11y_no_static_element_interactions -->
 	<div class="body" {onclick} {onkeydown}>
 		{#key report.a}
@@ -254,6 +255,23 @@
 	/* 표 첫 열(항목 이름)은 굵게, 숫자 칸은 600 */
 	.part :global(.tbl td:first-child) {
 		font-weight: 600;
+	}
+	/* t512: 가로로 넘치는 리포트 표 — 첫 열(항목 이름) 고정, 밀렸을 때만 경계 그림자 */
+	.part :global(.tbl tr > :first-child) {
+		position: sticky;
+		left: 0;
+		z-index: 1;
+		background: var(--color-surface);
+		transition: box-shadow 0.15s ease;
+	}
+	.part :global(.tbl thead tr > :first-child) {
+		background: var(--color-surface-2);
+		z-index: 3;
+	}
+	.part :global(.tbl-wrap[data-scrolled] .tbl tr > :first-child) {
+		box-shadow:
+			inset -1px 0 0 var(--color-line),
+			6px 0 10px -6px rgb(0 0 0 / 0.28);
 	}
 	.part :global(.tbl td.num) {
 		font-weight: 600;

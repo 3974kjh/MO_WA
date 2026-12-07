@@ -78,7 +78,7 @@
 <article
 	class="detail"
 	data-testid="briefing-detail"
-	data-mode={data.mode}
+	data-mode={modeNav.viewKey.split('|')[1]}
 	data-kind={b.kind}
 	data-slug={b.slug}
 >
