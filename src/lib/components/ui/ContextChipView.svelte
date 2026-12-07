@@ -5,7 +5,7 @@
 	 * '지금 탭 · 필터'를 띄운다. 누르면 필터 요약 버튼과 같은 선택 창(PickerSheet, PPMB-48)이 열리고,
 	 * 창 안에서 고른 값은 꼬리의 적용(체크)을 눌러야 반영된다(취소·바깥·Esc·뒤로 가기 = 그대로).
 	 * - 적용: 바뀐 묶음의 onpick을 차례로 부른다. 탭(주소 이동, href 있는 묶음)이 바뀌었으면 그 이동 하나만 한다.
-	 * - 자리: styles/slots.css(--mw-chip-top · --mw-col-left). 목차는 오른쪽 아래 슬롯이라 겹치지 않는다.
+	 * - 자리: styles/slots.css(--mw-chip-top · --mw-col-left). 목차(오른쪽 위)는 data-mw-sticky로 이 칩을 재서 겹치면 그 아래로 내려간다(t510).
 	 * - 보임 판단: IntersectionObserver(페이지 스크롤 기준, 상단바 높이만큼 위를 깎음). 내부 스크롤 상자와 무관.
 	 */
 	import PickerSheet from './picker/PickerSheet.svelte';
@@ -104,6 +104,7 @@
 	bind:this={root}
 	data-testid={testid}
 	data-show={show ? 'true' : undefined}
+	data-mw-sticky={show ? 'on' : 'off'}
 	inert={!show}
 >
 	<button

@@ -1,5 +1,7 @@
 /**
- * t478 상세 본문 떠 있는 목차: 오른쪽 아래 고정, 누르면 이동, 스크롤 위치에 따라 현재 항목(aria-current) 표시.
+ * t478 상세 본문 떠 있는 목차: 누르면 이동, 스크롤 위치에 따라 현재 항목(aria-current) 표시.
+ * t509: 오른쪽 위(상단바 아래 12px). 본문(article) 오른쪽에 자리가 있으면 레일(펼친 목록), 없으면 작은 버튼.
+ * t510: [data-mw-sticky="on"] 떠 있는 조건 영역과 가로로 겹치면 그 아래 + 12px로 내려간다.
  */
 import '../../../app.css';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -50,7 +52,7 @@ describe('ReportToc', () => {
 		r.unmount();
 	});
 
-	it('PC(≥1280): 오른쪽 아래 고정 펼친 목록, 스크롤하면 현재 항목이 바뀌고 누르면 이동', async () => {
+	it('PC(≥1280): 오른쪽 위 고정 펼친 목록, 스크롤하면 현재 항목이 바뀌고 누르면 이동', async () => {
 		await page.viewport(1440, 900);
 		mountArticle();
 		const r = render(ReportToc, { items });
@@ -61,7 +63,8 @@ describe('ReportToc', () => {
 		expect(cs.position).toBe('fixed');
 		const box = nav.getBoundingClientRect();
 		expect(Math.round(innerWidth - box.right)).toBe(24);
-		expect(Math.round(innerHeight - box.bottom)).toBe(24);
+		// 상단바(60) 아래 12px
+		expect(Math.round(box.top)).toBe(72);
 		expect(currentText()).toBe('A-1. 시장');
 		// 크게 건너뛰는 스크롤(헤딩이 화면에 걸치지 않고 지나감)도 현재 항목이 바뀐다
 		window.scrollTo(0, document.getElementById('h-b')!.offsetTop + 600);
@@ -88,7 +91,7 @@ describe('ReportToc', () => {
 		r.unmount();
 	});
 
-	it('모바일: 하단 탭 위 접힌 버튼(현재 항목·n/N) → 펼침 → 고르면 닫힘, Esc는 버튼으로 초점', async () => {
+	it('모바일: 오른쪽 위 작은 접힌 버튼(진행·n/N) → 아래로 펼침 → 고르면 닫힘, Esc는 버튼으로 초점', async () => {
 		await page.viewport(390, 844);
 		mountArticle();
 		const r = render(ReportToc, { items });
@@ -100,16 +103,18 @@ describe('ReportToc', () => {
 		expect(btn.textContent).toContain('A-1. 시장');
 		const b = btn.getBoundingClientRect();
 		expect(b.height).toBeGreaterThanOrEqual(44);
-		expect(b.right).toBeLessThanOrEqual(innerWidth);
-		// 하단 탭(52px + 여백) 위
-		expect(innerHeight - b.bottom).toBeGreaterThanOrEqual(52);
+		expect(Math.round(innerWidth - b.right)).toBe(12);
+		// 모바일 상단바(52) 아래 12px, 작은 버튼(현재 항목 글은 숨김)
+		const nb = document.querySelector('[data-testid="report-toc"]')!.getBoundingClientRect();
+		expect(Math.round(nb.top)).toBe(64);
+		expect(b.width).toBeLessThanOrEqual(140);
 		await userEvent.click(btn);
 		await frame();
 		const links = [
 			...document.querySelectorAll<HTMLAnchorElement>('[data-testid="report-toc-item"]')
 		];
 		expect(links).toHaveLength(4);
-		for (const a of links) expect(a.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+		for (const a of links) expect(a.offsetHeight).toBeGreaterThanOrEqual(44);
 		expect(document.activeElement).toBe(links[0]);
 		await userEvent.keyboard('{Escape}');
 		await frame();
@@ -185,18 +190,18 @@ describe('ReportToc: 고정 너비(t481)', () => {
 		r.unmount();
 	});
 
-	it('모바일: 접힌 버튼과 펼친 목록이 같은 고정 너비, 현재 항목 글 길이와 무관', async () => {
+	it('모바일: 접힌 버튼 너비는 현재 항목 글 길이와 무관, 펼친 목록은 256 고정', async () => {
 		await page.viewport(390, 844);
 		mountArticle();
 		const r = render(ReportToc, { items: long });
 		await frame();
 		const w0 = navW();
-		expect(w0).toBe(256);
+		expect(w0).toBeLessThan(256);
 		const btn = document.querySelector('[data-testid="report-toc-toggle"]') as HTMLButtonElement;
 		expect(btn.getAttribute('title')).toBe('짧음');
 		await userEvent.click(btn);
 		await frame();
-		expect(navW()).toBe(w0);
+		expect(navW()).toBe(256);
 		document.querySelectorAll<HTMLAnchorElement>('[data-testid="report-toc-item"]')[1].click();
 		await frame();
 		const again = document.querySelector('[data-testid="report-toc-toggle"]') as HTMLButtonElement;
@@ -210,8 +215,60 @@ describe('ReportToc: 고정 너비(t481)', () => {
 		mountArticle();
 		const r = render(ReportToc, { items: long });
 		await frame();
+		await userEvent.click(document.querySelector('[data-testid="report-toc-toggle"]')!);
+		await frame();
 		expect(navW()).toBe(246);
 		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(270);
+		r.unmount();
+	});
+});
+
+describe('ReportToc: 오른쪽 위 자리(t509·t510)', () => {
+	const navBox = () =>
+		document.querySelector('[data-testid="report-toc"]')!.getBoundingClientRect();
+
+	it('본문(article) 오른쪽에 자리가 있으면 레일: 본문 오른쪽 32px, 자리가 없으면 작은 버튼', async () => {
+		await page.viewport(1440, 900);
+		mountArticle();
+		article!.style.width = '700px';
+		const r = render(ReportToc, { target: article!, props: { items } });
+		await frame();
+		const ar = article!.getBoundingClientRect();
+		expect(document.querySelector('[data-testid="report-toc-item"]')).not.toBeNull();
+		expect(Math.round(navBox().left)).toBe(Math.round(ar.right + 32));
+		// 본문이 넓어져 자리가 없으면 접힌 버튼(오른쪽 위)
+		article!.style.width = '1300px';
+		await wait(80);
+		await frame();
+		expect(document.querySelector('[data-testid="report-toc-toggle"]')).not.toBeNull();
+		expect(Math.round(innerWidth - navBox().right)).toBe(24);
+		r.unmount();
+	});
+
+	it('떠 있는 조건 영역과 가로로 겹치면 그 아래로, 사라지면 다시 상단바 아래로', async () => {
+		await page.viewport(1440, 900);
+		mountArticle();
+		const chip = document.createElement('div');
+		chip.setAttribute('data-mw-sticky', 'off');
+		Object.assign(chip.style, {
+			position: 'fixed',
+			top: '68px',
+			right: '0px',
+			width: '600px',
+			height: '40px'
+		});
+		document.body.append(chip);
+		const r = render(ReportToc, { items });
+		await frame();
+		expect(Math.round(navBox().top)).toBe(72);
+		chip.setAttribute('data-mw-sticky', 'on');
+		await expect.poll(() => Math.round(navBox().top), { timeout: 2000 }).toBe(68 + 40 + 12);
+		// 가로로 안 겹치면(왼쪽으로 비켜 있으면) 내려가지 않는다
+		chip.style.right = '';
+		chip.style.left = '0px';
+		window.dispatchEvent(new Event('scroll'));
+		await expect.poll(() => Math.round(navBox().top), { timeout: 2000 }).toBe(72);
+		chip.remove();
 		r.unmount();
 	});
 });

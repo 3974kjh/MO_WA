@@ -74,6 +74,13 @@
 
 	/** 목록 다시 그리기가 이보다 길면 결과 건수 줄에 진행 표시(디자인 기준 300ms) */
 	const BUSY_AFTER_MS = 300;
+	const FLOW = [
+		{ t: '리포트·브리핑', d: '봇이 분석과 매수 계획을 남겨요' },
+		{ t: '매매일지', d: '매수·매도·관찰을 날짜별로 기록' },
+		{ t: '확인 대기', d: '보유 변경 요청을 직접 확인' },
+		{ t: '포트폴리오 반영', d: '확인한 변경만 보유에 반영' },
+		{ t: '돌아보기', d: '원칙과 비교해 다음 결정에' }
+	];
 
 	const VIEW_OPTIONS: { value: JournalView; label: string }[] = [
 		{ value: 'tl', label: '타임라인' },
@@ -529,7 +536,14 @@
 					/>
 				</div>
 			{:else}
-				<p class="muted">일지를 고르면 여기에 자세히 보여요.</p>
+				<div class="pbody">
+					<p class="muted np">일지를 고르면 여기에 자세히 보여요.</p>
+					<!-- t508 빈 옆 패널: 기록 흐름 안내(PC에서만 불러온다) -->
+					{#await import('$lib/components/flow/FlowSteps.svelte') then { default: FlowSteps }}
+						<p class="ft">매매 기록은 이렇게 쌓여요</p>
+						<FlowSteps label="매매 기록 흐름" testid="journal-flow" vertical steps={FLOW} />
+					{/await}
+				</div>
 			{/if}
 		</aside>
 	{/if}
@@ -738,6 +752,11 @@
 	.main {
 		min-width: 0;
 	}
+	@media (min-width: 1600px) {
+		.split.with-panel {
+			grid-template-columns: minmax(0, 1fr) 480px;
+		}
+	}
 	.panel {
 		position: sticky;
 		top: 16px;
@@ -750,8 +769,14 @@
 		border-radius: var(--radius-md);
 		box-shadow: var(--shadow-card);
 	}
-	.panel > .muted {
-		padding: 16px;
+	.np {
+		margin-bottom: 16px;
+	}
+	.ft {
+		margin-bottom: 8px;
+		font-size: var(--text-xs);
+		font-weight: 700;
+		color: var(--color-muted);
 	}
 	/* t485: 본문만 스크롤, 이전·다음 줄은 아래 고정 + 위 1px 구분선 */
 	.pbody {

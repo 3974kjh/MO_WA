@@ -42,7 +42,7 @@
 	});
 	let viewMode = $derived(modeNav.activeKey.split('|')[1] as DetailMode);
 	let vbody = $derived((modeNav.cachedView ?? data).body);
-	// t487: 요약/상세 버튼이 사라지면 위에 뜨는 컨텍스트 칩(같은 setMode) — 목차는 오른쪽 아래 슬롯
+	// t487: 요약/상세 버튼이 사라지면 위에 뜨는 컨텍스트 칩(같은 setMode) — 목차는 오른쪽 위(겹치면 칩 아래로, t510)
 	let modeEl = $state<HTMLDivElement>();
 	let chipGroups = $derived<ChipGroup[]>([
 		{

@@ -58,6 +58,24 @@
 	.list > li:last-child {
 		border-bottom: 0;
 	}
+	/* t508 넓은 칸(≥960): 2열 격자 — 마지막 줄 아래 선은 목록 상자가 잘라 낸다 */
+	.group {
+		container-type: inline-size;
+	}
+	@container (min-width: 960px) {
+		.list {
+			display: grid;
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+		.list > li,
+		.list > li:last-child {
+			border-bottom: 1px solid var(--color-line);
+			margin-bottom: -1px;
+		}
+		.list > li:nth-child(odd) {
+			border-right: 1px solid var(--color-line);
+		}
+	}
 	@media (max-width: 639px) {
 		.month-head {
 			top: var(--size-topbar-m);

@@ -9,6 +9,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import Card from '$lib/components/ui/Card.svelte';
+	import CashFlow from '$lib/components/flow/CashFlow.svelte';
 	import Banner from '$lib/components/ui/Banner.svelte';
 	import ErrorState from '$lib/components/ui/ErrorState.svelte';
 	import SegmentedControl from '$lib/components/ui/SegmentedControl.svelte';
@@ -397,6 +398,19 @@
 						</p>
 					</div>
 				</div>
+				{#if cashNow.income || cashNow.fixed || cashNow.variable || cashNow.saving}
+					<div class="flow">
+						<h3>{monthLabel(month, 'short')} 돈의 흐름</h3>
+						<CashFlow
+							income={cashNow.income}
+							fixed={cashNow.fixed}
+							variable={cashNow.variable}
+							saving={cashNow.saving}
+							left={cashNow.left}
+							label="{monthLabel(month)} 돈의 흐름"
+						/>
+					</div>
+				{/if}
 			</Card>
 
 			<Card class="c-6" title="자산 구성" sub="계좌마다 가장 최근에 적은 잔액">
@@ -891,6 +905,16 @@
 		.grid > :global(.c-6) {
 			grid-column: span 6;
 		}
+	}
+	.flow {
+		margin-top: 20px;
+		padding-top: 16px;
+		border-top: 1px solid var(--color-line);
+	}
+	.flow h3 {
+		margin-bottom: 10px;
+		font-size: var(--text-sm);
+		font-weight: 700;
 	}
 	.two {
 		display: grid;

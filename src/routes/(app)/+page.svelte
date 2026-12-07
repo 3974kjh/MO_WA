@@ -385,7 +385,7 @@
 	</Card>
 
 	<!-- 보유 요약 타일 -->
-	<div class="c-12 t-6 tiles-wrap">
+	<div class="c-12 t-6 tiles-wrap wide-4">
 		{#if data.valuationError}
 			<Card><ErrorState desc="잠시 후 다시 시도해 주세요." /></Card>
 		{:else if held.length === 0}
@@ -434,7 +434,7 @@
 	</div>
 
 	<!-- t500 전체 자산 추이: 기록한 날의 총 평가금액만(빈 날 채우지 않음) -->
-	<Card class="c-12" title="전체 자산 추이" sub="기록한 날의 총 평가금액">
+	<Card class="c-12 wide-8" title="전체 자산 추이" sub="기록한 날의 총 평가금액">
 		<div class="trend-slot" data-testid="home-trend">
 			{#if !tb}
 				<div class="trend-wait" aria-busy="true" aria-label="자산 추이 불러오는 중"></div>
@@ -465,7 +465,7 @@
 		</div>
 	</Card>
 
-	<Card class="c-5" title="자산 비중" sub="평가금액 기준">
+	<Card class="c-5 wide-4" title="자산 비중" sub="평가금액 기준">
 		{#if data.valuationError}
 			<ErrorState desc="잠시 후 다시 시도해 주세요." />
 		{:else if weights.length === 0}
@@ -487,7 +487,7 @@
 	</Card>
 
 	<Card
-		class="c-7"
+		class="c-7 wide-4"
 		title="코스피 추이"
 		sub={seriesRange ? `${seriesRange} · 기록된 날만` : undefined}
 	>
@@ -525,7 +525,12 @@
 		{/if}
 	</Card>
 
-	<Card class="c-7 t-12" flush title="관심 종목 감시 가격" sub="감시 가격까지 남은 폭 · 0~20%">
+	<Card
+		class="c-7 t-12 wide-4"
+		flush
+		title="관심 종목 감시 가격"
+		sub="감시 가격까지 남은 폭 · 0~20%"
+	>
 		{#if data.positionsError}
 			<div class="pad"><ErrorState desc="잠시 후 다시 시도해 주세요." /></div>
 		{:else if triggers.length === 0}
@@ -586,7 +591,7 @@
 		</p>
 	</Card>
 
-	<Card class="c-5 t-12" flush title="최근 브리핑">
+	<Card class="c-5 t-12 wide-4" flush title="최근 브리핑">
 		{#snippet aside()}<a class="text-link" href={resolve('/briefings')}>더 보기</a>{/snippet}
 		{#if !bb}
 			<div class="pad stream-slot recent-slot" data-testid="home-recent-pending">
@@ -644,7 +649,7 @@
 		{/if}
 	</Card>
 
-	<Card class="c-12" flush title="보유 종목">
+	<Card class="c-12 wide-8" flush title="보유 종목">
 		{#snippet aside()}<a class="text-link" href={resolve('/portfolio')}>포트폴리오 전체</a
 			>{/snippet}
 		{#if data.positionsError}
@@ -787,6 +792,19 @@
 		}
 		.dash > :global(.c-12) {
 			grid-column: span 12;
+		}
+	}
+	/* t508 넓은 PC(≥1600): 3열 — 타일 2×2 + 자산 추이, 비중·코스피·감시 가격, 최근 브리핑 + 보유 종목 */
+	@media (min-width: 1600px) {
+		.dash > :global(.wide-4) {
+			grid-column: span 4;
+		}
+		.dash > :global(.wide-8) {
+			grid-column: span 8;
+		}
+		.tiles-wrap .tiles {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+			height: 100%;
 		}
 	}
 	.hint {

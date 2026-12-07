@@ -525,9 +525,9 @@
 	.sheet-body.has-toc {
 		padding-right: 44px;
 	}
-	/* 접힌 목차 버튼(48px + 아래 12px) 자리만큼 본문 끝을 비운다 — 마지막 글이 버튼에 가리지 않게 */
+	/* t509: 접힌 목차 버튼(오른쪽 위, 44px + 위 8px) 자리만큼 본문 첫머리를 비운다 — 첫 글이 버튼에 가리지 않게 */
 	.sheet-body.has-ptoc {
-		padding-bottom: 76px;
+		padding-top: 60px;
 	}
 	.sheet-body:focus-visible {
 		outline: 2px solid var(--color-focus);

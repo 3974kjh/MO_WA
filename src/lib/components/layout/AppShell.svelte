@@ -258,6 +258,13 @@
 		padding: 24px 28px 56px;
 		outline: none;
 	}
+	/* t508: 넓은 PC(≥1600)는 본문 칸을 넓혀 좌우 빈 여백을 줄인다(페이지가 2~3열로 채운다) */
+	@media (min-width: 1600px) {
+		.page {
+			max-width: 100rem;
+			padding-inline: 40px;
+		}
+	}
 	.tabbar {
 		display: none;
 	}

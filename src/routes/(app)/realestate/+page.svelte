@@ -132,6 +132,13 @@
 		title: '청약 일정이 아직 없어요',
 		desc: '청약 공고가 들어오면 달력과 목록으로 보여요.'
 	};
+	const SUBS_FLOW = [
+		{ t: '입주자 모집공고', d: '공급 위치·세대수·자격·일정 확인' },
+		{ t: '특별공급 접수', d: '신혼부부·생애최초 등 자격자 먼저' },
+		{ t: '일반공급 접수', d: '1순위 → 2순위 순서로 접수' },
+		{ t: '당첨자 발표', d: '당첨 여부·동·호수 확인' },
+		{ t: '서류 제출·계약', d: '자격 서류 확인 뒤 계약금 납부' }
+	];
 	// t487: 하위 탭(시세 동향이면 출처·주기·지표 줄까지)이 사라지면 위에 뜨는 컨텍스트 칩 — 같은 nav.go/선택 함수
 	let subnavEl = $state<HTMLElement>();
 	let trendCtl = $state<HTMLElement>();
@@ -211,6 +218,14 @@
 					<Card>
 						<EmptyState icon="🗂" title={SUBS_EMPTY.title} desc={SUBS_EMPTY.desc} />
 					</Card>
+					<!-- t508 청약 일정 흐름(일반 절차 안내, 데이터 아님) — 이 탭에서만 불러온다 -->
+					{#await import('$lib/components/flow/FlowSteps.svelte') then { default: FlowSteps }}
+						<div class="gap-t">
+							<Card title="청약은 이렇게 진행돼요" sub="공고마다 날짜는 달라요">
+								<FlowSteps label="청약 진행 순서" testid="subs-flow" steps={SUBS_FLOW} />
+							</Card>
+						</div>
+					{/await}
 				{:else if vd.error}
 					<Card>
 						<ErrorState
@@ -263,6 +278,9 @@
 </div>
 
 <style>
+	.gap-t {
+		margin-top: 16px;
+	}
 	.subnav {
 		display: flex;
 		gap: 4px;

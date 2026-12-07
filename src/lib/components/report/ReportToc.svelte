@@ -1,14 +1,17 @@
 <script lang="ts">
 	import '$lib/styles/slots.css';
 	/**
-	 * 상세 본문 떠 있는 목차(t478). 화면 오른쪽 아래에 고정된다.
+	 * 상세 본문 떠 있는 목차(t478 → t509 오른쪽 위). 상단바(와 떠 있는 조건 영역) 바로 아래 오른쪽에 고정된다.
+	 * - 본문(article) 오른쪽 여백에 목록이 들어가면 '레일': 본문 바로 오른쪽에 펼친 목록(현재 항목 강조).
+	 *   자리가 없으면(태블릿·모바일·좁은 창) 오른쪽 위 작은 버튼(진행 링·n/N) → 눌러서 아래로 펼친다.
+	 * - t510 겹침 방지: [data-mw-sticky="on"]인 떠 있는 조건 영역(컨텍스트 칩 등)이 목차와 가로로 겹치면
+	 *   그 아래(+12px)로 내려간다(--toc-stack, 스크롤 프레임·속성 변화마다 다시 계산, top 전환으로 부드럽게).
 	 * - 항목은 서버 렌더러가 만든 H2·H3 목차(RenderedReport.toc). 2개 미만이면 그리지 않는다.
-	 * - 넓은 화면(≥1280)은 펼친 목록, 그보다 좁으면 접힌 버튼(현재 항목·n/N) → 눌러서 펼친다.
 	 * - 현재 항목: 헤딩이 위쪽 기준선을 넘을 때(IntersectionObserver)와 스크롤 프레임마다(rAF로 묶음) 다시 계산한다
 	 *   (기준선을 넘어 올라간 마지막 헤딩, 맨 아래면 마지막 항목).
 	 * - 누르면 해당 헤딩으로 이동(헤딩 scroll-margin-top이 고정 머리 높이를 비운다), 움직임 줄이기 설정이면 바로 이동.
-	 * - 너비 고정(t481): 펼친 목록·접힌 버튼 모두 --toc-w(256px, 좁은 화면은 화면 폭 - 여백) 한 값.
-	 *   항목 글 길이·현재 항목 굵기·펼침/접힘과 무관하고, 긴 항목은 한 줄 말줄임 + title(전체 문구).
+	 * - 너비 고정(t481): 펼친 목록은 --toc-w(256px, 레일 자리가 좁으면 216~256, 좁은 화면은 화면 폭 - 여백) 한 값.
+	 *   접힌 버튼은 작게(진행 링·목차 n/N, 태블릿은 현재 항목 한 줄). 긴 항목은 한 줄 말줄임 + title(전체 문구).
 	 * - 서버 렌더에는 아무것도 그리지 않는다(마운트 뒤에만) → SSR 작업 0, 화면 폭에 따른 펼침 상태가 어긋나지 않는다.
 	 */
 	import { onMount, tick } from 'svelte';
@@ -30,12 +33,23 @@
 	} = $props();
 	const controlled = $derived(onpick !== undefined);
 
-	const WIDE_MQ = '(min-width: 1280px)';
+	/** 레일 최소·최대 폭, 본문과의 간격, 창 오른쪽 여백 */
+	const RAIL_MIN = 216;
+	const RAIL_MAX = 256;
+	const RAIL_GAP = 32;
+	const EDGE = 16;
 	const MOBILE_MQ = '(max-width: 639px)';
 	const panelId = 'report-toc-panel';
 
 	let mounted = $state(false);
+	/** 레일(본문 오른쪽 펼친 목록). 아니면 오른쪽 위 접힌 버튼 */
 	let wide = $state(false);
+	let railLeft = $state<number | null>(null);
+	let railW = $state(RAIL_MAX);
+	/** 떠 있는 조건 영역의 아래 끝(px). 목차는 max(상단바, 이 값) + 12px 에 선다 */
+	let stack = $state(0);
+	let anchor = $state<HTMLElement>();
+	let navEl = $state<HTMLElement>();
 	let open = $state(false);
 	let cur = $state(0);
 	let list = $state<HTMLOListElement>();
@@ -84,6 +98,46 @@
 		const id = els[idx].id;
 		const at = items.findIndex((t) => t.id === id);
 		if (at >= 0) cur = at;
+	}
+
+	/** 레일 자리(본문 오른쪽 여백) 판단 → wide·railLeft·railW. 본문(article)이 없으면 창 폭 ≥1280 기준 */
+	function layout() {
+		const vw = window.innerWidth;
+		const host = anchor?.closest('article');
+		let rail = false;
+		let left: number | null = null;
+		let w = RAIL_MAX;
+		if (host) {
+			const r = host.getBoundingClientRect();
+			const room = vw - EDGE - (r.right + RAIL_GAP);
+			if (r.width > 0 && room >= RAIL_MIN) {
+				rail = true;
+				w = Math.min(RAIL_MAX, Math.floor(room));
+				left = Math.round(r.right + RAIL_GAP);
+			}
+		} else rail = vw >= 1280;
+		railLeft = left;
+		railW = w;
+		if (rail !== wide) {
+			wide = rail;
+			open = rail;
+		}
+	}
+
+	/** 목차와 가로로 겹치는 떠 있는 조건 영역(상단바 아래 칩 등)의 아래 끝(없으면 0) */
+	function measureStack() {
+		const vw = window.innerWidth;
+		const box = navEl?.getBoundingClientRect();
+		const x1 = box && box.width ? box.right : vw - EDGE;
+		const x0 = box && box.width ? box.left : x1 - RAIL_MAX;
+		let b = 0;
+		for (const el of document.querySelectorAll<HTMLElement>('[data-mw-sticky="on"]')) {
+			const r = el.getBoundingClientRect();
+			if (!r.height || r.bottom <= 0 || r.top > window.innerHeight / 2) continue;
+			if (r.right <= x0 || r.left >= x1) continue;
+			b = Math.max(b, Math.round(r.bottom));
+		}
+		if (b !== stack) stack = b;
 	}
 
 	function reduceMotion(): boolean {
@@ -146,6 +200,13 @@
 		else if (r.bottom > box.bottom) list.scrollTop += r.bottom - box.bottom + 4;
 	});
 
+	// 펼치거나 접으면 가로 폭이 바뀐다 → 떠 있는 조건 영역과 겹치는지 다시 잰다(t510)
+	$effect(() => {
+		void open;
+		if (!mounted || contained || controlled) return;
+		void tick().then(measureStack);
+	});
+
 	// 목차가 바뀌면(이전·다음 리포트로 이동해 컴포넌트가 재사용될 때) 첫 항목부터 다시 관찰한다
 	$effect(() => {
 		void items;
@@ -161,23 +222,32 @@
 			mounted = true;
 			return;
 		}
-		const mq = window.matchMedia(WIDE_MQ);
-		const sync = () => {
-			wide = mq.matches;
-			open = mq.matches;
-		};
-		sync();
-		mq.addEventListener('change', sync);
+		layout();
 		mounted = true;
 
 		let raf = 0;
+		let relayout = false;
 		const schedule = () => {
 			if (raf) return;
 			raf = requestAnimationFrame(() => {
 				raf = 0;
+				if (relayout) layout();
+				relayout = false;
 				recompute();
+				measureStack();
 			});
 		};
+		const onResize = () => {
+			relayout = true;
+			schedule();
+		};
+		// 떠 있는 조건 영역이 나타나거나 사라질 때(그 속성만 관찰)
+		const mo = new MutationObserver(schedule);
+		mo.observe(document.body, {
+			subtree: true,
+			attributes: true,
+			attributeFilter: ['data-mw-sticky']
+		});
 		const line = topLine();
 		const io = new IntersectionObserver(schedule, {
 			rootMargin: `-${line}px 0px 0px 0px`,
@@ -197,11 +267,16 @@
 		// 부르지 않는다. 스크롤마다 프레임당 한 번(rAF로 묶음)만 다시 계산한다(헤딩 수십 개의 위치 읽기, 쓰기 없음).
 		const onScroll = () => schedule();
 		window.addEventListener('scroll', onScroll, { passive: true });
-		window.addEventListener('resize', onScroll, { passive: true });
+		window.addEventListener('resize', onResize, { passive: true });
+		// 본문 폭·위치가 바뀌면(옆 메뉴 접힘, 시각화 로드) 레일 자리를 다시 잰다
+		const host = anchor?.closest('article');
+		const ro = host ? new ResizeObserver(onResize) : null;
+		if (host) ro?.observe(host);
 		return () => {
-			mq.removeEventListener('change', sync);
+			mo.disconnect();
+			ro?.disconnect();
 			window.removeEventListener('scroll', onScroll);
-			window.removeEventListener('resize', onScroll);
+			window.removeEventListener('resize', onResize);
 			io.disconnect();
 			rewatch = null;
 			clearTimeout(unlock);
@@ -210,6 +285,7 @@
 	});
 </script>
 
+{#if !contained}<span class="rtoc-a" aria-hidden="true" bind:this={anchor}></span>{/if}
 {#if show && current}
 	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 	<nav
@@ -217,8 +293,13 @@
 		class:open
 		class:wide
 		class:contained
+		class:railed={wide && railLeft != null}
 		aria-label="본문 목차"
 		data-testid="report-toc"
+		bind:this={navEl}
+		style:--toc-stack="{stack}px"
+		style:--rail-l={railLeft != null ? `${railLeft}px` : undefined}
+		style:--rail-w={wide ? `${railW}px` : undefined}
 		{onkeydown}
 	>
 		{#if open}
@@ -286,36 +367,38 @@
 			</button>
 		{/if}
 	</nav>
-	<!-- 바닥 여백: 접힌 버튼이 맨 아래 꼬리말을 가리지 않게(넓은 화면 펼친 목록은 오른쪽 여백에 떠서 0) -->
-	{#if !contained}<div class="rtoc-space" aria-hidden="true"></div>{/if}
 {/if}
 
 <style>
-	.rtoc-space {
-		height: 64px;
-		flex: none;
-	}
-	@media (min-width: 1280px) {
-		.rtoc-space {
-			height: 0;
-		}
+	.rtoc-a {
+		display: none;
 	}
 	.rtoc {
-		/* 고정 너비 한 값(펼친 목록 = 접힌 버튼). 글 길이와 무관 */
-		--toc-w: min(256px, calc(100vw - 32px));
+		/* 펼친 목록 고정 너비 한 값(글 길이와 무관). 레일은 본문 오른쪽 여백 폭(216~256) */
+		--toc-w: var(--rail-w, min(256px, calc(100vw - 32px)));
+		/* t509·t510: 상단바 아래 — 떠 있는 조건 영역(--toc-stack)이 겹치면 그 아래 + 12px */
+		--toc-y: calc(max(var(--mw-toc-top), var(--toc-stack, 0px)) + 12px);
 		position: fixed;
-		/* t487: 자리는 styles/slots.css 슬롯(컨텍스트 칩은 위 가운데 — 서로 다른 모서리) */
+		top: var(--toc-y);
 		right: var(--mw-toc-right, 24px);
-		bottom: var(--mw-toc-bottom, 24px);
 		z-index: 40;
+		width: max-content;
+		max-width: var(--toc-w);
+	}
+	.rtoc.open {
 		width: var(--toc-w);
+	}
+	/* 레일: 본문 바로 오른쪽(왼쪽 기준), 창 오른쪽 끝과는 무관 */
+	.rtoc.railed {
+		left: var(--rail-l);
+		right: auto;
 	}
 	.panel {
 		box-sizing: border-box;
 		width: 100%;
 		display: flex;
 		flex-direction: column;
-		max-height: min(62vh, 520px);
+		max-height: min(calc(100dvh - var(--toc-y) - 24px), 560px);
 		background: var(--color-surface);
 		border: 1px solid var(--color-line);
 		border-radius: var(--radius-lg);
@@ -459,8 +542,8 @@
 		gap: 10px;
 		box-sizing: border-box;
 		width: 100%;
-		min-height: 48px;
-		padding: 6px 16px 6px 8px;
+		min-height: 44px;
+		padding: 5px 14px 5px 6px;
 		border: 1px solid var(--color-line);
 		border-radius: var(--radius-full);
 		background: var(--color-surface);
@@ -475,12 +558,12 @@
 	}
 	.toc-prog {
 		flex: none;
-		width: 32px;
-		height: 32px;
+		width: 30px;
+		height: 30px;
 		border-radius: var(--radius-full);
 		background: conic-gradient(var(--color-accent) calc(var(--p) * 360deg), var(--color-line) 0);
-		-webkit-mask: radial-gradient(circle, transparent 11px, #000 11.5px);
-		mask: radial-gradient(circle, transparent 11px, #000 11.5px);
+		-webkit-mask: radial-gradient(circle, transparent 10px, #000 10.5px);
+		mask: radial-gradient(circle, transparent 10px, #000 10.5px);
 	}
 	.pl {
 		display: grid;
@@ -497,6 +580,7 @@
 		font-variant-numeric: tabular-nums;
 	}
 	.pc {
+		max-width: 11rem;
 		font-size: var(--text-sm);
 		font-weight: 700;
 		white-space: nowrap;
@@ -512,6 +596,9 @@
 		white-space: nowrap;
 	}
 	@media (prefers-reduced-motion: no-preference) {
+		.rtoc {
+			transition: top var(--mw-dur-2, 0.2s) var(--mw-ease-std, ease);
+		}
 		.bar span {
 			transition: width 0.2s ease;
 		}
@@ -519,36 +606,46 @@
 			transition: background-color 0.15s ease;
 		}
 	}
-	/* 모바일: 하단 탭 위 */
+	/* 모바일: 상단바 아래 오른쪽 작은 버튼(진행 링·목차 n/N) → 아래로 펼침 */
 	@media (max-width: 639px) {
 		.rtoc {
 			--toc-w: min(256px, calc(100vw - 24px));
 		}
 		.panel {
-			max-height: 56vh;
+			max-height: min(
+				calc(100dvh - var(--toc-y) - var(--size-tabbar) - var(--inset-b, 0px) - 16px),
+				56vh
+			);
 		}
 		a {
 			min-height: 44px;
 		}
+		.pc {
+			display: none;
+		}
 		.pill {
-			min-height: 48px;
+			padding-right: 12px;
 		}
 	}
-	/* t485 시트·패널 안: 그 상자 오른쪽 아래(고정 위치 아님). 모바일 하단 탭 보정은 쓰지 않는다 */
+	/* t485 시트·패널 안: 그 상자 오른쪽 위(고정 위치 아님) */
 	.rtoc.contained,
 	.rtoc.contained:is(.open, .wide) {
 		position: absolute;
+		top: 8px;
 		right: 12px;
-		bottom: 12px;
+		left: auto;
 		z-index: 5;
 		--toc-w: min(256px, calc(100% - 24px));
+	}
+	.rtoc.contained .pc {
+		display: none;
 	}
 	.rtoc.contained .panel {
 		max-height: min(52dvh, 420px);
 	}
 	.panel,
 	.pill {
-		transform-origin: 100% 100%;
+		transform-origin: 100% 0;
 	}
 	@media print {
 		.rtoc {

@@ -504,6 +504,16 @@
 		color: var(--color-text);
 		font-weight: 600;
 	}
+	/* t508: 메모가 길어도 표가 넓어지지 않게 두 줄까지(전체는 종목 상세) */
+	.nm-c .hint {
+		display: -webkit-box;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
+		-webkit-box-orient: vertical;
+		overflow: hidden;
+		max-width: 24rem;
+		overflow-wrap: anywhere;
+	}
 	.nm:hover {
 		color: var(--color-accent);
 	}

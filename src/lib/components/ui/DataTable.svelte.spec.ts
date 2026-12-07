@@ -41,7 +41,7 @@ afterEach(async () => {
 	await page.viewport(414, 896);
 });
 
-function mount(props: { nowrap?: boolean; stickyFirst?: boolean }, width = WRAP_W) {
+function mount(props: { nowrap?: boolean; stickyFirst?: boolean; fit?: boolean }, width = WRAP_W) {
 	const r = render(DataTable, { columns, rows, mobile: 'cards', caption: '표', ...props });
 	const host = r.container as HTMLElement;
 	host.style.width = `${width}px`;
@@ -99,5 +99,29 @@ describe('DataTable nowrap', () => {
 		const plain = mount({}, 358).host.querySelector<HTMLElement>('.tbl-wrap')!;
 		const w = host.querySelector<HTMLElement>('.tbl-wrap')!;
 		expect(w.scrollWidth).toBe(plain.scrollWidth); // 카드형 폭은 두 옵션과 무관
+	});
+});
+
+describe('DataTable fit (t508)', () => {
+	const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+	it('≥640: 넘치면 가로 스크롤 대신 카드(머리줄 숨김·라벨), 넓어지면 다시 표', async () => {
+		await page.viewport(1280, 900);
+		const { host } = mount({ nowrap: true, stickyFirst: true, fit: true });
+		await frame();
+		const wrap = host.querySelector<HTMLElement>('.tbl-wrap')!;
+		const table = host.querySelector<HTMLElement>('table')!;
+		await expect.poll(() => table.classList.contains('fit'), { timeout: 2000 }).toBe(true);
+		expect(wrap.scrollWidth).toBeLessThanOrEqual(wrap.clientWidth + 1);
+		expect(getComputedStyle(host.querySelector('thead')!).display).toBe('none');
+		host.style.width = '1200px';
+		await expect.poll(() => table.classList.contains('fit'), { timeout: 2000 }).toBe(false);
+	});
+	it('fit 없이는 예전처럼 가로 스크롤', async () => {
+		await page.viewport(1280, 900);
+		const { host } = mount({ nowrap: true });
+		await frame();
+		const wrap = host.querySelector<HTMLElement>('.tbl-wrap')!;
+		expect(host.querySelector('table')!.classList.contains('fit')).toBe(false);
+		expect(wrap.scrollWidth).toBeGreaterThan(wrap.clientWidth);
 	});
 });

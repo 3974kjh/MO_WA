@@ -23,35 +23,41 @@
 	let groups = $derived(groupByDate(items));
 </script>
 
-<ol class="timeline" data-testid="journal-timeline">
-	{#each groups as g (g.date)}
-		<li class="day">
-			<h3 class="dayhead num">{dotDate(g.date)}</h3>
-			<ol class="cards">
-				{#each g.items as it (it.id)}
-					<li>
-						<button
-							type="button"
-							class="tl-card"
-							data-id={it.id}
-							aria-current={selectedId === it.id ? 'true' : undefined}
-							onclick={() => onopen(it.id)}
-						>
-							<JournalKindBadges item={it} {names} />
-							<span class="title">{it.title}</span>
-							{#if it.price != null && it.currency}
-								<span class="mw-sub num"
-									><Money value={it.price} currency={it.currency} kind="unit" />{#if it.qty != null}
-										· {qtyText(it.qty, it.instrument_asset_type)}{/if}</span
-								>
-							{/if}
-						</button>
-					</li>
-				{/each}
-			</ol>
-		</li>
-	{/each}
-</ol>
+<div class="tl-box">
+	<ol class="timeline" data-testid="journal-timeline">
+		{#each groups as g (g.date)}
+			<li class="day">
+				<h3 class="dayhead num">{dotDate(g.date)}</h3>
+				<ol class="cards">
+					{#each g.items as it (it.id)}
+						<li>
+							<button
+								type="button"
+								class="tl-card"
+								data-id={it.id}
+								aria-current={selectedId === it.id ? 'true' : undefined}
+								onclick={() => onopen(it.id)}
+							>
+								<JournalKindBadges item={it} {names} />
+								<span class="title">{it.title}</span>
+								{#if it.price != null && it.currency}
+									<span class="mw-sub num"
+										><Money
+											value={it.price}
+											currency={it.currency}
+											kind="unit"
+										/>{#if it.qty != null}
+											· {qtyText(it.qty, it.instrument_asset_type)}{/if}</span
+									>
+								{/if}
+							</button>
+						</li>
+					{/each}
+				</ol>
+			</li>
+		{/each}
+	</ol>
+</div>
 
 <style>
 	.timeline,
@@ -128,5 +134,34 @@
 	.mw-sub {
 		font-size: var(--text-sm);
 		color: var(--color-muted);
+	}
+	/* t508 넓은 칸(≥720): 날짜 묶음을 두 단으로 흘린다(위→아래, 왼쪽 단 다음 오른쪽 단 = 시간 순서 그대로).
+	   세로 선은 묶음마다 그린다 */
+	.tl-box {
+		container-type: inline-size;
+	}
+	@container (min-width: 720px) {
+		.timeline {
+			padding-left: 0;
+			columns: 2;
+			column-gap: 28px;
+		}
+		.timeline::before {
+			display: none;
+		}
+		.day {
+			position: relative;
+			padding-left: 22px;
+			break-inside: avoid;
+		}
+		.day::before {
+			content: '';
+			position: absolute;
+			left: 6px;
+			top: 0;
+			bottom: 0;
+			width: 2px;
+			background: var(--color-line);
+		}
 	}
 </style>

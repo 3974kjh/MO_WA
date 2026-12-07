@@ -40,8 +40,8 @@ afterEach(async () => {
 });
 
 describe('포트폴리오 표 nowrap·첫 열 고정 (Nit-2)', () => {
-	it('≥640: 표에 nowrap·sticky-first가 붙고, 첫 열은 sticky', async () => {
-		await page.viewport(768, 900);
+	it('표가 들어가는 폭(1440): 표에 nowrap·sticky-first가 붙고, 첫 열은 sticky', async () => {
+		await page.viewport(1440, 900);
 		const rows = [
 			makeRow({ id: 'a', name: '종목하나', ticker: '000111' }),
 			makeRow({ id: 'b', name: '종목둘', ticker: '000222' })
@@ -60,6 +60,24 @@ describe('포트폴리오 표 nowrap·첫 열 고정 (Nit-2)', () => {
 		expect(wrap?.hasAttribute('data-nowrap')).toBe(true);
 		const first = tbl.querySelector('th') as HTMLElement;
 		expect(getComputedStyle(first).position).toBe('sticky');
+	});
+
+	it('t508 태블릿(768): 표가 넘치면 가로 스크롤 대신 카드 격자(fit)', async () => {
+		await page.viewport(768, 900);
+		const rows = [
+			makeRow({ id: 'a', name: '종목하나', ticker: '000111' }),
+			makeRow({ id: 'b', name: '종목둘', ticker: '000222' })
+		];
+		const { container } = render(Page, {
+			data: { ...base, portfolio: { rows, totalKrw: 1, usdkrw: null, holdCount: 0 } } as never
+		});
+		flushSync();
+		const tbl = container.querySelector(
+			'[data-testid="portfolio-table"] table'
+		) as HTMLTableElement;
+		await expect.poll(() => tbl.classList.contains('fit'), { timeout: 2000 }).toBe(true);
+		const wrap = container.querySelector<HTMLElement>('[data-testid="portfolio-table"] .tbl-wrap')!;
+		expect(wrap.scrollWidth).toBeLessThanOrEqual(wrap.clientWidth + 1);
 	});
 });
 

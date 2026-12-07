@@ -713,6 +713,7 @@
 						rows={visibleRows}
 						mobile="cards"
 						nowrap
+						fit
 						stickyFirst
 						caption="보유·매수 계획"
 						rowKey={(r) => r.id}
