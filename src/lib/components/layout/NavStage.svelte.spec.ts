@@ -217,7 +217,7 @@ describe('NavStage', () => {
 		expect(scrollY).toBe(500);
 	});
 
-	it('스크롤한 화면에서도 패널이 보인다(상단바 아래 sticky)', async () => {
+	it('스크롤한 화면에서도 패널이 보인다(가운데 고정)', async () => {
 		mountTall();
 		scrollTo(0, 500);
 		fakeNav.start('/', '/stocks', '/(app)/stocks');
@@ -237,6 +237,8 @@ describe('NavStage', () => {
 		fakeNav.start('/', '/stocks', '/(app)/stocks');
 		await advance(300);
 		expect(panel()).not.toBeNull();
+		// 포커스 정리(focus fixup)는 렌더링 단계에서 일어난다: 실제 프레임 두 번을 기다린다(가짜 타이머는 rAF를 건드리지 않음)
+		for (let i = 0; i < 2; i++) await new Promise<void>((r) => requestAnimationFrame(() => r()));
 		expect(document.activeElement).not.toBe(field()); // 가려진 본문은 포커스를 못 갖는다
 		expect(scrollY).toBe(400);
 		fakeNav.cancel();
@@ -254,6 +256,7 @@ describe('NavStage', () => {
 		field.focus();
 		fakeNav.start('/', '/stocks', '/(app)/stocks');
 		await advance(300);
+		for (let k = 0; k < 2; k++) await new Promise<void>((r) => requestAnimationFrame(() => r())); // 포커스 정리는 렌더링 단계
 		fakeNav.complete();
 		await advance(FINISH_HOLD_MS + 20);
 		expect(document.activeElement).not.toBe(field);
@@ -485,6 +488,54 @@ describe('NavStage', () => {
 			expect(r.bottom).toBeLessThan(innerHeight);
 			fakeNav.cancel();
 			await advance(10);
+		});
+	});
+
+	describe('가운데 표시(t507)', () => {
+		const center = (el: Element) => {
+			// 나타남(살짝 올라옴) 연출이 끝난 자리로 잰다(무한 반복 광택은 건너뜀)
+			for (const a of document.getAnimations()) {
+				try {
+					a.finish();
+				} catch {
+					/* 무한 반복 */
+				}
+			}
+			const r = el.getBoundingClientRect();
+			return { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 };
+		};
+		it('카드와 오버레이는 스크롤과 무관하게 같은 가운데 자리(카드 → 오버레이에서 튀지 않음)', async () => {
+			mountTall();
+			scrollTo(0, 700);
+			fakeNav.start('/', '/stocks', '/(app)/stocks');
+			await advance(SHOW_DELAY_MS + 60);
+			const c1 = center(document.querySelector('.panel')!);
+			await advance(OVERLAY_DELAY_MS);
+			const c2 = center(document.querySelector('.ov')!);
+			expect(Math.abs(c1.x - c2.x)).toBeLessThan(1.5);
+			expect(Math.abs(c1.y - c2.y)).toBeLessThan(1.5);
+			scrollTo(0, 100);
+			const c3 = center(document.querySelector('.ov')!);
+			expect(Math.abs(c3.y - c2.y)).toBeLessThan(1.5);
+			expect(c2.y).toBeGreaterThan(innerHeight * 0.3);
+			expect(c2.y).toBeLessThan(innerHeight * 0.7);
+			fakeNav.cancel();
+			await advance(10);
+		});
+
+		it('가려진 이전 화면은 자손이 visibility:visible이어도 비치지 않는다', async () => {
+			const leaky = createRawSnippet(() => ({
+				render: () =>
+					'<div data-testid="page-body"><a href="#q" data-testid="leak" style="visibility: visible">확인하러 가기</a></div>'
+			}));
+			render(NavStage, { children: leaky });
+			fakeNav.start('/', '/stocks', '/(app)/stocks');
+			await advance(SHOW_DELAY_MS + 60);
+			const leak = document.querySelector<HTMLElement>('[data-testid="leak"]')!;
+			expect(getComputedStyle(leak).visibility).toBe('hidden');
+			fakeNav.cancel();
+			await advance(10);
+			expect(getComputedStyle(leak).visibility).toBe('visible');
 		});
 	});
 });

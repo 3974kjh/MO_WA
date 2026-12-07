@@ -51,12 +51,23 @@ describe('NavOverlay', () => {
 		expect(getComputedStyle(document.querySelector('.bars')!).animationName).toContain('ov-pop');
 	});
 
-	it('자리를 차지하지 않는다(높이 1px sticky 줄) · 포인터 이벤트를 받지 않는다', () => {
+	it('보이는 본문 영역 가운데에 고정(스크롤과 무관) · 포인터 이벤트를 받지 않는다', () => {
 		render(NavOverlay, { name: '홈', step: 's', bars: 1 });
-		const w = getComputedStyle(document.querySelector('[data-testid="nav-overlay"]')!);
-		expect(w.position).toBe('sticky');
-		expect(w.height).toBe('1px');
+		const wrap = document.querySelector<HTMLElement>('[data-testid="nav-overlay"]')!;
+		const w = getComputedStyle(wrap);
+		expect(w.position).toBe('fixed');
 		expect(w.pointerEvents).toBe('none');
+		for (const x of document.getAnimations()) {
+			try {
+				x.finish();
+			} catch {
+				/* 무한 반복 */
+			}
+		}
+		const a = wrap.getBoundingClientRect();
+		const b = document.querySelector('.ov')!.getBoundingClientRect();
+		expect(Math.abs((a.left + a.right) / 2 - (b.left + b.right) / 2)).toBeLessThan(1.5);
+		expect(Math.abs((a.top + a.bottom) / 2 - (b.top + b.bottom) / 2)).toBeLessThan(1.5);
 	});
 
 	it('prefers-reduced-motion: 튀는 움직임·나타남 없이 막대가 정적으로 채워진다', async () => {

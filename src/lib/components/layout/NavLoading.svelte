@@ -50,27 +50,36 @@
 </div>
 
 <style>
-	/* 자리를 차지하지 않는 sticky 줄(높이 1px − 음수 여백 1px, 0이면 자동화 도구가 숨김으로 본다): 스크롤한 화면에서도 상단바 바로 아래에 패널이 보인다 */
+	/* t507: 스크롤과 상관없이 보이는 본문 영역 가운데에 고정(오버레이와 같은 자리라 카드 → 오버레이로 바뀔 때 튀지 않는다) */
 	.wrap {
-		position: sticky;
+		position: fixed;
 		top: calc(var(--size-topbar) + var(--safe-top));
-		height: 1px;
-		margin-bottom: -1px;
+		left: var(--size-sidebar);
+		right: var(--safe-right);
+		bottom: var(--safe-bottom);
+		padding: 16px;
 		display: flex;
-		align-items: flex-start;
+		align-items: center;
 		justify-content: center;
 		pointer-events: none;
+		z-index: 6;
 		animation: nl-fade 200ms var(--ease-out) both;
 	}
-	/* 상단바(TopBar)와 같은 높이: 모바일은 52 + safe-top */
+	/* 보이는 본문 영역(상단바 아래·사이드바 옆·하단 탭 위)의 가운데. 레일(640~1023)은 72, 모바일은 상단바 52 + 하단 탭 */
+	@media (max-width: 1023px) {
+		.wrap {
+			left: var(--size-sidebar-rail);
+		}
+	}
 	@media (max-width: 639px) {
 		.wrap {
 			top: calc(var(--size-topbar-m) + var(--safe-top));
+			left: var(--safe-left);
+			bottom: calc(var(--size-tabbar) + var(--inset-b));
 		}
 	}
 	.panel {
 		width: min(100%, 440px);
-		margin-top: clamp(24px, 12vh, 120px);
 		padding: 20px;
 		border-radius: var(--radius-md);
 	}

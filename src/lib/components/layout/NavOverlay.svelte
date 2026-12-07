@@ -2,7 +2,7 @@
 	/**
 	 * 메뉴 이동 로딩 오버레이 (t506). 시작 화면(app.html 스플래시)의 아이콘 + 막대 4개를 줄여 쓴다.
 	 * 퍼센트가 아니라 실제 단계: 막대는 단계가 끝날 때마다 하나씩 통통 솟는다(마지막 막대만 accent).
-	 * 본문만 덮는다(NavStage가 scrim으로 흐리게). 상단바·사이드바는 그대로 눌린다. 자리를 차지하지 않는 sticky 줄.
+	 * 본문만 덮는다(NavStage가 scrim으로 흐리게). 상단바·사이드바는 그대로 눌린다. 보이는 본문 영역 가운데에 고정(t507).
 	 * 동작 줄이기: 튀는 움직임·나타남 없이 막대가 정적으로 채워진다.
 	 */
 	import { OVERLAY_BARS } from '$lib/nav/navProgress';
@@ -51,20 +51,31 @@
 </div>
 
 <style>
+	/* t507: 스크롤과 상관없이 보이는 본문 영역 가운데에 고정(짧은 로딩 카드와 같은 자리) */
 	.wrap {
-		position: sticky;
+		position: fixed;
 		top: calc(var(--size-topbar) + var(--safe-top));
-		z-index: 6;
-		height: 1px;
-		margin-bottom: -1px;
+		left: var(--size-sidebar);
+		right: var(--safe-right);
+		bottom: var(--safe-bottom);
+		padding: 16px;
 		display: flex;
-		align-items: flex-start;
+		align-items: center;
 		justify-content: center;
 		pointer-events: none;
+		z-index: 6;
+	}
+	/* 보이는 본문 영역(상단바 아래·사이드바 옆·하단 탭 위)의 가운데. 레일(640~1023)은 72, 모바일은 상단바 52 + 하단 탭 */
+	@media (max-width: 1023px) {
+		.wrap {
+			left: var(--size-sidebar-rail);
+		}
 	}
 	@media (max-width: 639px) {
 		.wrap {
 			top: calc(var(--size-topbar-m) + var(--safe-top));
+			left: var(--safe-left);
+			bottom: calc(var(--size-tabbar) + var(--inset-b));
 		}
 	}
 	.wrap.leaving {
@@ -72,7 +83,6 @@
 	}
 	.ov {
 		width: 216px;
-		margin-top: clamp(32px, 16vh, 140px);
 		padding: 20px 20px 18px;
 		display: flex;
 		flex-direction: column;
