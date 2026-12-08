@@ -4,11 +4,21 @@
  */
 import '$lib/styles/tab-fade.css';
 
+/** 페이드를 켜는 최소 가림 폭(px). 1~2px 넘침에 첫 글자가 흐려지지 않게(§29-R1 M-1). */
+export const FADE_MIN = 8;
+
+/** 각 쪽에 가려진 폭이 FADE_MIN 이상일 때만 그쪽 페이드. */
+export function fadeEdges(scrollLeft: number, scrollWidth: number, clientWidth: number) {
+	const max = Math.max(0, scrollWidth - clientWidth);
+	const left = Math.min(Math.max(0, scrollLeft), max);
+	return { l: left >= FADE_MIN, r: max - left >= FADE_MIN };
+}
+
 export function tabFade(node: HTMLElement) {
 	const edges = () => {
-		const max = node.scrollWidth - node.clientWidth;
-		node.toggleAttribute('data-l', node.scrollLeft > 1);
-		node.toggleAttribute('data-r', node.scrollLeft < max - 1);
+		const f = fadeEdges(node.scrollLeft, node.scrollWidth, node.clientWidth);
+		node.toggleAttribute('data-l', f.l);
+		node.toggleAttribute('data-r', f.r);
 	};
 	const center = (smooth: boolean) => {
 		const a = node.querySelector<HTMLElement>('[aria-current="true"]');
