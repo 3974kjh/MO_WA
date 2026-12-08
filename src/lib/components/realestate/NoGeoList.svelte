@@ -18,7 +18,7 @@
 		<p>지도에는 찍지 않았어요. 이름으로 찾아볼 수 있어요.</p>
 		<ul>
 			{#each items as it (it.id)}
-				<li>
+				<li class:gone={it.gone}>
 					<span class="n">{it.name}<small>{it.region}</small></span><NaverLink
 						item={it}
 						label="네이버 지도"
@@ -30,6 +30,11 @@
 {/if}
 
 <style>
+	li.gone .n {
+		color: var(--color-subtle);
+		text-decoration: line-through;
+		opacity: 0.7;
+	}
 	.rm-nogeo {
 		margin: 8px 6px 0;
 		border-top: 1px solid var(--color-line);

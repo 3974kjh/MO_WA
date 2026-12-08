@@ -11,9 +11,12 @@
 	let {
 		counts,
 		hidden,
+		gone = 0,
 		ontoggle
 	}: {
 		counts: Record<ComplexTier, number>;
+		/** t520u: 지도에 찍힌 없어진 매물 수(0이면 줄 없음) */
+		gone?: number;
 		hidden: ComplexTier[];
 		ontoggle: (t: ComplexTier) => void;
 	} = $props();
@@ -42,6 +45,32 @@
 				/>{/if}
 		</button>
 	{/each}
+	{#if gone > 0}
+		<p class="rm-legone" data-testid="legend-gone">
+			<svg width="22" height="22" viewBox="0 0 28 28" aria-hidden="true" focusable="false">
+				<circle
+					cx="14"
+					cy="14"
+					r="9"
+					fill="#c9ced6"
+					stroke="#8d95a3"
+					stroke-width="1.6"
+					opacity=".7"
+				/>
+				<line
+					x1="6"
+					y1="6"
+					x2="22"
+					y2="22"
+					stroke="#3a414d"
+					stroke-width="2.2"
+					stroke-linecap="round"
+				/>
+			</svg>
+			<span class="nm">없어진 매물</span><span class="n">{gone}</span>
+			<span class="sr-only">곳. 그날 기준 목록에서 사라진 단지예요</span>
+		</p>
+	{/if}
 	<p class="rm-legnote">
 		최우선·일반 핀의 숫자는 총점(100점 만점)이에요. 점수가 없으면 숫자 없이 모양만 보여요. ‘후’는
 		후보, ‘참’은 참고예요.
@@ -161,5 +190,21 @@
 			grid-column: 1 / -1;
 			font-size: var(--text-sm);
 		}
+	}
+	.rm-legone {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		margin: 8px 0 0;
+		min-height: 32px;
+		font-size: var(--text-sm);
+		color: var(--color-subtle);
+	}
+	.rm-legone .nm {
+		text-decoration: line-through;
+	}
+	.rm-legone .n {
+		margin-left: auto;
+		font-variant-numeric: tabular-nums;
 	}
 </style>

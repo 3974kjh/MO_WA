@@ -92,7 +92,7 @@ Notable gate rule IDs from `errors.ts` / `tool-gate.ts` / `scopes.ts`:
 
 ## Tools
 
-Registered tools: **39** (must match `ALL_MCP_TOOL_NAMES`).
+Registered tools: **44** (must match `ALL_MCP_TOOL_NAMES`).
 
 ### `add_journal_entry`
 
@@ -422,6 +422,58 @@ Registered tools: **39** (must match `ALL_MCP_TOOL_NAMES`).
 
 `R-FMT-13`, `R-PERM-05`, `R-PERM-13`, `R-PERM-17`
 
+### `complete_re_sync`
+
+- **Title:** Mark a category's full-list sync for a date as complete
+- **Source:** `src/lib/server/mcp/tools/realestate.ts`
+- **Required scope:** `realestate:write`
+- **Annotations:** idempotentHint=true, destructiveHint=false
+
+그날 전체 목록을 다 보냈다고 표시한다(category = complexes | subscriptions). expected_count = 그날 전체 목록 개수 — 서버가 last_seen_date=as_of 로 센 개수와 같을 때만 완료로 기록한다(다르면 아무것도 표시하지 않고 오류). 완료일보다 이전에 마지막으로 찾은 항목이 화면에서 '없어진 매물'(회색·취소선·맨 아래)이 된다. 새 목록이 직전 목록의 50% 미만이면 confirm_shrink=true 없이는 거부(수집 실패 방지). 같은 날 다시 호출해도 같은 결과. dry_run 필수. 소유자는 키에서만 정한다(R-PERM-03). 봇은 삭제·보관·복원을 못 한다(지우지 않고 날짜로 '없어짐'을 판별). 
+
+#### Input JSON Schema
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "category": {
+      "type": "string",
+      "enum": [
+        "complexes",
+        "subscriptions"
+      ]
+    },
+    "as_of": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    },
+    "expected_count": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 5000
+    },
+    "confirm_shrink": {
+      "type": "boolean"
+    },
+    "dry_run": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "category",
+    "as_of",
+    "expected_count",
+    "dry_run"
+  ],
+  "additionalProperties": false
+}
+```
+
+#### Notable rule IDs (from description + implementing module)
+
+`R-PERM-01`, `R-PERM-03`, `R-RE-00`, `R-RE-01`, `R-RE-02`, `R-RE-03`, `R-RE-04`
+
 ### `create_planned_position`
 
 - **Title:** Create planned position
@@ -560,6 +612,29 @@ Registered tools: **39** (must match `ALL_MCP_TOOL_NAMES`).
 #### Notable rule IDs (from description + implementing module)
 
 `R-HH-00`, `R-HH-01`, `R-HH-02`, `R-HH-03`, `R-HH-04`, `R-HH-05`, `R-PERM-03`
+
+### `get_re_sync_status`
+
+- **Title:** Read the latest completed sync per category
+- **Source:** `src/lib/server/mcp/tools/realestate.ts`
+- **Required scope:** `realestate:write`
+- **Annotations:** readOnlyHint=true
+
+카테고리(관심 단지·청약)별 가장 최근 완료일·완료 개수·보관 안 된 행 수·그날 찾은 수·지금 없어진 수를 읽는다. 소유자는 키에서만 정한다(R-PERM-03). 봇은 삭제·보관·복원을 못 한다(지우지 않고 날짜로 '없어짐'을 판별). 
+
+#### Input JSON Schema
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "additionalProperties": false
+}
+```
+
+#### Notable rule IDs (from description + implementing module)
+
+`R-PERM-01`, `R-PERM-03`, `R-RE-00`, `R-RE-01`, `R-RE-02`, `R-RE-03`, `R-RE-04`
 
 ### `get_report`
 
@@ -2502,6 +2577,547 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
 #### Notable rule IDs (from description + implementing module)
 
 `R-PERM-03`, `R-PERM-04`, `R-SYS-01`
+
+### `upsert_re_complexes`
+
+- **Title:** Upsert watch complexes found on a date (daily full-list sync)
+- **Source:** `src/lib/server/mcp/tools/realestate.ts`
+- **Required scope:** `realestate:write`
+- **Annotations:** idempotentHint=true, destructiveHint=false
+
+관심 단지(지도·관심 단지 탭) 항목을 만들거나 덮어쓴다. as_of = 그날(KST, 오늘~14일 전). 한 번에 최대 50개 — 그날 찾은 전체 목록을 나눠서 보내고, 다 보낸 뒤 complete_re_sync(category=complexes)로 완료를 표시한다. 키 = external_source(기본 zigbang)+external_id. 보낸 항목은 last_seen_date=as_of. 보내지 않은 선택 열은 그대로, meta를 보내면 meta 전체가 바뀐다(i7_roles 등 포함해서 보낼 것). med_price·ask_min·ask_max(만원 정수)를 주면 그날 가격 스냅샷도 같이 기록한다. 보관된 단지·이 키가 만들지 않은 기존 행은 거부(CONFLICT). dry_run 필수. 소유자는 키에서만 정한다(R-PERM-03). 봇은 삭제·보관·복원을 못 한다(지우지 않고 날짜로 '없어짐'을 판별). 
+
+#### Input JSON Schema
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "as_of": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    },
+    "items": {
+      "minItems": 1,
+      "maxItems": 50,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "external_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "external_source": {
+            "type": "string",
+            "enum": [
+              "zigbang",
+              "naver",
+              "kb",
+              "reb",
+              "molit",
+              "internal"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "sido": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20
+          },
+          "sigungu": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 30
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "dong": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 30
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "address": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lat": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 33,
+                "maximum": 39
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lng": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 124,
+                "maximum": 132
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "households": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 100000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "built_year": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1900,
+                "maximum": 2100
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "builder": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "main_type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "total_score": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rating": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 1,
+                "maximum": 5
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scoring_version": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "is_target": {
+            "type": "boolean"
+          },
+          "meta": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
+          },
+          "med_price": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 10000000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ask_min": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 10000000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ask_max": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 10000000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "external_id",
+          "name",
+          "sido",
+          "is_target"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "dry_run": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "as_of",
+    "items",
+    "dry_run"
+  ],
+  "additionalProperties": false
+}
+```
+
+#### Notable rule IDs (from description + implementing module)
+
+`R-PERM-01`, `R-PERM-03`, `R-RE-00`, `R-RE-01`, `R-RE-02`, `R-RE-03`, `R-RE-04`
+
+### `upsert_re_market_stats`
+
+- **Title:** Upsert real-estate market statistics (시세 동향)
+- **Source:** `src/lib/server/mcp/tools/realestate.ts`
+- **Required scope:** `realestate:write`
+- **Annotations:** idempotentHint=true, destructiveHint=false
+
+시세 동향 통계 행을 만들거나 덮어쓴다(최대 200행). 키 = source(reb|kb)+cadence(weekly|monthly)+as_of+region+metric(sale|jeonse|buyer_dominance). published_at(발표일) 필수. 같은 키를 다시 보내면 값만 갱신(멱등). 완료 표시는 필요 없다. dry_run 필수. 소유자는 키에서만 정한다(R-PERM-03). 봇은 삭제·보관·복원을 못 한다(지우지 않고 날짜로 '없어짐'을 판별). 
+
+#### Input JSON Schema
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "stats": {
+      "minItems": 1,
+      "maxItems": 200,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "reb",
+              "kb"
+            ]
+          },
+          "cadence": {
+            "type": "string",
+            "enum": [
+              "weekly",
+              "monthly"
+            ]
+          },
+          "as_of": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "published_at": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "region": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "metric": {
+            "type": "string",
+            "enum": [
+              "sale",
+              "jeonse",
+              "buyer_dominance"
+            ]
+          },
+          "value": {
+            "type": "number",
+            "minimum": -1000000000,
+            "maximum": 1000000000
+          },
+          "is_primary": {
+            "type": "boolean"
+          },
+          "link": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "source",
+          "cadence",
+          "as_of",
+          "published_at",
+          "region",
+          "metric",
+          "value"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "dry_run": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "stats",
+    "dry_run"
+  ],
+  "additionalProperties": false
+}
+```
+
+#### Notable rule IDs (from description + implementing module)
+
+`R-PERM-01`, `R-PERM-03`, `R-RE-00`, `R-RE-01`, `R-RE-02`, `R-RE-03`, `R-RE-04`
+
+### `upsert_re_subscriptions`
+
+- **Title:** Upsert subscription (청약) notices found on a date (daily full-list sync)
+- **Source:** `src/lib/server/mcp/tools/realestate.ts`
+- **Required scope:** `realestate:write`
+- **Annotations:** idempotentHint=true, destructiveHint=false
+
+청약 공고(청약 탭) 항목을 만들거나 덮어쓴다. as_of = 그날(KST). 한 번에 최대 100개. 키 = external_id(청약홈 공고번호). 날짜는 YYYY-MM-DD, apply_start ≤ apply_end ≤ announce_date. link는 https만. 그날 전체 목록을 다 보낸 뒤 complete_re_sync(category=subscriptions). dry_run 필수. 소유자는 키에서만 정한다(R-PERM-03). 봇은 삭제·보관·복원을 못 한다(지우지 않고 날짜로 '없어짐'을 판별). 
+
+#### Input JSON Schema
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "as_of": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    },
+    "items": {
+      "minItems": 1,
+      "maxItems": 100,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "external_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "sido": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 20
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sigungu": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 30
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "households": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 100000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "apply_start": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "apply_end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "announce_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "price_range": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "competition": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
+          },
+          "link": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meta": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "external_id",
+          "name"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "dry_run": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "as_of",
+    "items",
+    "dry_run"
+  ],
+  "additionalProperties": false
+}
+```
+
+#### Notable rule IDs (from description + implementing module)
+
+`R-PERM-01`, `R-PERM-03`, `R-RE-00`, `R-RE-01`, `R-RE-02`, `R-RE-03`, `R-RE-04`
 
 ### `upsert_report`
 

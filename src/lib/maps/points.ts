@@ -7,7 +7,9 @@
  *   화면 쪽 총점 규칙은 없다 — 총점은 핀에 보일 뿐 등급 기준이 아니다(PM 결정 2026-11-28 22:17 KST).
  * - 금액은 만 원 정수 그대로 싣고, 화면이 ×10,000 뒤 formatWon()으로만 표시한다.
  * 계획: /workspace/mo_wa/naver-map/PLAN.md §3-3·§3-4.
+ * t520u: 그날 기준 없어진 단지는 `gone`(회색·취소선) — 정렬은 항상 맨 아래(src/lib/realestate/stale.ts 규칙).
  */
+import { goneNote, isGone } from '$lib/realestate/stale';
 
 export type ComplexTier = 'top' | 'target' | 'ref' | 'cand';
 
@@ -49,6 +51,8 @@ export interface ComplexRow {
 	rating: number | string | null;
 	is_target: boolean | null;
 	roles?: unknown;
+	/** t520u: 봇이 마지막으로 찾은 날(마이그레이션 전·동기화 전이면 없음) */
+	last_seen_date?: string | null;
 }
 
 /** `re_complex_snapshots`에서 읽는 열. */
@@ -79,12 +83,20 @@ export interface ComplexItem {
 	priceAsOf: string | null;
 	/** 네이버 지도 검색 링크(키 불필요) */
 	naverUrl: string;
+	/** t520u: 그날 기준 없어진 매물(회색·취소선, 목록 맨 아래) */
+	gone?: boolean;
+	/** 없어진 항목의 'n월 n일까지 확인' 문구(없어지지 않았으면 null) */
+	goneNote?: string | null;
 }
 
 export type LocatedItem = ComplexItem & { lat: number; lng: number };
 
 export interface ComplexMapModel {
 	items: ComplexItem[];
+	/** 없어진 매물 수 */
+	goneCount?: number;
+	/** 관심 단지 동기화 완료 기준일(없으면 null) */
+	syncAsOf?: string | null;
 	located: number;
 	missing: number;
 	/** 가장 최근 가격 기준일(없으면 null) */
@@ -146,6 +158,8 @@ export function latestSnapshots(rows: readonly SnapshotRow[]): Map<string, Snaps
 }
 
 function compare(a: ComplexItem, b: ComplexItem): number {
+	// t520u: 없어진 매물은 등급·점수와 상관없이 항상 맨 아래
+	if (!!a.gone !== !!b.gone) return a.gone ? 1 : -1;
 	// 시안(v1.7.8): 등급(최우선→관심→후보→참고) 순, 같은 등급 안에서는 총점 높은 순
 	const ta = TIER_ORDER.indexOf(a.tier);
 	const tb = TIER_ORDER.indexOf(b.tier);
@@ -158,12 +172,14 @@ function compare(a: ComplexItem, b: ComplexItem): number {
 
 export function buildComplexMapModel(
 	rows: readonly ComplexRow[],
-	snapshots: readonly SnapshotRow[] = []
+	snapshots: readonly SnapshotRow[] = [],
+	syncAsOf: string | null = null
 ): ComplexMapModel {
 	const snap = latestSnapshots(snapshots);
 	const items = rows.map((r): ComplexItem => {
 		const c = validCoord(r.lat, r.lng);
 		const s = snap.get(r.id);
+		const gone = isGone(r.last_seen_date, syncAsOf);
 		const med = s ? toNum(s.med_price) : null;
 		return {
 			id: r.id,
@@ -181,7 +197,9 @@ export function buildComplexMapModel(
 			tier: tierOf(r),
 			medPrice: med != null && Number.isInteger(med) && med > 0 ? med : null,
 			priceAsOf: s?.as_of ?? null,
-			naverUrl: naverSearchUrl(r.name, r.sigungu)
+			naverUrl: naverSearchUrl(r.name, r.sigungu),
+			gone,
+			goneNote: gone ? goneNote(r.last_seen_date) : null
 		};
 	});
 	items.sort(compare);
@@ -191,7 +209,8 @@ export function buildComplexMapModel(
 		(m, it) => (it.priceAsOf && (!m || it.priceAsOf > m) ? it.priceAsOf : m),
 		null
 	);
-	return { items, located, missing: items.length - located, priceAsOf };
+	const goneCount = items.filter((it) => !!it.gone).length;
+	return { items, goneCount, syncAsOf, located, missing: items.length - located, priceAsOf };
 }
 
 export function isLocated(it: ComplexItem): it is LocatedItem {

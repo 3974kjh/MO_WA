@@ -4,6 +4,7 @@
  */
 import type { ComplexRow, SnapshotRow } from '$lib/maps/points';
 import type { StatRow } from '$lib/realestate/trend';
+import { isMissingSchemaError } from '$lib/realestate/stale';
 import type { RepoClient } from './client';
 import { fromRepo } from './db';
 import { requireOwnerId, withOwnerFilter } from './owner';
@@ -14,15 +15,77 @@ type Res<T> = Promise<{ data: T; error: Error | null }>;
 export const RE_COMPLEX_MAP_COLUMNS =
 	'id, name, sido, sigungu, address, lat, lng, households, built_year, main_type, total_score, rating, is_target, roles:meta->i7_roles';
 
-/** 보관 안 된 단지(지도 탭). */
+/** t520u: 없어진 매물 판별용 열(마이그레이션 전에는 없다 → 아래 폴백). */
+export const RE_COMPLEX_SEEN_COLUMNS = `${RE_COMPLEX_MAP_COLUMNS}, last_seen_date`;
+
+/**
+ * 보관 안 된 단지(지도·관심 단지 탭). `last_seen_date` 열이 아직 없으면(마이그레이션 전) 예전 열만으로 다시 읽는다 —
+ * 그때는 없어진 매물 없이 예전처럼 보인다.
+ */
 export async function listReComplexesForMap(repo: RepoClient): Res<ComplexRow[]> {
-	let q = fromRepo(repo, 're_complexes')
-		.select(RE_COMPLEX_MAP_COLUMNS)
-		.is('archived_at', null)
-		.order('name', { ascending: true });
-	q = withOwnerFilter(q, requireOwnerId(repo));
-	const { data, error } = await q;
+	const read = async (cols: string) => {
+		let q = fromRepo(repo, 're_complexes')
+			.select(cols)
+			.is('archived_at', null)
+			.order('name', { ascending: true });
+		q = withOwnerFilter(q, requireOwnerId(repo));
+		return (await q) as { data: unknown; error: Error | null };
+	};
+	let { data, error } = await read(RE_COMPLEX_SEEN_COLUMNS);
+	if (error && isMissingSchemaError(error)) ({ data, error } = await read(RE_COMPLEX_MAP_COLUMNS));
 	return { data: (data ?? []) as unknown as ComplexRow[], error: error as Error | null };
+}
+
+export type ReSyncCategory = 'complexes' | 'subscriptions';
+
+/**
+ * t520u: 그 카테고리의 가장 최근 '전체 목록 동기화 완료일'(YYYY-MM-DD). 기록이 없거나 테이블이 아직 없으면 null(= 없어진 매물 없음).
+ * 읽기 오류는 화면을 막지 않는다(null).
+ */
+export async function getReSyncAsOf(
+	repo: RepoClient,
+	category: ReSyncCategory
+): Res<string | null> {
+	let q = fromRepo(repo, 're_sync_runs').select('as_of').eq('category', category);
+	q = withOwnerFilter(q, requireOwnerId(repo));
+	const { data, error } = await q.order('as_of', { ascending: false }).limit(1);
+	if (error) return { data: null, error: isMissingSchemaError(error) ? null : (error as Error) };
+	const row = (data as { as_of: string }[] | null)?.[0];
+	return { data: row?.as_of ?? null, error: null };
+}
+
+/** 청약 탭 열(필요한 열만). */
+export const RE_SUB_COLUMNS =
+	'id, external_id, name, sido, sigungu, households, apply_start, apply_end, announce_date, price_range, link';
+export const RE_SUB_MAX = 300;
+
+export interface ReSubscriptionRow {
+	id: string;
+	external_id: string;
+	name: string;
+	sido: string | null;
+	sigungu: string | null;
+	households: number | null;
+	apply_start: string | null;
+	apply_end: string | null;
+	announce_date: string | null;
+	price_range: string | null;
+	link: string | null;
+	last_seen_date?: string | null;
+}
+
+/** 보관 안 된 청약 공고. `last_seen_date`가 아직 없으면 그 열 없이 다시 읽는다. */
+export async function listReSubscriptions(repo: RepoClient): Res<ReSubscriptionRow[]> {
+	const read = async (cols: string) => {
+		let q = fromRepo(repo, 're_subscriptions').select(cols).is('archived_at', null);
+		q = withOwnerFilter(q, requireOwnerId(repo));
+		return (await q
+			.order('apply_start', { ascending: false, nullsFirst: false })
+			.limit(RE_SUB_MAX)) as { data: unknown; error: Error | null };
+	};
+	let { data, error } = await read(`${RE_SUB_COLUMNS}, last_seen_date`);
+	if (error && isMissingSchemaError(error)) ({ data, error } = await read(RE_SUB_COLUMNS));
+	return { data: (data ?? []) as unknown as ReSubscriptionRow[], error: error as Error | null };
 }
 
 /**

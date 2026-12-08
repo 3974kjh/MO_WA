@@ -1,4 +1,5 @@
 <script lang="ts" module>
+	import { asOfLabel } from '$lib/realestate/stale';
 	import type { ComplexTier } from '$lib/maps/points';
 
 	/** 처음에 꺼 둘 등급(시안 §9-1: '참고'까지 모두 켬). 바꾸려면 여기만 고친다. */
@@ -49,6 +50,7 @@
 		items,
 		mapKeyId,
 		asOfText = '',
+		syncAsOf = null,
 		initialId = null,
 		arrive = false,
 		onsel,
@@ -59,6 +61,8 @@
 		items: ComplexItem[];
 		mapKeyId: string | null;
 		asOfText?: string;
+		/** t520u: 봇이 그날 전체 목록을 올린 가장 최근 날(없으면 null) */
+		syncAsOf?: string | null;
 		initialId?: string | null;
 		/** 카드의 [지도에서 위치 보기]로 막 넘어옴(?go=1): 지도가 준비되면 initialId로 한 번 이동 */
 		arrive?: boolean;
@@ -123,9 +127,10 @@
 	let effView = $derived(fallback ? 'list' : view);
 	let counts = $derived(
 		Object.fromEntries(
-			TIER_ORDER.map((t) => [t, located.filter((i) => i.tier === t).length])
+			TIER_ORDER.map((t) => [t, located.filter((i) => i.tier === t && !i.gone).length])
 		) as Record<ComplexTier, number>
 	);
+	let goneN = $derived(located.filter((i) => i.gone).length);
 	let shown = $derived(located.filter((i) => !hidden.includes(i.tier)));
 	let onTiers = $derived(TIER_ORDER.filter((t) => counts[t] > 0 && !hidden.includes(t)).length);
 	let allTiers = $derived(TIER_ORDER.filter((t) => counts[t] > 0).length);
@@ -485,13 +490,17 @@
 			<span class="n">{onTiers}/{allTiers}</span></button
 		>
 		<div id="rm-legend" class="rm-legwrap">
-			<MapLegend {counts} {hidden} ontoggle={toggleTier} />
+			<MapLegend {counts} {hidden} gone={goneN} ontoggle={toggleTier} />
 		</div>
 	</div>
 
 	<div class="re-top" bind:this={topEl}>
 		<p class="asof" data-testid="re-asof" aria-label="데이터 기준 시각">
-			<b>단지 위치</b> 지도 {located.length}곳{#if nogeo.length}
+			{#if syncAsOf}<b data-testid="map-sync-asof">{asOfLabel(syncAsOf)}</b>{sep}{/if}<b
+				>단지 위치</b
+			>
+			지도 {located.length}곳{#if goneN}
+				{sep}없어진 매물 {goneN}곳{/if}{#if nogeo.length}
 				{sep}위치 정보 없음 {nogeo.length}곳{/if}{#if asOfText}
 				{sep}<b>가격</b> {asOfText}{/if}
 		</p>

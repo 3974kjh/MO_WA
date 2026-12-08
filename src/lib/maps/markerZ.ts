@@ -26,9 +26,12 @@ function scorePart(score: number | null | undefined): number {
 export function pinZIndex(
 	tier: ComplexTier,
 	score: number | null | undefined,
-	selected = false
+	selected = false,
+	gone = false
 ): number {
 	if (selected) return Z_SELECTED;
+	// t520u 없어진 매물은 어떤 등급·점수의 핀보다 아래(겹쳐도 살아 있는 핀이 위)
+	if (gone) return 1;
 	return Z_TIER[tier] + scorePart(score);
 }
 
