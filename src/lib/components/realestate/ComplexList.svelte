@@ -39,6 +39,7 @@
 		];
 		if (it.medPrice != null)
 			parts.push(`실거래 중앙값 ${exactAriaLabel(formatWon(it.medPrice * 1e4))}`);
+		if (it.gone) parts.push('없어진 매물');
 		if (hint) parts.push(hint);
 		return parts.filter(Boolean).join(', ');
 	}
@@ -47,7 +48,7 @@
 <ul class="rm-list" data-testid="complex-list" class:fb={fallback}>
 	{#each items as it (it.id)}
 		{@const won = it.medPrice != null ? formatWon(it.medPrice * 1e4) : null}
-		<li class:has-x={fallback}>
+		<li class:has-x={fallback} class:gone={it.gone}>
 			<button
 				type="button"
 				class="rm-row"
@@ -62,7 +63,9 @@
 				<span class="grow" aria-hidden="true">
 					<span class="nm">{it.name}</span>
 					<span class="sub"
-						>{it.region}{sep}{TIER_LABEL[it.tier]}{#if it.households != null}<span class="hh"
+						>{it.region}{sep}{it.gone
+							? (it.goneNote ?? '없어진 매물')
+							: TIER_LABEL[it.tier]}{#if it.households != null}<span class="hh"
 								>{sep}{nf.format(it.households)}세대</span
 							>{/if}</span
 					>
@@ -82,6 +85,17 @@
 </ul>
 
 <style>
+	/* t520u 없어진 매물: 회색·취소선·흐리게(목록 맨 아래 순서는 모델이 정한다) */
+	li.gone {
+		opacity: 0.62;
+	}
+	li.gone :is(.nm, .r b, .p) {
+		color: var(--color-subtle);
+		text-decoration: line-through;
+	}
+	li.gone :global(svg.g) {
+		filter: grayscale(1);
+	}
 	.rm-list {
 		list-style: none;
 		margin: 0;

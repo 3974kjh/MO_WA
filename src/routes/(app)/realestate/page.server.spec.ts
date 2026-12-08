@@ -11,9 +11,13 @@ const repo = vi.hoisted(() => ({
 	listReComplexesForMap: vi.fn<AnyLoader>(),
 	listRecentComplexSnapshots: vi.fn<AnyLoader>(),
 	listReBriefs: vi.fn<AnyLoader>(),
-	listReMarketStats: vi.fn<AnyLoader>()
+	listReMarketStats: vi.fn<AnyLoader>(),
+	listReSubscriptions: vi.fn<AnyLoader>(),
+	getReSyncAsOf: vi.fn<AnyLoader>()
 }));
 vi.mock('$lib/server/repo', () => repo);
+// t520u: 동기화 완료일 기본값은 '기록 없음'(null) → 없어진 매물 없음
+repo.getReSyncAsOf.mockResolvedValue({ data: null, error: null });
 const env = vi.hoisted(() => ({ env: {} as Record<string, string | undefined> }));
 vi.mock('$env/dynamic/public', () => env);
 
@@ -93,6 +97,7 @@ describe('FE-12 /realestate load', () => {
 		env.env = { PUBLIC_NAVER_MAP_KEY_ID: 'placeholderKey01' };
 		repo.listReBriefs.mockResolvedValue({ data: [], error: null });
 		repo.listReMarketStats.mockResolvedValue({ data: [], error: null });
+		repo.listReSubscriptions.mockResolvedValue({ data: [], error: null });
 		const want: Record<string, string> = {
 			'': 'brief',
 			'?tab=brief': 'brief',
@@ -110,13 +115,116 @@ describe('FE-12 /realestate load', () => {
 		expect(repo.listRecentComplexSnapshots).not.toHaveBeenCalled();
 	});
 
-	it('청약 탭은 아무 자료도 읽지 않는다', async () => {
+	it('청약 탭은 공고와 청약 동기화 완료일만 읽는다(단지·브리핑·시세는 안 읽음)', async () => {
+		repo.listReSubscriptions.mockResolvedValue({ data: [], error: null });
 		const out = await run('?tab=subs');
 		expect(out.briefs).toEqual([]);
 		expect(out.trend).toBeNull();
+		expect(repo.listReSubscriptions).toHaveBeenCalledTimes(1);
+		expect(repo.getReSyncAsOf).toHaveBeenCalledWith({}, 'subscriptions');
 		expect(repo.listReBriefs).not.toHaveBeenCalled();
 		expect(repo.listReMarketStats).not.toHaveBeenCalled();
 		expect(repo.listReComplexesForMap).not.toHaveBeenCalled();
+	});
+
+	it('t520u 청약: 완료일보다 먼저 마지막으로 본 공고는 없어진 공고 · 맨 아래', async () => {
+		const sub = (id: string, o: Record<string, unknown>) => ({
+			id,
+			external_id: id,
+			name: id,
+			sido: null,
+			sigungu: null,
+			households: null,
+			apply_start: '2099-01-02',
+			apply_end: '2099-01-03',
+			announce_date: null,
+			price_range: null,
+			link: null,
+			...o
+		});
+		repo.listReSubscriptions.mockResolvedValue({
+			data: [
+				sub('gone-a', { last_seen_date: '2026-12-06' }),
+				sub('live-b', { last_seen_date: '2026-12-08', apply_start: '2099-02-01' }),
+				sub('live-c', { last_seen_date: '2026-12-08' })
+			],
+			error: null
+		});
+		repo.getReSyncAsOf.mockResolvedValueOnce({ data: '2026-12-08', error: null });
+		const out = (await run('?tab=subs')) as unknown as {
+			subs: {
+				items: Array<{ id: string; gone: boolean; goneNote: string | null }>;
+				syncAsOf: string;
+			};
+		};
+		expect(out.subs.syncAsOf).toBe('2026-12-08');
+		expect(out.subs.items.map((i) => i.id)).toEqual(['live-c', 'live-b', 'gone-a']);
+		expect(out.subs.items[2]).toMatchObject({ gone: true, goneNote: '12월 6일까지 확인' });
+	});
+
+	it('t520u 청약: 완료 기록이 없으면(마이그레이션 전·동기화 전) 아무것도 없어지지 않는다', async () => {
+		repo.listReSubscriptions.mockResolvedValue({
+			data: [
+				{
+					id: 'x',
+					external_id: 'x',
+					name: 'x',
+					sido: null,
+					sigungu: null,
+					households: null,
+					apply_start: null,
+					apply_end: null,
+					announce_date: null,
+					price_range: null,
+					link: null
+				}
+			],
+			error: null
+		});
+		const out = (await run('?tab=subs')) as unknown as {
+			subs: { items: Array<{ gone: boolean }> };
+		};
+		expect(out.subs.items.map((i) => i.gone)).toEqual([false]);
+	});
+
+	it('t520u 관심 단지·지도: 완료일 이전에 마지막으로 본 단지는 gone · 정렬과 무관하게 맨 아래', async () => {
+		const top = {
+			...ROW,
+			id: '00000000-0000-4000-8000-0000000000a1',
+			last_seen_date: '2026-12-05'
+		};
+		const low = {
+			...ROW,
+			id: '00000000-0000-4000-8000-0000000000a2',
+			total_score: 10,
+			rating: null,
+			is_target: false,
+			last_seen_date: '2026-12-08'
+		};
+		repo.listReComplexesForMap.mockResolvedValue({ data: [top, low], error: null });
+		repo.listRecentComplexSnapshots.mockResolvedValue({ data: [], error: null });
+		repo.getReSyncAsOf.mockResolvedValueOnce({ data: '2026-12-08', error: null });
+		const out = (await run('?tab=watch')) as unknown as {
+			items: Array<{ id: string; gone: boolean; rank: number }>;
+			goneCount: number;
+			syncAsOf: string;
+		};
+		expect(repo.getReSyncAsOf).toHaveBeenCalledWith({}, 'complexes');
+		expect(out.syncAsOf).toBe('2026-12-08');
+		expect(out.goneCount).toBe(1);
+		expect(out.items.map((i) => [i.id.slice(-2), i.gone])).toEqual([
+			['a2', false],
+			['a1', true]
+		]);
+	});
+
+	it('t520u 동기화 완료일을 못 읽어도 화면은 그대로(없어진 매물만 없음)', async () => {
+		repo.listReComplexesForMap.mockResolvedValue({ data: [ROW], error: null });
+		repo.listRecentComplexSnapshots.mockResolvedValue({ data: [], error: null });
+		repo.getReSyncAsOf.mockResolvedValueOnce({ data: null, error: { message: 'x' } });
+		const out = (await run('?tab=map')) as unknown as { error: string | null; goneCount: number };
+		expect(out.error).toBeNull();
+		expect(out.goneCount).toBe(0);
 	});
 
 	it('오늘 브리핑 탭: 브리핑 목록만 읽고(시세·단지는 안 읽음) 오늘(KST) 날짜를 같이 준다', async () => {

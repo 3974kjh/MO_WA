@@ -475,7 +475,7 @@
 					it.lat,
 					it.lng,
 					[z.w / 2, z.tear ? z.h : z.h / 2],
-					pinZIndex(it.tier, it.score, sel),
+					pinZIndex(it.tier, it.score, sel, !!it.gone),
 					c.order,
 					fresh
 				);
@@ -1668,6 +1668,26 @@
 		--c: var(--pin-cand);
 		--e: var(--pin-cand-edge);
 		--i: var(--pin-cand-ink);
+	}
+	/* t520u 없어진 매물: 회색·흐리게 + 대각 취소선(색만으로 구분하지 않는다). 등급 색 규칙 뒤에 두어 덮어쓴다 */
+	.rm-map :global(.rm-pin.gone) {
+		--c: #c9ced6;
+		--e: #8d95a3;
+		--i: #5b6472;
+	}
+	.rm-map :global(.rm-pin.gone svg.sh) {
+		opacity: 0.6;
+	}
+	.rm-map :global(.rm-pin svg .gx) {
+		stroke: #3a414d;
+		stroke-width: 2.4;
+		stroke-linecap: round;
+		paint-order: stroke;
+	}
+	.rm-map :global(.rm-pin svg .gxh) {
+		stroke: var(--pin-halo);
+		stroke-width: 5;
+		stroke-linecap: round;
 	}
 	.rm-map :global(.rm-pin svg .fl) {
 		fill: var(--c);

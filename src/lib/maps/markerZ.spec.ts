@@ -26,4 +26,10 @@ describe('markerZIndex', () => {
 			expect(pinZIndex(order[i], 0)).toBeGreaterThan(pinZIndex(order[i - 1], 100));
 		}
 	});
+
+	it('t520u 없어진 매물 핀은 어떤 등급·점수의 핀보다 아래(선택 중이면 맨 위)', () => {
+		const lowestLive = Math.min(...TIER_ORDER.map((t) => pinZIndex(t, 0)));
+		for (const t of TIER_ORDER) expect(pinZIndex(t, 100, false, true)).toBeLessThan(lowestLive);
+		expect(pinZIndex('top', 80, true, true)).toBe(Z_SELECTED);
+	});
 });

@@ -65,7 +65,12 @@ export const TOOL_REQUIRED_SCOPE: Readonly<Record<string, string>> = {
 	upsert_household_account: 'household:write',
 	upsert_household_flow: 'household:write',
 	record_household_values: 'household:write',
-	update_household_settings: 'household:write'
+	update_household_settings: 'household:write',
+	upsert_re_complexes: 'realestate:write',
+	upsert_re_subscriptions: 'realestate:write',
+	upsert_re_market_stats: 'realestate:write',
+	complete_re_sync: 'realestate:write',
+	get_re_sync_status: 'realestate:write'
 };
 
 /**
@@ -145,6 +150,18 @@ export const HOUSEHOLD_SCOPE_TOOLS = new Set([
 	'update_household_settings'
 ]);
 
+/**
+ * t520u 부동산 매일 동기화 tools. Opened only by `realestate:write` (house-signal profile);
+ * `import:all` must NOT unlock them (daily full-list sync is a narrow, dated contract).
+ */
+export const REALESTATE_SYNC_TOOLS = new Set([
+	'upsert_re_complexes',
+	'upsert_re_subscriptions',
+	'upsert_re_market_stats',
+	'complete_re_sync',
+	'get_re_sync_status'
+]);
+
 /** @deprecated alias — prefer PROPOSAL_TOOLS (principles subset of proposal tools). */
 export const PRINCIPLES_WRITE_TOOLS = new Set([
 	'propose_principle_change',
@@ -169,7 +186,8 @@ export function importAllUnlocksTool(tool: string): boolean {
 		!PROPOSAL_TOOLS.has(tool) &&
 		!FEED_TOOLS.has(tool) &&
 		!STOCK_PROFILE_TOOLS.has(tool) &&
-		!HOUSEHOLD_SCOPE_TOOLS.has(tool)
+		!HOUSEHOLD_SCOPE_TOOLS.has(tool) &&
+		!REALESTATE_SYNC_TOOLS.has(tool)
 	);
 }
 

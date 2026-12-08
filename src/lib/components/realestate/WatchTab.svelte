@@ -18,6 +18,7 @@
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import Money from '$lib/components/ui/Money.svelte';
 	import Sheet from '$lib/components/ui/Sheet.svelte';
+	import { asOfLabel } from '$lib/realestate/stale';
 	import { TIER_LABEL, isAllowedMapLink, isLocated, type ComplexItem } from '$lib/maps/points';
 	import { afterNavigate } from '$app/navigation';
 	import { tick, untrack } from 'svelte';
@@ -26,6 +27,7 @@
 
 	let {
 		items,
+		syncAsOf = null,
 		openId = null,
 		selId = null,
 		arrive = false,
@@ -34,6 +36,8 @@
 		onsheetclose
 	}: {
 		items: ComplexItem[];
+		/** t520u: 봇이 그날 전체 목록을 올린 가장 최근 날(없으면 null) */
+		syncAsOf?: string | null;
 		openId?: string | null;
 		/** 지속 선택(주소 ?sel=) */
 		selId?: string | null;
@@ -47,11 +51,17 @@
 	} = $props();
 
 	const nf = new Intl.NumberFormat('ko-KR');
+	/* t520u: 없어진 매물은 등급과 상관없이 맨 아래 한 묶음(items가 이미 그 순서) */
 	let groups = $derived(
-		(['top', 'target', 'cand'] as const)
-			.map((t) => ({ t, rows: items.filter((i) => i.tier === t) }))
-			.filter((g) => g.rows.length)
+		[
+			...(['top', 'target', 'cand'] as const).map((t) => ({
+				t: t as string,
+				rows: items.filter((i) => i.tier === t && !i.gone)
+			})),
+			{ t: 'gone', rows: items.filter((i) => i.gone) }
+		].filter((g) => g.rows.length)
 	);
+	let goneN = $derived(items.filter((i) => i.gone).length);
 
 	const metaOf = (it: ComplexItem) =>
 		[
@@ -166,9 +176,18 @@
 		/>
 	</Card>
 {:else}
+	{#if syncAsOf}
+		<p class="asof-top" data-testid="watch-asof">
+			<b>{asOfLabel(syncAsOf)}</b>{#if goneN}
+				· 없어진 매물 {goneN}곳{/if}
+		</p>
+	{/if}
 	{#each groups as g (g.t)}
 		<section class="grp" aria-labelledby="w-{g.t}">
-			<h2 id="w-{g.t}">{TIER_LABEL[g.t]} <span class="n">{g.rows.length}곳</span></h2>
+			<h2 id="w-{g.t}">
+				{g.t === 'gone' ? '없어진 매물' : TIER_LABEL[g.t as keyof typeof TIER_LABEL]}
+				<span class="n">{g.rows.length}곳</span>
+			</h2>
 			<ul class="re-cards" data-testid="watch-cards">
 				{#each g.rows as it (it.id)}
 					{@const meta = metaOf(it)}
@@ -177,6 +196,7 @@
 							class="wc card"
 							class:sel={sel === it.id}
 							class:arrive={arriving === it.id}
+							class:gone={it.gone}
 							aria-current={sel === it.id ? 'true' : undefined}
 							data-testid="watch-card"
 							onanimationend={() => {
@@ -191,7 +211,7 @@
 										aria-haspopup="dialog"
 										onclick={() => openCard(it.id)}
 										><span class="clamp">{it.name}</span><span class="sr-only">
-											점수 근거 보기</span
+											{it.gone ? '(없어진 매물) ' : ''}점수 근거 보기</span
 										></button
 									>
 								</h3>
@@ -222,6 +242,7 @@
 								</div>
 							</dl>
 							{#if it.priceAsOf}<p class="asof">{it.priceAsOf} 기준</p>{/if}
+							{#if it.gone}<p class="asof gnote">{it.goneNote}</p>{/if}
 							<div class="acts above">
 								{#if isLocated(it)}
 									<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- 주소는 page의 href()가 resolve('/(app)/realestate')에 ?tab을 붙여 만든 것 -->
@@ -273,6 +294,26 @@
 {/if}
 
 <style>
+	.asof-top {
+		margin: 4px 0 0;
+		font-size: var(--text-sm);
+		color: var(--color-muted);
+	}
+	.asof-top b {
+		color: var(--color-text);
+		font-weight: 700;
+	}
+	/* t520u 없어진 매물: 회색·취소선·흐리게(취소선 + 묶음 제목으로도 구분) */
+	.wc.gone {
+		opacity: 0.62;
+	}
+	.wc.gone :is(.clamp, .meta, .num) {
+		color: var(--color-subtle);
+		text-decoration: line-through;
+	}
+	.wc.gone .gb {
+		filter: grayscale(1);
+	}
 	.grp {
 		margin-top: 32px;
 	}

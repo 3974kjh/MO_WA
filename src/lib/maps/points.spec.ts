@@ -134,4 +134,41 @@ describe('지도 데이터 매핑(points)', () => {
 	it('같은 위치 키는 소수 4자리', () => {
 		expect(coordKey(37.123449, 127.000049)).toBe('37.1234,127.0000');
 	});
+
+	it('t520u 없어진 단지: 완료일 이전에 마지막으로 본 단지는 gone · 등급·점수와 상관없이 맨 아래 · 번호는 그 순서', () => {
+		const m = buildComplexMapModel(
+			[
+				row({ id: 'gone-top', total_score: 99, rating: 4.5, last_seen_date: '2026-12-05' }),
+				row({
+					id: 'live-low',
+					total_score: 10,
+					is_target: false,
+					rating: null,
+					roles: [],
+					last_seen_date: '2026-12-08'
+				}),
+				row({ id: 'never', total_score: 50, last_seen_date: null }),
+				row({ id: 'live-top', total_score: 80, rating: 4, last_seen_date: '2026-12-08' })
+			],
+			[],
+			'2026-12-08'
+		);
+		expect(m.items.map((i) => i.id)).toEqual(['live-top', 'live-low', 'gone-top', 'never']);
+		expect(m.items.map((i) => !!i.gone)).toEqual([false, false, true, true]);
+		expect(m.items.map((i) => i.rank)).toEqual([1, 2, 3, 4]);
+		expect(m.goneCount).toBe(2);
+		expect(m.syncAsOf).toBe('2026-12-08');
+		expect(m.items.find((i) => i.id === 'gone-top')?.goneNote).toBe('12월 5일까지 확인');
+		expect(m.items.find((i) => i.id === 'never')?.goneNote).toBe('확인 기록 없음');
+	});
+
+	it('t520u 동기화 완료 기록이 없으면(아직·마이그레이션 전) 아무것도 gone이 아니고 예전 정렬 그대로', () => {
+		const m = buildComplexMapModel([
+			row({ id: 'a', total_score: 10 }),
+			row({ id: 'b', total_score: 90 })
+		]);
+		expect(m.items.map((i) => i.id)).toEqual(['b', 'a']);
+		expect(m.items.every((i) => !i.gone)).toBe(true);
+		expect(m.goneCount).toBe(0);
+	});
 });

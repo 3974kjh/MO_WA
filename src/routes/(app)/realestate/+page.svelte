@@ -3,7 +3,7 @@
 	/**
 	 * FE-12 `/realestate`: 하위 탭 5개(오늘 브리핑 · 시세 동향 · 청약 · 관심 단지 · 지도, 시안 realestate.html)와
 	 * ④ 관심 단지·⑤ 지도 탭(시안 realestate-map.html). 오늘 브리핑(BriefTab)·시세 동향(TrendTab)은 DB 자료를 보여 주고,
-	 * 청약은 자료원이 아직 없어 빈 상태 골격이다.
+	 * 청약은 re_subscriptions 공고 카드(t520u, 없어진 공고는 회색·취소선·맨 아래)이고 자료가 없으면 빈 상태 골격이다.
 	 * - 지도 코드(ComplexMap)는 지도 탭을 열 때, 키와 좌표가 있을 때만 import()한다 → 이 라우트 동기 클로저에 지도 코드·SDK 없음.
 	 * - 표시 전용: 쓰기 액션 없음.
 	 * - v1.7.9 지도↔카드 연동(handoff §25): `?sel=<id>`가 지속 선택(지도 핀·관심 단지 카드), `&go=1`은 다른 탭 버튼에서
@@ -220,9 +220,24 @@
 						onretry={() => invalidateAll()}
 					/>
 				{:else if vt === 'subs'}
-					<Card>
-						<EmptyState icon="🗂" title={SUBS_EMPTY.title} desc={SUBS_EMPTY.desc} />
-					</Card>
+					{#if vd.error}
+						<Card>
+							<ErrorState
+								title="청약 자료를 불러오지 못했어요"
+								desc="잠시 후 다시 시도해 주세요."
+								onretry={() => invalidateAll()}
+							/>
+						</Card>
+					{:else if vd.subs && vd.subs.items.length > 0}
+						<!-- t520u: 공고 카드(없어진 공고는 회색·취소선·맨 아래) — 이 탭에서만 불러온다 -->
+						{#await import('$lib/components/realestate/SubsTab.svelte') then { default: SubsTab }}
+							<SubsTab model={vd.subs} />
+						{/await}
+					{:else}
+						<Card>
+							<EmptyState icon="🗂" title={SUBS_EMPTY.title} desc={SUBS_EMPTY.desc} />
+						</Card>
+					{/if}
 					<!-- t508 청약 일정 흐름(일반 절차 안내, 데이터 아님) — 이 탭에서만 불러온다 -->
 					{#await import('$lib/components/flow/FlowSteps.svelte') then { default: FlowSteps }}
 						<div class="gap-t">
@@ -258,6 +273,7 @@
 					{#if vt === 'watch'}
 						<WatchTab
 							items={vd.items}
+							syncAsOf={vd.syncAsOf}
 							openId={cq}
 							selId={selq.sel}
 							arrive={selq.go}
@@ -270,6 +286,7 @@
 							items={vd.items}
 							mapKeyId={vd.mapKeyId}
 							asOfText={vd.priceAsOf ? `${vd.priceAsOf} 기준` : ''}
+							syncAsOf={vd.syncAsOf}
 							initialId={mapInitialId}
 							arrive={selq.go}
 							onsel={syncSel}

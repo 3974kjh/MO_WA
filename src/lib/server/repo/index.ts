@@ -57,3 +57,4 @@ export * from './stockProfiles.repo';
 export * from './journalRef.repo';
 export * from './household.repo';
 export * from './widget.repo';
+export * from './realestateSync.repo';

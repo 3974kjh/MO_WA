@@ -2,9 +2,12 @@ import type { PageServerLoad } from './$types';
 import { buildComplexMapModel } from '$lib/maps/points';
 import { buildTrendModel, parseTrendQuery, type TrendModel } from '$lib/realestate/trend';
 import { COMPLEX_TABS, parseRealestateQuery } from '$lib/realestate/view';
+import { buildSubsModel, type SubsModel } from '$lib/realestate/subs';
 import {
 	forUser,
+	getReSyncAsOf,
 	listReBriefs,
+	listReSubscriptions,
 	listReMarketStats,
 	listRecentComplexSnapshots,
 	listReComplexesForMap,
@@ -16,7 +19,7 @@ import { requireUser } from '$lib/server/web/requireUser';
 
 /**
  * FE-12 `/realestate` ① 오늘 브리핑 · ② 시세 동향 · ④ 관심 단지 · ⑤ 지도 탭(읽기 전용). 탭마다 그 탭의 자료만 읽는다
- * (청약 탭은 자료원이 아직 없어 아무것도 읽지 않음).
+ * (청약 탭은 re_subscriptions 보관 안 된 공고 + 청약 동기화 완료일을 읽는다 — t520u).
  * - 브리핑: reports(kind=realestate_brief, 보관 제외, 최신순) 제목·요약만(본문 열 없음).
  * - 시세 동향: re_market_stats 한 출처·주기·지표(`?src&cad&metric`)를 최신 기준일부터 필요한 열만.
  * - 둘 다 못 읽으면 그 탭만 일반 문구 오류(원문은 서버 로그만).
@@ -35,6 +38,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	if (!COMPLEX_TABS.has(query.tab)) {
 		let briefs: ReBriefListItem[] = [];
 		let trend: TrendModel | null = null;
+		let subs: SubsModel | null = null;
 		let error: string | null = null;
 		const trendQuery = parseTrendQuery(url.searchParams);
 		if (query.tab === 'brief') {
@@ -45,6 +49,13 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 			const res = await listReMarketStats(repo, trendQuery);
 			error = publicListError('realestate.stats', res.error, LIST_LOAD_ERROR);
 			if (!error) trend = buildTrendModel(res.data);
+		} else if (query.tab === 'subs') {
+			const [res, run] = await Promise.all([
+				listReSubscriptions(repo),
+				getReSyncAsOf(repo, 'subscriptions')
+			]);
+			error = publicListError('realestate.subs', res.error, LIST_LOAD_ERROR);
+			if (!error) subs = buildSubsModel(res.data, run.error ? null : run.data, todayKst);
 		}
 		return {
 			title: '부동산',
@@ -55,16 +66,22 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 			priceError: null,
 			mapKeyId: null,
 			items: [],
+			goneCount: 0,
+			syncAsOf: null,
 			located: 0,
 			missing: 0,
 			priceAsOf: null,
 			briefs,
 			trend,
+			subs,
 			trendQuery
 		};
 	}
 
-	const cx = await listReComplexesForMap(repo);
+	const [cx, run] = await Promise.all([
+		listReComplexesForMap(repo),
+		getReSyncAsOf(repo, 'complexes')
+	]);
 	const error = publicListError('realestate.complexes', cx.error, LIST_LOAD_ERROR);
 	const snaps = error
 		? null
@@ -76,8 +93,12 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		? publicListError('realestate.snapshots', snaps.error, INFO_LOAD_ERROR)
 		: null;
 	const model = error
-		? { items: [], located: 0, missing: 0, priceAsOf: null }
-		: buildComplexMapModel(cx.data, snaps?.error ? [] : (snaps?.data ?? []));
+		? { items: [], goneCount: 0, syncAsOf: null, located: 0, missing: 0, priceAsOf: null }
+		: buildComplexMapModel(
+				cx.data,
+				snaps?.error ? [] : (snaps?.data ?? []),
+				run.error ? null : run.data
+			);
 
 	return {
 		title: '부동산',
@@ -91,6 +112,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		...model,
 		briefs: [] as ReBriefListItem[],
 		trend: null as TrendModel | null,
+		subs: null as SubsModel | null,
 		trendQuery: parseTrendQuery(url.searchParams)
 	};
 };

@@ -111,6 +111,14 @@ function shape(it: LocatedItem): SVGSVGElement {
 			)
 		);
 	}
+	if (it.gone) {
+		// t520u 없어진 매물: 핀 위를 가르는 취소선(흰 테두리선 + 짙은 선)
+		const tear = it.tier === 'top' || it.tier === 'target';
+		const d = tear
+			? { x1: '6', y1: '9', x2: '34', y2: '37' }
+			: { x1: '4.5', y1: '4.5', x2: '25.5', y2: '25.5' };
+		svg.append(el('line', { class: 'gxh', ...d }), el('line', { class: 'gx', ...d }));
+	}
 	return svg;
 }
 
@@ -122,7 +130,8 @@ export function pinLabel(it: LocatedItem): string {
 		(it.tier === 'top' || it.tier === 'target') && it.score != null
 			? `총점 ${scoreText(it.score)}점`
 			: null,
-		it.region || null
+		it.region || null,
+		it.gone ? '없어진 매물' : null
 	]
 		.filter(Boolean)
 		.join(', ');
@@ -132,7 +141,7 @@ export function createPinEl(it: LocatedItem, selected: boolean): HTMLButtonEleme
 	const z = PIN_SIZE[it.tier];
 	const b = document.createElement('button');
 	b.type = 'button';
-	b.className = `rm-pin g-${it.tier}${selected ? ' sel' : ''}`;
+	b.className = `rm-pin g-${it.tier}${it.gone ? ' gone' : ''}${selected ? ' sel' : ''}`;
 	b.dataset.id = it.id;
 	b.dataset.key = it.id;
 	b.style.width = `${z.w}px`;
