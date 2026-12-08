@@ -78,11 +78,12 @@ export function overflowFit(node: HTMLElement, initial: FitOpts) {
 	}
 	function apply(r: FitResult) {
 		const k = kids();
-		const rank = new Map(r.visible.map((i, j) => [i, j]));
+		const rank: Record<number, number> = {};
+		r.visible.forEach((i, j) => (rank[i] = j));
 		k.forEach((el, i) => {
-			if (rank.has(i)) {
+			if (i in rank) {
 				el.removeAttribute('data-off');
-				el.style.order = String(rank.get(i));
+				el.style.order = String(rank[i]);
 			} else {
 				el.setAttribute('data-off', '');
 				el.style.order = '';

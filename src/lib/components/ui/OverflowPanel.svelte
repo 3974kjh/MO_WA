@@ -29,7 +29,7 @@
 	 */
 	import { tick } from 'svelte';
 	import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
-	import { focusableIn, trapTab } from '$lib/actions/focusTrap';
+	import { trapTab } from '$lib/actions/focusTrap';
 	import Sheet from './Sheet.svelte';
 	import FilterChip from './FilterChip.svelte';
 

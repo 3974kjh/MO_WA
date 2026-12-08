@@ -156,14 +156,18 @@
 				<li>
 					{#if e.href}
 						<!-- 외부 근거 URL(http·https만, view.ts에서 거름) — 앱 내부 경로가 아니라 resolve()를 쓰지 않는다 -->
-						<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
+						<!-- eslint-disable svelte/no-navigation-without-resolve -->
 						<a
 							class="mw-chip"
 							href={e.href}
 							title={e.label}
 							target="_blank"
 							rel="noopener noreferrer nofollow">{e.label} ↗</a
-						>{:else}<span class="mw-chip" title={e.label}>{e.label}</span>{/if}
+						>
+						<!-- eslint-enable svelte/no-navigation-without-resolve -->{:else}<span
+							class="mw-chip"
+							title={e.label}>{e.label}</span
+						>{/if}
 				</li>
 			{/each}
 		</ul>
