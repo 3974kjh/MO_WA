@@ -17,6 +17,7 @@
 	import LazyChart from '$lib/components/charts/LazyChart.svelte';
 	import { lazyImport } from '$lib/lazyImport';
 	import { slideIndicator } from '$lib/actions/slideIndicator';
+	import { tabFade } from '$lib/actions/tabFade';
 	import {
 		addMonths,
 		ACCOUNT_KINDS,
@@ -57,11 +58,7 @@
 	const tmChunk = lazyImport(() => import('$lib/components/charts/TreemapChart.svelte'));
 	const loadTm = () => tmChunk.load();
 
-	// 좁은 화면: 지금 탭(맨 끝)이 잘리지 않게 탭 줄을 끝으로 민다
-	let tabsEl = $state<HTMLElement | null>(null);
-	$effect(() => {
-		if (tabsEl && tabsEl.scrollWidth > tabsEl.clientWidth) tabsEl.scrollLeft = tabsEl.scrollWidth;
-	});
+	// 좁은 화면: 지금 탭이 잘리지 않게 탭 줄을 밀고 가장자리에 페이드를 띄운다(§29-7)
 
 	type View = 'summary' | 'sheet' | 'items' | 'future';
 	const VIEWS: { value: View; label: string }[] = [
@@ -266,7 +263,13 @@
 {/snippet}
 
 <div class="hh">
-	<nav class="tabs" aria-label="포트폴리오 구역" use:slideIndicator={'bar'} bind:this={tabsEl}>
+	<nav
+		class="tabs"
+		aria-label="포트폴리오 구역"
+		data-tabfade
+		use:slideIndicator={'bar'}
+		use:tabFade
+	>
 		{#each PORTFOLIO_TABS as t (t.href)}
 			<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
 			<a href={resolve('/portfolio') + t.href.slice('/portfolio'.length)}>{t.label}</a>

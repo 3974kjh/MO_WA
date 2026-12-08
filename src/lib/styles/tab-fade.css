@@ -1,0 +1,23 @@
+/* §29-7 탭 줄 가장자리 페이드: 스크롤바는 숨기고, 넘치는 쪽 28px을 흐리게(tabFade가 data-l·data-r를 붙인다) */
+[data-tabfade] {
+	scrollbar-width: none;
+}
+[data-tabfade]::-webkit-scrollbar {
+	display: none;
+}
+[data-tabfade][data-l],
+[data-tabfade][data-r] {
+	mask-image: linear-gradient(
+		to right,
+		transparent,
+		#000 var(--tf-l, 0px),
+		#000 calc(100% - var(--tf-r, 0px)),
+		transparent
+	);
+}
+[data-tabfade][data-l] {
+	--tf-l: 28px;
+}
+[data-tabfade][data-r] {
+	--tf-r: 28px;
+}

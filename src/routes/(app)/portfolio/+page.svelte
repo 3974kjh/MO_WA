@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { slideIndicator } from '$lib/actions/slideIndicator';
+	import { tabFade } from '$lib/actions/tabFade';
 	/**
 	 * 포트폴리오 `/portfolio` — FE-05 지표 4·보유/매수 계획 표·자산 비중·수익률 막대 + FE-07 변경 요청(#queue).
 	 * 시안 `screens/portfolio.html`·`screens/approval-override.html`. 시안의 상태 고정 버튼·안내줄·상태 범례·샘플 데이터는 넣지 않는다.
@@ -672,7 +673,13 @@
 		/>
 	</div>
 
-	<nav class="tabs" aria-label="포트폴리오 구역" use:slideIndicator={'bar'}>
+	<nav
+		class="tabs"
+		aria-label="포트폴리오 구역"
+		data-tabfade
+		use:slideIndicator={'bar'}
+		use:tabFade
+	>
 		<a href="#holdings" aria-current={section === 'holdings'} onclick={() => (section = 'holdings')}
 			>보유·매수 계획</a
 		>
