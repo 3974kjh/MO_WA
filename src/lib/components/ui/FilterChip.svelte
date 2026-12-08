@@ -8,6 +8,7 @@
 		name,
 		value,
 		title,
+		form,
 		children
 	}: {
 		pressed?: boolean;
@@ -22,6 +23,8 @@
 		value?: string;
 		/** 160px 말줄임에 잘린 전체 이름(없으면 안 붙임) */
 		title?: string;
+		/** 선택: 칩이 폼 밖(시트·팝오버)에 있어도 이 id의 폼으로 전송(저널 더보기 시트) */
+		form?: string;
 		children: Snippet;
 	} = $props();
 </script>
@@ -30,6 +33,7 @@
 	type={name ? 'submit' : 'button'}
 	{name}
 	{value}
+	{form}
 	class="chip {pressed ? 'preset-filled-brand' : 'preset-outlined-surface-500'}"
 	aria-pressed={pressed}
 	{title}

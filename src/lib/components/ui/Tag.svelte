@@ -19,16 +19,18 @@
 {#if href}
 	<!-- href는 호출부에서 resolve()한 값을 받는다 -->
 	<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
-	<a class="tag" class:on {href} {title}><span>{@render children()}</span></a>
+	<a class="tag" class:on {href} {title}>{@render children()}</a>
 {:else}
-	<span class="tag" class:on {title}><span>{@render children()}</span></span>
+	<span class="tag" class:on {title}>{@render children()}</span>
 {/if}
 
 <style>
 	.tag {
-		display: inline-flex;
-		align-items: center;
+		display: inline-block;
 		height: 26px;
+		line-height: 24px;
+		overflow: hidden;
+		text-overflow: ellipsis;
 		max-width: min(160px, 100%);
 		padding: 0 10px;
 		border-radius: var(--radius-full);
@@ -38,12 +40,6 @@
 		background: var(--color-surface);
 		white-space: nowrap;
 		font-weight: 500;
-	}
-	/* 긴 태그는 칩 안에서 말줄임(전체는 title). 안쪽 span만 줄어든다 */
-	.tag > span {
-		min-width: 0;
-		overflow: hidden;
-		text-overflow: ellipsis;
 	}
 	.on {
 		background: var(--color-accent);

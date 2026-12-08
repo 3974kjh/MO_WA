@@ -16,12 +16,14 @@
 	import { deserialize } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { untrack } from 'svelte';
+	import { onMount, untrack } from 'svelte';
+	import { lazyImport, notifyChunkFailed } from '$lib/lazyImport';
+	import { idleImport } from '$lib/lazy';
 	import { MediaQuery } from 'svelte/reactivity';
 	import Banner from '$lib/components/ui/Banner.svelte';
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import ErrorState from '$lib/components/ui/ErrorState.svelte';
-	import FilterChip from '$lib/components/ui/FilterChip.svelte';
+	import OverflowChips from '$lib/components/ui/OverflowChips.svelte';
 	import FilterSelect from '$lib/components/ui/picker/FilterSelect.svelte';
 	import SearchBox from '$lib/components/ui/SearchBox.svelte';
 	import SegmentedControl from '$lib/components/ui/SegmentedControl.svelte';
@@ -48,7 +50,6 @@
 	} from '$lib/journal/view';
 	import { JOURNAL_SAVED_NOTICE, JOURNAL_SAVED_TRADE_NOTICE } from '$lib/journal/form';
 	import JournalDetail from './JournalDetail.svelte';
-	import JournalForm from './JournalForm.svelte';
 	import JournalTable from './JournalTable.svelte';
 	import JournalTimeline from './JournalTimeline.svelte';
 	import { tickerNameMap, tickerOptions as tickerSelectOptions } from '$lib/stocks/tickerLabel';
@@ -236,7 +237,22 @@
 	/* eslint-enable svelte/no-navigation-without-resolve */
 
 	// ——— 작성·수정 ———
+	// §29 크기 한도: 일지 쓰기·수정 폼은 처음 열 때 받는 청크(첫 화면 뒤 유휴 시간에 미리 받는다, PPMB-52와 같은 방식)
+	const formChunk = lazyImport(() => import('./JournalForm.svelte'));
+	type FormC = (typeof import('./JournalForm.svelte'))['default'];
+	let FormView = $state<FormC | null>(null);
+	onMount(() => idleImport(() => formChunk.load({ silent: true })));
 	let formOpen = $state(false);
+	$effect(() => {
+		if (formOpen && !FormView)
+			formChunk.load().then(
+				(m) => (FormView = m.default),
+				() => {
+					formOpen = false;
+					notifyChunkFailed('일지 화면을 불러오지 못했어요. 새로고침해 주세요.');
+				}
+			);
+	});
 	let formItem = $state<JournalItem | null>(null);
 	let formKey = $state(0);
 	let formBusy = $state(false);
@@ -343,8 +359,22 @@
 			]
 		}
 	]);
-	function pickType(e: MouseEvent, t: JournalQuery['type']) {
-		e.preventDefault();
+	const uid = $props.id();
+	const chipFormId = `${uid}-type-form`;
+	let typeItems = $derived([
+		{
+			id: '',
+			label: '전체',
+			count: data.kindCountsOk ? data.kindCounts.all : undefined
+		},
+		...JOURNAL_TYPES.map((t) => ({
+			id: t,
+			label: JOURNAL_TYPE_LABEL[t],
+			count: data.kindCountsOk ? data.kindCounts[t] : undefined
+		}))
+	]);
+	function pickType(e: MouseEvent | undefined, t: JournalQuery['type']) {
+		e?.preventDefault();
 		navigate({ type: t });
 	}
 </script>
@@ -403,30 +433,16 @@
 			onclick={() => openForm(null)}>일지 쓰기</button
 		>
 	</div>
-	<form
-		class="chips"
-		role="group"
-		aria-label="구분 필터"
-		data-testid="journal-chips"
-		method="GET"
-		action={base}
-	>
-		<FilterChip
+	<form id={chipFormId} class="chips" data-testid="journal-chips" method="GET" action={base}>
+		<OverflowChips
+			label="구분 필터"
+			fallback="scroll"
+			form={chipFormId}
 			name="type"
-			value=""
-			pressed={!shown.type}
-			count={data.kindCountsOk ? data.kindCounts.all : undefined}
-			onclick={(e) => pickType(e, '')}>전체</FilterChip
-		>
-		{#each JOURNAL_TYPES as t (t)}
-			<FilterChip
-				name="type"
-				value={t}
-				pressed={shown.type === t}
-				count={data.kindCountsOk ? data.kindCounts[t] : undefined}
-				onclick={(e) => pickType(e, t)}>{JOURNAL_TYPE_LABEL[t]}</FilterChip
-			>
-		{/each}
+			items={typeItems}
+			value={shown.type}
+			onchange={(id, e) => pickType(e, id as JournalQuery['type'])}
+		/>
 		{@render keep(['ticker', 'view', 'q'])}
 	</form>
 	<p
@@ -609,9 +625,9 @@
 	size="wide"
 	title={formItem ? '일지 수정' : '일지 쓰기'}
 >
-	{#if formOpen}
+	{#if formOpen && FormView}
 		{#key formKey}
-			<JournalForm
+			<FormView
 				item={formItem}
 				instruments={data.instruments}
 				reports={data.reports}
@@ -680,25 +696,9 @@
 		flex: 1 1 200px;
 		min-width: 0;
 	}
-	/* PPMB-50: 좁은 화면에서 칩 글자가 두 줄로 접히지 않게 한 줄 + 가로 밀기(세로 넘침 없음, 스크롤바 숨김).
-	   위아래 4px 여백은 포커스 링이 잘리지 않게(넘침 상자 안쪽), 바깥 여백으로 상쇄 */
+	/* §29: 구분 칩 줄은 OverflowChips(한 줄 + 더보기). 폼은 줄 폭만 준다 */
 	.chips {
-		display: flex;
-		flex-wrap: nowrap;
-		gap: 8px;
-		overflow-x: auto;
-		overflow-y: hidden;
-		padding: 4px 2px;
-		margin: -4px -2px;
-		scrollbar-width: none;
-		-webkit-overflow-scrolling: touch;
-	}
-	.chips::-webkit-scrollbar {
-		display: none;
-	}
-	.chips :global(.chip) {
-		flex: none;
-		white-space: nowrap;
+		min-width: 0;
 	}
 	.count {
 		display: flex;

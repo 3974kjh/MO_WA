@@ -10,9 +10,9 @@
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import ErrorState from '$lib/components/ui/ErrorState.svelte';
 	import Delta from '$lib/components/ui/Delta.svelte';
-	import FilterChip from '$lib/components/ui/FilterChip.svelte';
+	import OverflowChips from '$lib/components/ui/OverflowChips.svelte';
 	import MonthGroupList from '$lib/components/ui/MonthGroupList.svelte';
-	import Tag from '$lib/components/ui/Tag.svelte';
+	import TagRow from '$lib/components/ui/TagRow.svelte';
 	import SearchBox from '$lib/components/ui/SearchBox.svelte';
 	import FilterDate from '$lib/components/ui/picker/FilterDate.svelte';
 	import { rangeLabel } from '$lib/components/ui/picker/calendar';
@@ -80,6 +80,7 @@
 			(t, i, all) => isValidTag(t) && all.indexOf(t) === i
 		)
 	);
+	let tagItems = $derived([{ id: '', label: '전체' }, ...tags.map((t) => ({ id: t, label: t }))]);
 	let groups = $derived(groupByMonth(data.briefings.items));
 	let pageNo = $derived(data.briefings.page);
 	let totalPages = $derived(data.briefings.totalPages);
@@ -163,14 +164,12 @@
 		</div>
 	</div>
 	{#if tags.length}
-		<div class="chips" role="group" aria-label="태그 필터">
-			<FilterChip pressed={!data.query.tag} onclick={() => navigate({ tag: '' })}>전체</FilterChip>
-			{#each tags as t (t)}
-				<FilterChip pressed={data.query.tag === t} onclick={() => navigate({ tag: t })}
-					>{t}</FilterChip
-				>
-			{/each}
-		</div>
+		<OverflowChips
+			label="태그 필터"
+			items={tagItems}
+			value={data.query.tag}
+			onchange={(id) => navigate({ tag: id })}
+		/>
 	{/if}
 	<p class="count" aria-live="polite" data-testid="briefing-count">{countText}</p>
 </div>
@@ -220,9 +219,7 @@
 							data-source={hl.source}><UpDownText text={hl.text} /></span
 						>
 						{#if b.tags.length}
-							<span class="tags">
-								{#each uniqueValues(b.tags) as t (t)}<Tag>{t}</Tag>{/each}
-							</span>
+							<TagRow tags={uniqueValues(b.tags)} />
 						{/if}
 					</span>
 					{#if b.kospi_change_pct != null}
@@ -278,11 +275,6 @@
 		flex: 0 1 auto;
 		min-width: 0;
 		display: flex;
-	}
-	.chips {
-		display: flex;
-		gap: 8px;
-		overflow-x: auto;
 	}
 	.count {
 		font-size: var(--text-sm);
@@ -361,11 +353,6 @@
 	.period {
 		font-size: var(--text-sm);
 		color: var(--color-muted);
-	}
-	.tags {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 6px;
 	}
 	.pct {
 		flex: none;

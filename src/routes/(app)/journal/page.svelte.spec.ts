@@ -143,7 +143,7 @@ describe('FE-06 매매일지 목록', () => {
 		const { container } = render(Page, {
 			data: makeData({ query: { type: 'thought', ticker: '', view: 'tl', q: '' } })
 		});
-		const chips = container.querySelectorAll('[data-testid="journal-chips"] button');
+		const chips = container.querySelectorAll('[data-testid="journal-chips"] button[aria-pressed]');
 		expect(chips.length).toBe(6);
 		expect(text(chip(container, '전체'))).toContain('4');
 		expect(text(chip(container, '생각·판단'))).toContain('2');

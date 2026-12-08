@@ -1,0 +1,97 @@
+/* §29 칩 줄 넘침 — overflowFitImpl이 지연 로드와 함께 가져온다(처음 화면 CSS에 들어가지 않음).
+   측정이 끝나면(data-ready) '한 줄 높이로 자른' 처음 모양을 풀고, 안 들어가는 칩은 data-off로 자리 없이 숨긴다.
+   숨은 칩은 DOM에 남겨 폭을 그대로 잰다(보이지 않고 포커스도 안 됨). */
+/* 줄·태그 줄이 숨은 칩(absolute)의 기준 상자. .oc는 팝오버의 기준 상자 */
+.oc,
+.oc-row,
+.tr {
+	position: relative;
+}
+.oc[data-ready] .oc-row.oc-row {
+	flex-wrap: nowrap;
+	max-height: none;
+	overflow: visible;
+}
+/* 눌러서 고르는 영역: 보이는 40 + 위아래 2 = 모바일 44(칩 사이 간격 8 > 2+2 라 겹치지 않음) */
+.oc-row > .chip {
+	position: relative;
+}
+.oc-row > .chip::after {
+	content: '';
+	position: absolute;
+	inset: -2px 0;
+}
+.oc-row {
+	align-items: center;
+}
+.tr[data-ready].tr {
+	flex-wrap: nowrap;
+	overflow: visible;
+}
+.tr > .tag {
+	flex: none;
+}
+[data-off][data-off] {
+	position: absolute;
+	left: 0;
+	top: 0;
+	visibility: hidden;
+	pointer-events: none;
+}
+.oc-more {
+	position: relative;
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	min-height: 40px;
+	padding: 0 12px 0 10px;
+	border-radius: var(--radius-full);
+	border: 1px solid var(--color-line);
+	background: var(--color-surface-2);
+	color: var(--color-text);
+	font: inherit;
+	font-size: var(--text-sm);
+	font-weight: 600;
+	white-space: nowrap;
+	cursor: pointer;
+}
+.oc-more:hover {
+	background: var(--color-surface-3);
+}
+.oc-more[aria-expanded='true'] {
+	background: var(--color-surface-3);
+	border-color: var(--color-line-strong);
+}
+.oc-more:focus-visible {
+	outline: 2px solid var(--color-focus);
+	outline-offset: 2px;
+}
+.oc-more::after {
+	content: '';
+	position: absolute;
+	inset: -2px 0;
+}
+.oc-more svg {
+	flex: none;
+	color: var(--color-muted);
+}
+.oc-n {
+	font-variant-numeric: tabular-nums;
+}
+/* 카드 안 태그의 '+N'(누를 수 없는 표시) */
+.tr-more {
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	height: 26px;
+	padding: 0 10px;
+	border-radius: var(--radius-full);
+	border: 1px solid var(--color-line);
+	background: var(--color-surface-2);
+	color: var(--color-muted);
+	font-size: var(--text-sm);
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}

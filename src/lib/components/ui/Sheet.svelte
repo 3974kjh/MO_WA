@@ -27,6 +27,7 @@
 		title,
 		backLabel = '목록으로',
 		footer,
+		headEnd,
 		tocKind = 'dots',
 		resetKey,
 		size = 'md',
@@ -45,6 +46,8 @@
 		/** variant=full 모바일 상단 '← {backLabel}' */
 		backLabel?: string;
 		footer?: Snippet;
+		/** 머리 오른쪽(제목과 닫기 X 사이)에 두는 텍스트 버튼 등(예: 칩 시트의 '필터 초기화') */
+		headEnd?: Snippet;
 		children: Snippet;
 	} = $props();
 
@@ -283,6 +286,7 @@
 				</button>
 			{/if}
 			<h2 id="{uid}-title" class="title">{title}</h2>
+			{#if headEnd}{@render headEnd()}{/if}
 			<button type="button" class="close btn-icon" aria-label="닫기" onclick={onclose}>
 				<X size={20} strokeWidth={1.8} aria-hidden="true" />
 			</button>

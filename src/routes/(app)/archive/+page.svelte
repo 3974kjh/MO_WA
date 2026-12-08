@@ -15,7 +15,7 @@
 	import DataTable from '$lib/components/ui/DataTable.svelte';
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import ErrorState from '$lib/components/ui/ErrorState.svelte';
-	import FilterChip from '$lib/components/ui/FilterChip.svelte';
+	import OverflowChips from '$lib/components/ui/OverflowChips.svelte';
 	import SearchBox from '$lib/components/ui/SearchBox.svelte';
 	import Sheet from '$lib/components/ui/Sheet.svelte';
 	import { toast } from '$lib/components/ui/toast.svelte';
@@ -93,6 +93,10 @@
 		toast.show(`복원했어요 · ${t.origin}에 다시 보여요`, { tone: 'ok' });
 		await invalidateAll();
 	}
+	let kindItems = $derived([
+		{ id: '', label: '전체', count: data.counts.all },
+		...ARCHIVE_KINDS.map((k) => ({ id: k, label: ARCHIVE_KIND_LABEL[k], count: data.counts[k] }))
+	]);
 	// t487: 유형 칩 줄이 사라지면 위에 뜨는 컨텍스트 칩
 	let toolbarEl = $state<HTMLDivElement>();
 	let chipGroups = $derived<ChipGroup[]>([
@@ -139,15 +143,13 @@
 	<div class="grow">
 		<SearchBox bind:this={box} bind:value={q} label="보관함 검색" placeholder="제목 검색" />
 	</div>
-	<div class="chips" role="group" aria-label="유형 필터" data-testid="archive-chips">
-		<FilterChip pressed={kind === ''} count={data.counts.all} onclick={() => (kind = '')}
-			>전체</FilterChip
-		>
-		{#each ARCHIVE_KINDS as k (k)}
-			<FilterChip pressed={kind === k} count={data.counts[k]} onclick={() => (kind = k)}
-				>{ARCHIVE_KIND_LABEL[k]}</FilterChip
-			>
-		{/each}
+	<div class="chips" data-testid="archive-chips">
+		<OverflowChips
+			label="유형 필터"
+			items={kindItems}
+			value={kind}
+			onchange={(id) => (kind = id as typeof kind)}
+		/>
 	</div>
 	<p class="count" aria-live="polite" data-testid="archive-count">{items.length}건 보관 중</p>
 </div>
@@ -237,9 +239,7 @@
 		min-width: 0;
 	}
 	.chips {
-		display: flex;
-		gap: 8px;
-		overflow-x: auto;
+		min-width: 0;
 	}
 	.count,
 	.note {

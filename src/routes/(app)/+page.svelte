@@ -988,10 +988,14 @@
 		font-size: var(--text-sm);
 		color: var(--color-muted);
 	}
+	/* §29 목록 카드 태그: 한 줄(높이 26 고정)에 통째로 들어가는 태그만 — 줄바꿈으로 카드 높이가 들쭉날쭉하지 않게
+	   ('+N' 표시는 홈 첫 화면 크기 한도(120,000) 때문에 홈에서는 쓰지 않음, TagRow는 브리핑 목록) */
 	.tags {
 		display: flex;
 		flex-wrap: wrap;
 		gap: 6px;
+		height: 26px;
+		overflow: hidden;
 		margin-top: 12px;
 	}
 	.sum-link {
@@ -1140,9 +1144,6 @@
 	}
 	.hl-slot {
 		min-height: 1.85rem;
-	}
-	.tags-slot {
-		min-height: 24px;
 	}
 	.recent-slot {
 		min-height: 390px;

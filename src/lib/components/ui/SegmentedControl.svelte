@@ -45,9 +45,6 @@
 		padding: 3px;
 		gap: 2px;
 	}
-	.seg::-webkit-scrollbar {
-		display: none;
-	}
 	button {
 		flex: none;
 		white-space: nowrap;
