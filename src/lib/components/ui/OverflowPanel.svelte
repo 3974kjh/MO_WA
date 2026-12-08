@@ -144,7 +144,7 @@
 
 {#if mode === 'sheet'}
 	<Sheet {open} onclose={() => onclose()} title={label} headEnd={reset}>
-		<div class="oc-p-sheet" data-oc-sheet={id}>
+		<div class="oc-p-sheet" {id} data-oc-sheet={id}>
 			<p class="oc-p-sub">더 보기 · {shown.length}개</p>
 			{@render chips()}
 		</div>

@@ -89,6 +89,8 @@ describe('더보기: 시트(<640) · 팝오버(≥640)', () => {
 		const d = dialog()!;
 		expect(d.getAttribute('aria-modal')).toBeNull(); // 팝오버(비모달)
 		expect(more().getAttribute('aria-expanded')).toBe('true');
+		// aria-controls 가 실제 패널을 가리킨다(§29-R1)
+		expect(document.getElementById(more().getAttribute('aria-controls')!)).toBe(d);
 		const inPop = [...d.querySelectorAll('button.chip')].map(text);
 		expect(inPop).toEqual(hidden);
 		(d.querySelector('button.chip') as HTMLButtonElement).click();
@@ -120,6 +122,10 @@ describe('더보기: 시트(<640) · 팝오버(≥640)', () => {
 		await expect.poll(() => dialog()?.classList.contains('open')).toBe(true);
 		const d = dialog()!;
 		expect(d.getAttribute('aria-modal')).toBe('true');
+		// aria-controls 가 시트 안 패널 내용을 가리킨다(§29-R1: 전에는 없는 id를 가리킴)
+		const ctl = document.getElementById(more().getAttribute('aria-controls')!);
+		expect(ctl).not.toBeNull();
+		expect(d.contains(ctl)).toBe(true);
 		expect(d.querySelector('h2')!.textContent).toBe('태그 필터');
 		expect(getComputedStyle(d.querySelector('.close')!).display).toBe('none'); // §22: 손잡이가 닫기
 		const reset = [...d.querySelectorAll('button')].find((b) => text(b) === '필터 초기화');
