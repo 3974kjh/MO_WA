@@ -77,7 +77,7 @@
 		{#if headline}<p class="headline">{headline}</p>{/if}
 		{#if b.tags.length}
 			<div class="tags">
-				{#each uniqueValues(b.tags) as t (t)}<Tag>{t}</Tag>{/each}
+				{#each uniqueValues(b.tags) as t (t)}<Tag title={t}>{t}</Tag>{/each}
 			</div>
 		{/if}
 		<ContextChip watch={modeEl} groups={chipGroups} label="부동산 브리핑 보기" />

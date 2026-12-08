@@ -7,6 +7,7 @@
 		count,
 		name,
 		value,
+		title,
 		children
 	}: {
 		pressed?: boolean;
@@ -19,6 +20,8 @@
 		 */
 		name?: string;
 		value?: string;
+		/** 160px 말줄임에 잘린 전체 이름(없으면 안 붙임) */
+		title?: string;
 		children: Snippet;
 	} = $props();
 </script>
@@ -29,21 +32,30 @@
 	{value}
 	class="chip {pressed ? 'preset-filled-brand' : 'preset-outlined-surface-500'}"
 	aria-pressed={pressed}
+	{title}
 	{onclick}
-	>{@render children()}{#if count != null}<span class="count num">{count}</span>{/if}</button
+	><span class="lbl">{@render children()}</span>{#if count != null}<span class="count num"
+			>{count}</span
+		>{/if}</button
 >
 
 <style>
-	/* DS §7-0: chip preset-outlined-surface-500 / 선택 preset-filled-brand, 클릭 40(overrides .chip), 긴 이름 줄바꿈 허용(v1.3) */
+	/* DS §7-0: chip preset-outlined-surface-500 / 선택 preset-filled-brand, 클릭 40(overrides .chip).
+	   §29: 칩 안은 줄바꿈 금지(v1.3 줄바꿈 허용 폐기) — 줄어들지 않고(flex:none) 160px에서 말줄임 */
 	.chip {
+		flex: none;
 		gap: 6px;
-		max-width: 100%;
+		max-width: 160px;
 		padding-inline: 12px;
 		border-radius: var(--radius-full);
 		font-size: var(--text-sm);
 		line-height: 1.25;
-		white-space: normal;
-		text-align: left;
+		white-space: nowrap;
+	}
+	.lbl {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 	.count {
 		font-size: var(--text-xs);

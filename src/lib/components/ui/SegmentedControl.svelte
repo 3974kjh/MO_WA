@@ -36,12 +36,21 @@
 <style>
 	.seg {
 		display: inline-flex;
+		/* §29: 좁은 칸에서 버튼이 줄어 글자가 쪼개지지 않게 — 버튼은 제 폭, 넘치면 안쪽 가로 스크롤(스크롤바 숨김) */
+		max-width: 100%;
+		overflow-x: auto;
+		scrollbar-width: none;
 		background: var(--color-surface-2);
 		border-radius: var(--radius-sm);
 		padding: 3px;
 		gap: 2px;
 	}
+	.seg::-webkit-scrollbar {
+		display: none;
+	}
 	button {
+		flex: none;
+		white-space: nowrap;
 		border: 0;
 		background: transparent;
 		min-height: var(--size-touch);
@@ -56,6 +65,9 @@
 		color: var(--color-accent);
 		font-weight: 700;
 		box-shadow: var(--shadow-card);
+	}
+	button:focus-visible {
+		outline-offset: -2px; /* 가로 스크롤 상자가 바깥 고리를 자르지 않게 안쪽으로 */
 	}
 	button:not([aria-pressed='true']):hover {
 		color: var(--color-text);

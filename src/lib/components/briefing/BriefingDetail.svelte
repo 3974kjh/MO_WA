@@ -94,7 +94,7 @@
 		{#if b.tags.length}
 			<div class="tags">
 				{#each uniqueValues(b.tags) as t (t)}
-					<Tag>{t}</Tag>
+					<Tag title={t}>{t}</Tag>
 				{/each}
 			</div>
 		{/if}

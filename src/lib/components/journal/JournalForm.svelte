@@ -878,6 +878,10 @@
 		gap: 8px;
 	}
 	.chip {
+		max-width: 100%;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 		min-height: 40px;
 		padding: 0 14px;
 		border-radius: 999px;
@@ -1064,6 +1068,7 @@
 		padding: 0;
 	}
 	.tchips li {
+		max-width: 100%;
 		display: inline-flex;
 		align-items: center;
 		gap: 2px;
@@ -1072,6 +1077,10 @@
 		padding-left: 10px;
 	}
 	.mw-chip {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 		font-weight: 400;
 	}
 	.chip-code {

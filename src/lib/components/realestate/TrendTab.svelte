@@ -252,12 +252,20 @@
 	}
 	.seg {
 		display: inline-flex;
+		max-width: 100%;
+		overflow-x: auto;
+		scrollbar-width: none;
 		background: var(--color-surface-2);
 		border-radius: var(--radius-sm);
 		padding: 3px;
 		gap: 2px;
 	}
+	.seg::-webkit-scrollbar {
+		display: none;
+	}
 	.seg a {
+		flex: none;
+		white-space: nowrap;
 		display: inline-flex;
 		align-items: center;
 		min-height: var(--size-touch);

@@ -157,9 +157,13 @@
 					{#if e.href}
 						<!-- 외부 근거 URL(http·https만, view.ts에서 거름) — 앱 내부 경로가 아니라 resolve()를 쓰지 않는다 -->
 						<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
-						<a class="mw-chip" href={e.href} target="_blank" rel="noopener noreferrer nofollow"
-							>{e.label} ↗</a
-						>{:else}<span class="mw-chip">{e.label}</span>{/if}
+						<a
+							class="mw-chip"
+							href={e.href}
+							title={e.label}
+							target="_blank"
+							rel="noopener noreferrer nofollow">{e.label} ↗</a
+						>{:else}<span class="mw-chip" title={e.label}>{e.label}</span>{/if}
 				</li>
 			{/each}
 		</ul>
@@ -348,14 +352,20 @@
 		padding: 0;
 		margin: 0;
 	}
+	/* §29: 글자 줄바꿈 금지, 칸보다 길면 말줄임(전체 이름은 title), 13px(보조 글자 하한) */
 	.mw-chip {
-		display: inline-flex;
-		align-items: center;
-		min-height: 28px;
+		display: inline-block;
+		max-width: 100%;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		vertical-align: top;
+		height: 28px;
+		line-height: 26px;
 		padding: 0 10px;
 		border-radius: var(--radius-full);
 		border: 1px solid var(--color-line);
-		font-size: var(--text-xs);
+		font-size: var(--text-sm);
 		color: var(--color-muted);
 	}
 	.status-note {

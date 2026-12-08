@@ -496,6 +496,10 @@
 		gap: 6px;
 	}
 	.chip {
+		max-width: 100%;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 		min-height: 40px;
 		padding: 0 14px;
 		border-radius: 999px;

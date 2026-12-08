@@ -134,9 +134,12 @@
 	}
 	.seg {
 		display: flex;
+		flex-wrap: wrap;
 		gap: 6px;
 	}
 	.chip {
+		flex: none;
+		white-space: nowrap;
 		min-height: 40px;
 		padding: 0 12px;
 		border: 1px solid var(--color-line);
