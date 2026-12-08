@@ -21,6 +21,7 @@
 	import { toast } from '$lib/components/ui/toast.svelte';
 	import { formatKstShort } from '$lib/format/datetime';
 	import { isWidgetKey } from '$lib/widget/scope';
+	import { copyText, kwgtFormula, widgetUrlWith } from '$lib/widget/copy';
 	import { THEME_LABEL, type ThemeMode } from '$lib/theme/theme';
 	import { themeState } from '$lib/theme/themeState.svelte';
 	import {
@@ -76,28 +77,42 @@
 	async function copyKey() {
 		const key = issued?.apiKey;
 		if (!key) return;
-		try {
-			await navigator.clipboard.writeText(key);
-			toast.show('키를 복사했어요', { tone: 'ok' });
-		} catch {
-			toast.show('복사하지 못했어요. 직접 선택해 복사해 주세요.', { tone: 'err' });
-		}
+		if (await copyText(key)) toast.show('키를 복사했어요', { tone: 'ok' });
+		else toast.show('복사하지 못했어요. 직접 선택해 복사해 주세요.', { tone: 'err' });
 	}
 
 	// ——— KWGT 위젯 주소(t516u): 전체 주소는 발급 응답(form.widgetUrl)에서만 1회 표시 ———
+	// t521u: 주소·수식 한 번에 복사. 금액 숨김(&amt=0)은 화면에서만 붙인다. 복사됨 표시 1.5초.
 	let widgetHidden = $state(false);
+	let hideAmt = $state(false);
+	let copied = $state<'url' | 'formula' | null>(null);
+	let copyMsg = $state('');
+	let copyTimer: ReturnType<typeof setTimeout> | undefined;
 	$effect(() => {
-		if (widgetIssued) widgetHidden = false;
-	});
-	async function copyWidgetUrl() {
-		const u = widgetIssued?.widgetUrl;
-		if (!u) return;
-		try {
-			await navigator.clipboard.writeText(u);
-			toast.show('주소를 복사했어요', { tone: 'ok' });
-		} catch {
-			toast.show('복사하지 못했어요. 직접 선택해 복사해 주세요.', { tone: 'err' });
+		if (widgetIssued) {
+			widgetHidden = false;
+			hideAmt = false;
+			copied = null;
 		}
+	});
+	const widgetUrl = $derived(
+		widgetIssued?.widgetUrl ? widgetUrlWith(widgetIssued.widgetUrl, hideAmt) : ''
+	);
+	async function copyWidget(kind: 'url' | 'formula') {
+		if (!widgetUrl) return;
+		const ok = await copyText(kind === 'url' ? widgetUrl : kwgtFormula(widgetUrl));
+		clearTimeout(copyTimer);
+		if (!ok) {
+			copied = null;
+			copyMsg = '복사하지 못했어요. 주소를 길게 눌러 직접 복사해 주세요.';
+			return;
+		}
+		copied = kind;
+		copyMsg = kind === 'url' ? '주소를 복사했어요' : '수식을 복사했어요';
+		copyTimer = setTimeout(() => {
+			copied = null;
+			copyMsg = '';
+		}, 1500);
 	}
 	// 위젯 전용 키는 위젯 카드에서만 다룬다(봇 키 목록에서는 뺀다).
 	const botKeys = $derived(data.botClients.filter((b) => !isWidgetKey(b.scopes)));
@@ -125,6 +140,7 @@
 	let hydrated = $state(false);
 	onMount(() => {
 		hydrated = true;
+		return () => clearTimeout(copyTimer);
 	});
 
 	// ——— 만료 시각: KST 벽시계 → +09:00 (QA Low-1) ———
@@ -207,12 +223,37 @@
 				<p class="once-title">
 					위젯 주소는 지금 한 번만 보여 드려요. 닫거나 새로고침하면 다시 볼 수 없어요.
 				</p>
-				<code class="once-key">{widgetIssued.widgetUrl}</code>
+				<code class="once-key">{widgetUrl}</code>
 				<p class="once-meta">
 					{widgetIssued.botClient?.name} · 식별 앞자리 {widgetIssued.botClient?.key_prefix}
 				</p>
+				<label class="amt-opt">
+					<input type="checkbox" bind:checked={hideAmt} data-testid="widget-hide-amt" />
+					금액(원) 숨기고 퍼센트만 보기
+				</label>
 				<div class="once-acts">
-					<Button variant="primary" compact label="복사" onclick={copyWidgetUrl} />
+					<button
+						type="button"
+						class="copy-btn btn preset-filled-brand btn-sm"
+						class:done={copied === 'url'}
+						data-testid="copy-widget-url"
+						onclick={() => copyWidget('url')}
+					>
+						{#if copied === 'url'}<svg class="ck" viewBox="0 0 24 24" aria-hidden="true"
+								><path d="M20 6 9 17l-5-5" /></svg
+							>복사됨{:else}주소 복사{/if}
+					</button>
+					<button
+						type="button"
+						class="copy-btn btn preset-outlined-surface-500 btn-sm"
+						class:done={copied === 'formula'}
+						data-testid="copy-widget-formula"
+						onclick={() => copyWidget('formula')}
+					>
+						{#if copied === 'formula'}<svg class="ck" viewBox="0 0 24 24" aria-hidden="true"
+								><path d="M20 6 9 17l-5-5" /></svg
+							>복사됨{:else}수식 복사{/if}
+					</button>
 					<Button
 						variant="secondary-pill"
 						compact
@@ -220,6 +261,10 @@
 						onclick={() => (widgetHidden = true)}
 					/>
 				</div>
+				<p class="once-meta copy-hint">
+					주소 복사는 KWGT 전역 변수 wurl 값에, 수식 복사는 글자 칸에 바로 붙여 넣어요(총자산).
+				</p>
+				<p class="sr-only" aria-live="polite" data-testid="copy-live">{copyMsg}</p>
 			</div>
 		{/if}
 	{:else if actionOk}
@@ -680,7 +725,55 @@
 	}
 	.once-acts {
 		display: flex;
+		flex-wrap: wrap;
 		gap: 8px;
+	}
+	.amt-opt {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		margin: 0 0 10px;
+		font-size: 13px;
+		color: var(--color-muted);
+	}
+	.copy-btn {
+		gap: 4px;
+		min-width: 88px;
+		transition:
+			background-color 0.2s,
+			color 0.2s,
+			transform 0.12s;
+	}
+	.copy-btn:active {
+		transform: scale(0.96);
+	}
+	.copy-btn.done {
+		font-weight: 700;
+		animation: copied-pop 0.25s ease-out;
+	}
+	.ck {
+		width: 14px;
+		height: 14px;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 2.2;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+	}
+	.copy-hint {
+		margin: 8px 0 0;
+	}
+	@keyframes copied-pop {
+		from {
+			transform: scale(0.94);
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.copy-btn,
+		.copy-btn.done {
+			transition: none;
+			animation: none;
+		}
 	}
 	.widget-issue {
 		margin: 12px 0;

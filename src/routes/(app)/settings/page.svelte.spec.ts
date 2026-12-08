@@ -250,7 +250,8 @@ describe('FE-09 설정 화면', () => {
 		expect(text(issued.container.querySelector('[data-testid="issued-widget-url"]'))).toContain(
 			URL_
 		);
-		expect(btn('복사')).toBeTruthy();
+		expect(btn('주소 복사')).toBeTruthy();
+		expect(btn('수식 복사')).toBeTruthy();
 		expect(document.body.innerHTML.split(URL_).length - 1).toBe(1);
 		// 일반 봇 키 1회 표시 영역과 섞이지 않는다
 		expect(issued.container.querySelector('[data-testid="issued-api-key"]')).toBeNull();
@@ -258,6 +259,34 @@ describe('FE-09 설정 화면', () => {
 		const { container } = render(Page, { data: makeData() });
 		expect(container.querySelector('[data-testid="issued-widget-url"]')).toBeNull();
 		expect(document.body.innerHTML).not.toContain('mowa_dummydummy_');
+	});
+
+	it('위젯 주소 복사: 전체 주소(금액 숨김이면 &amt=0)·수식을 복사하고 복사됨을 알린다(t521u)', async () => {
+		const URL_ =
+			'https://mo-wa.pages.dev/api/widget/summary?k=mowa_dummydummy_DUMMYDUMMYDUMMYDUMMYDUMMYDUMMYDUMMYDUMMY1';
+		const writes: string[] = [];
+		const spy = vi
+			.spyOn(navigator.clipboard, 'writeText')
+			.mockImplementation(async (t: string) => void writes.push(t));
+		const { container } = render(Page, {
+			data: makeData(),
+			form: { ok: true, widgetUrl: URL_, botClient: BOT } as never
+		});
+		btn('주소 복사')!.click();
+		await vi.waitFor(() => expect(writes).toEqual([URL_]));
+		await vi.waitFor(() => expect(btn('복사됨')).toBeTruthy());
+		expect(text(container.querySelector('[data-testid="copy-live"]'))).toContain(
+			'주소를 복사했어요'
+		);
+		const amt = container.querySelector('[data-testid="widget-hide-amt"]') as HTMLInputElement;
+		amt.click();
+		flushSync();
+		expect(text(container.querySelector('[data-testid="issued-widget-url"] code'))).toBe(
+			URL_ + '&amt=0'
+		);
+		btn('수식 복사')!.click();
+		await vi.waitFor(() => expect(writes[1]).toBe(`$wg("${URL_}&amt=0", json, ".total_text")$`));
+		spy.mockRestore();
 	});
 
 	it('사용 중지 버튼은 danger 외곽선이고, 확인 시트에서는 취소가 외곽선 기본 버튼 · 사용 중지는 danger 외곽선이다 (DS §7 설정 시안)', () => {
