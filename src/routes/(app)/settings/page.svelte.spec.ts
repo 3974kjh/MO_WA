@@ -289,6 +289,63 @@ describe('FE-09 설정 화면', () => {
 		spy.mockRestore();
 	});
 
+	it('위젯 목록: 이 기기에 저장된 주소가 있는 행만 복사 아이콘, 없으면 안내, 목록에 없는 항목은 지운다(t524u)', async () => {
+		const W = (id: string, name: string, extra = {}) => ({
+			...BOT,
+			id,
+			name,
+			profile: 'custom',
+			key_prefix: 'widgetpfx1',
+			scopes: ['widget:summary'],
+			...extra
+		});
+		const A = W('aaaaaaaa-0000-4000-8000-000000000001', 'kwgt-widget-a');
+		const B = W('aaaaaaaa-0000-4000-8000-000000000002', 'kwgt-widget-b');
+		const URL_A = 'https://mo-wa.pages.dev/api/widget/summary?k=mowa_dummydummy_AAAA';
+		localStorage.setItem('mowa.widgetUrl.' + A.id, URL_A);
+		localStorage.setItem('mowa.widgetUrl.gone-id', 'https://x/api/widget/summary?k=gone');
+		const writes: string[] = [];
+		const spy = vi
+			.spyOn(navigator.clipboard, 'writeText')
+			.mockImplementation(async (t: string) => void writes.push(t));
+		const { container } = render(Page, { data: makeData({ botClients: [BOT, A, B] }) });
+		flushSync();
+		const rows = container.querySelectorAll('[data-testid="widget-keys-list"] li');
+		expect(rows[0].querySelector('[data-testid="copy-row-url"]')).not.toBeNull();
+		expect(rows[0].querySelector('[data-testid="row-no-url"]')).toBeNull();
+		expect(rows[1].querySelector('[data-testid="copy-row-url"]')).toBeNull();
+		expect(text(rows[1].querySelector('[data-testid="row-no-url"]'))).toContain(
+			'이 기기에 저장된 주소 없음'
+		);
+		expect(localStorage.getItem('mowa.widgetUrl.gone-id')).toBeNull();
+		// 주소는 마크업 어디에도 없다(클립보드로만)
+		expect(document.body.innerHTML).not.toContain('mowa_dummydummy_AAAA');
+		const icon = rows[0].querySelector('[data-testid="copy-row-url"]') as HTMLButtonElement;
+		expect(icon.getAttribute('aria-label')).toBe('위젯 주소 복사');
+		icon.click();
+		await vi.waitFor(() => expect(writes).toEqual([URL_A]));
+		await vi.waitFor(() => expect(icon.getAttribute('aria-label')).toBe('복사됨'));
+		expect(text(container.querySelector('[data-testid="copy-live"]'))).toContain('복사했어요');
+		spy.mockRestore();
+	});
+
+	it('위젯 주소를 만들면 이 기기에 주소를 저장하고, 폐기된 키의 주소는 지운다(t524u)', () => {
+		const URL_ = 'https://mo-wa.pages.dev/api/widget/summary?k=mowa_dummydummy_NEW1';
+		const NEW = { ...BOT, id: 'bbbbbbbb-0000-4000-8000-000000000001', scopes: ['widget:summary'] };
+		const r = render(Page, {
+			data: makeData({ botClients: [NEW] }),
+			form: { ok: true, widgetUrl: URL_, botClient: NEW } as never
+		});
+		flushSync();
+		expect(localStorage.getItem('mowa.widgetUrl.' + NEW.id)).toBe(URL_);
+		r.unmount();
+		render(Page, {
+			data: makeData({ botClients: [{ ...NEW, revoked_at: '2026-12-09T00:00:00Z' }] })
+		});
+		flushSync();
+		expect(localStorage.getItem('mowa.widgetUrl.' + NEW.id)).toBeNull();
+	});
+
 	it('사용 중지 버튼은 danger 외곽선이고, 확인 시트에서는 취소가 외곽선 기본 버튼 · 사용 중지는 danger 외곽선이다 (DS §7 설정 시안)', () => {
 		render(Page, { data: makeData() });
 		const listBtn = btn('사용 중지')!;

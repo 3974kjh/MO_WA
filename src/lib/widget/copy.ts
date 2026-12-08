@@ -38,3 +38,48 @@ export async function copyText(text: string): Promise<boolean> {
 		return false;
 	}
 }
+
+/**
+ * t524u 이 기기에만 위젯 주소 보관(서버는 해시만 가진다). 키: mowa.widgetUrl.<bot id>.
+ * 주소는 localStorage와 클립보드에만 쓴다. 저장소를 못 쓰는 환경에서는 조용히 넘어간다.
+ */
+const URL_KEY = 'mowa.widgetUrl.';
+
+export function saveWidgetUrl(id: string, url: string): void {
+	try {
+		localStorage.setItem(URL_KEY + id, widgetUrlWithoutAmt(url));
+	} catch {
+		// 저장 불가(사생활 모드 등)
+	}
+}
+
+export function removeWidgetUrl(id: string): void {
+	try {
+		localStorage.removeItem(URL_KEY + id);
+	} catch {
+		// 무시
+	}
+}
+
+/** 살아 있는 id의 주소만 돌려주고, 목록에 없는(폐기·삭제된) id의 항목은 지운다. */
+export function syncWidgetUrls(liveIds: readonly string[]): Record<string, string> {
+	const out: Record<string, string> = {};
+	try {
+		const live = new Set(liveIds);
+		for (let i = localStorage.length - 1; i >= 0; i--) {
+			const k = localStorage.key(i);
+			if (!k?.startsWith(URL_KEY)) continue;
+			const id = k.slice(URL_KEY.length);
+			const v = localStorage.getItem(k);
+			if (live.has(id) && v) out[id] = v;
+			else localStorage.removeItem(k);
+		}
+	} catch {
+		// 무시
+	}
+	return out;
+}
+
+function widgetUrlWithoutAmt(url: string): string {
+	return url.replace(/&amt=0(?=&|$)/, '');
+}

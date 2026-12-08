@@ -21,7 +21,14 @@
 	import { toast } from '$lib/components/ui/toast.svelte';
 	import { formatKstShort } from '$lib/format/datetime';
 	import { isWidgetKey } from '$lib/widget/scope';
-	import { copyText, kwgtFormula, widgetUrlWith } from '$lib/widget/copy';
+	import {
+		copyText,
+		kwgtFormula,
+		removeWidgetUrl,
+		saveWidgetUrl,
+		syncWidgetUrls,
+		widgetUrlWith
+	} from '$lib/widget/copy';
 	import { THEME_LABEL, type ThemeMode } from '$lib/theme/theme';
 	import { themeState } from '$lib/theme/themeState.svelte';
 	import {
@@ -85,7 +92,8 @@
 	// t521u: 주소·수식 한 번에 복사. 금액 숨김(&amt=0)은 화면에서만 붙인다. 복사됨 표시 1.5초.
 	let widgetHidden = $state(false);
 	let hideAmt = $state(false);
-	let copied = $state<'url' | 'formula' | null>(null);
+	// 'url' | 'formula' | 목록 행의 bot id
+	let copied = $state<string | null>(null);
 	let copyMsg = $state('');
 	let copyTimer: ReturnType<typeof setTimeout> | undefined;
 	$effect(() => {
@@ -98,9 +106,34 @@
 	const widgetUrl = $derived(
 		widgetIssued?.widgetUrl ? widgetUrlWith(widgetIssued.widgetUrl, hideAmt) : ''
 	);
-	async function copyWidget(kind: 'url' | 'formula') {
+	function copyWidget(kind: 'url' | 'formula') {
 		if (!widgetUrl) return;
-		const ok = await copyText(kind === 'url' ? widgetUrl : kwgtFormula(widgetUrl));
+		return copyFlag(
+			kind,
+			kind === 'url' ? widgetUrl : kwgtFormula(widgetUrl),
+			kind === 'url' ? '주소를 복사했어요' : '수식을 복사했어요'
+		);
+	}
+	// t524u: 목록 행 복사 — 이 기기 localStorage에 둔 주소. 1회 표시 상자가 열려 있으면 금액 숨김 선택을 따른다.
+	let storedUrls = $state<Record<string, string>>({});
+	$effect(() => {
+		const live = widgetKeys.filter((w) => !w.revoked_at).map((w) => w.id);
+		const iss = widgetIssued;
+		const issId = iss?.botClient?.id;
+		if (issId && iss.widgetUrl) {
+			saveWidgetUrl(issId, iss.widgetUrl);
+			live.push(issId);
+		}
+		storedUrls = syncWidgetUrls(live);
+	});
+	function copyRow(id: string) {
+		const u = storedUrls[id];
+		if (!u) return;
+		const amt = hideAmt && !!widgetIssued && !widgetHidden;
+		return copyFlag(id, widgetUrlWith(u, amt), '위젯 주소를 복사했어요');
+	}
+	async function copyFlag(kind: string, value: string, okMsg: string) {
+		const ok = await copyText(value);
 		clearTimeout(copyTimer);
 		if (!ok) {
 			copied = null;
@@ -108,7 +141,7 @@
 			return;
 		}
 		copied = kind;
-		copyMsg = kind === 'url' ? '주소를 복사했어요' : '수식을 복사했어요';
+		copyMsg = okMsg;
 		copyTimer = setTimeout(() => {
 			copied = null;
 			copyMsg = '';
@@ -175,6 +208,7 @@
 <svelte:head><title>설정 · MO_WA</title></svelte:head>
 
 <section class="settings" data-testid="settings-page">
+	<p class="sr-only" aria-live="polite" data-testid="copy-live">{copyMsg}</p>
 	<header class="head">
 		<h1>설정</h1>
 	</header>
@@ -264,7 +298,6 @@
 				<p class="once-meta copy-hint">
 					주소 복사는 KWGT 전역 변수 wurl 값에, 수식 복사는 글자 칸에 바로 붙여 넣어요(총자산).
 				</p>
-				<p class="sr-only" aria-live="polite" data-testid="copy-live">{copyMsg}</p>
 			</div>
 		{/if}
 	{:else if actionOk}
@@ -456,7 +489,37 @@
 				{#each widgetKeys as w (w.id)}
 					<li class="row" data-bot-id={w.id} data-revoked={w.revoked_at ? '1' : '0'}>
 						<div class="meta">
-							<strong>{w.name}</strong>
+							<div class="name-line">
+								<strong>{w.name}</strong>
+								{#if !w.revoked_at && storedUrls[w.id]}
+									<button
+										type="button"
+										class="icon-copy"
+										class:done={copied === w.id}
+										aria-label={copied === w.id ? '복사됨' : '위젯 주소 복사'}
+										title="위젯 주소 복사"
+										data-testid="copy-row-url"
+										onclick={() => copyRow(w.id)}
+									>
+										<svg class="ck" viewBox="0 0 24 24" aria-hidden="true"
+											>{#if copied === w.id}<path d="M20 6 9 17l-5-5" />{:else}<rect
+													x="8"
+													y="8"
+													width="14"
+													height="14"
+													rx="2"
+												/><path
+													d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"
+												/>{/if}</svg
+										>
+									</button>
+								{/if}
+							</div>
+							{#if hydrated && !w.revoked_at && !storedUrls[w.id]}
+								<span class="muted no-url" data-testid="row-no-url"
+									>이 기기에 저장된 주소 없음 · 새로 만들면 복사 가능</span
+								>
+							{/if}
 							<span class="muted">앞자리 {w.key_prefix} · 분당 {w.rate_limit_per_min}회</span>
 							<span class="muted"
 								>만든 때 {formatKstShort(w.created_at)} · 마지막 사용 {w.last_used_at
@@ -530,7 +593,10 @@
 			method="POST"
 			action={revokeTarget && isWidgetKey(revokeTarget.scopes) ? '?/deleteWidget' : '?/revoke'}
 			use:enhance={() => {
-				return async ({ update }) => {
+				const t = revokeTarget;
+				return async ({ result, update }) => {
+					// t524u: 위젯 주소를 폐기하면 이 기기에 둔 주소도 지운다
+					if (t && isWidgetKey(t.scopes) && result.type === 'success') removeWidgetUrl(t.id);
 					revokeTarget = null;
 					await update();
 				};
@@ -760,6 +826,46 @@
 		stroke-linecap: round;
 		stroke-linejoin: round;
 	}
+	.name-line {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+	}
+	.name-line strong {
+		min-width: 0;
+	}
+	.icon-copy {
+		display: inline-grid;
+		place-items: center;
+		flex: none;
+		width: 32px;
+		height: 32px;
+		border-radius: var(--radius-sm);
+		color: var(--color-muted);
+		transition:
+			color 0.2s,
+			background-color 0.2s,
+			transform 0.12s;
+	}
+	.icon-copy .ck {
+		width: 16px;
+		height: 16px;
+	}
+	.icon-copy:hover,
+	.icon-copy:focus-visible {
+		color: var(--color-ink);
+		background: var(--color-canvas-parchment);
+	}
+	.icon-copy:active {
+		transform: scale(0.92);
+	}
+	.icon-copy.done {
+		color: var(--color-accent);
+		animation: copied-pop 0.25s ease-out;
+	}
+	.no-url {
+		font-size: 12px;
+	}
 	.copy-hint {
 		margin: 8px 0 0;
 	}
@@ -770,7 +876,9 @@
 	}
 	@media (prefers-reduced-motion: reduce) {
 		.copy-btn,
-		.copy-btn.done {
+		.copy-btn.done,
+		.icon-copy,
+		.icon-copy.done {
 			transition: none;
 			animation: none;
 		}
