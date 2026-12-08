@@ -4,6 +4,7 @@
 	 * design/components.html 과 같은 절 순서로 실제 Svelte 컴포넌트를 렌더한다. 차트(FE-14)·리포트 본문(FE-15)·승인 큐(FE-07)는 해당 티켓에서 추가.
 	 */
 	import { resolve } from '$app/paths';
+	import { tabFade } from '$lib/actions/tabFade';
 	import BarChart from '$lib/components/charts/BarChart.svelte';
 	import TreemapChart from '$lib/components/charts/TreemapChart.svelte';
 	import LineChart from '$lib/components/charts/LineChart.svelte';
@@ -637,6 +638,18 @@
 			4개 + 더보기 시트. 실제 동작은 <a href={resolve('/dev/shell')}>/dev/shell</a>에서
 			확인하세요(대기 pill = pending만, 보류 제외).
 		</p>
+		<h3 class="mw-h3">탭 줄 가장자리 페이드 (§29-7, 8px 이상 가릴 때만)</h3>
+		<nav
+			class="tf-demo"
+			aria-label="긴 탭 이름 데모"
+			data-tabfade
+			use:tabFade
+			data-testid="tabfade-demo"
+		>
+			{#each ['보유·매수 계획 전체 보기', '자산 비중과 섹터 분포', '변경 요청 대기 목록', '자산·현금흐름 월별 추이', '미래 예상 자산'] as t, i (t)}
+				<a href="#nav" aria-current={i === 1 ? 'true' : undefined}>{t}</a>
+			{/each}
+		</nav>
 	</section>
 </main>
 
@@ -667,6 +680,26 @@
 </Sheet>
 
 <style>
+	.tf-demo {
+		display: flex;
+		overflow-x: auto;
+		max-width: 358px;
+		border-bottom: 1px solid var(--color-line);
+	}
+	.tf-demo a {
+		flex: none;
+		white-space: nowrap;
+		padding: 10px;
+		min-height: 44px;
+		display: inline-flex;
+		align-items: center;
+		color: var(--color-muted);
+		text-decoration: none;
+	}
+	.tf-demo a[aria-current='true'] {
+		color: var(--color-accent);
+		font-weight: 700;
+	}
 	.cs-head {
 		position: sticky;
 		top: 0;
