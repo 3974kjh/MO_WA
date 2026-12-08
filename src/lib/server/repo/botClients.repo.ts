@@ -90,6 +90,40 @@ export async function issueBotClientRpc(
 	return { data: (row as BotClientPublic | null) ?? null, error: null };
 }
 
+export type DeleteWidgetKeyResult = 'deleted' | 'revoked' | 'not_found';
+
+/** 'RPC가 아직 없다'(마이그레이션 적용 전) 판정: PostgREST PGRST202 / Postgres 42883. */
+export function isMissingRpcError(err: { code?: string; message?: string } | null | undefined) {
+	return (
+		err?.code === 'PGRST202' ||
+		err?.code === '42883' ||
+		/could not find the function|function .* does not exist/i.test(err?.message ?? '')
+	);
+}
+
+/**
+ * t519u 위젯 키 물리 삭제. SECURITY DEFINER RPC가 '본인 소유 + 권한이 정확히 {widget:summary}'만 지운다.
+ * 감사 이력이 있는 키는 지우지 않고 폐기 표시만 한다('revoked').
+ */
+export async function deleteWidgetBotClientRpc(
+	repo: RepoClient,
+	id: string
+): Promise<{ data: DeleteWidgetKeyResult | null; error: RpcError | null }> {
+	if (repo.actor.kind !== 'user') {
+		return {
+			data: null,
+			error: new Error('[R-PERM-05] delete requires a user session') as RpcError
+		};
+	}
+	const result = await rpcFromRepo(repo, 'delete_widget_bot_client', { p_id: id });
+	if (result.error) return { data: null, error: mapRpcError(result.error) };
+	const v = result.data;
+	return {
+		data: v === 'deleted' || v === 'revoked' || v === 'not_found' ? v : null,
+		error: null
+	};
+}
+
 export async function revokeBotClient(
 	repo: RepoClient,
 	args: { id: string; reason?: string | null }

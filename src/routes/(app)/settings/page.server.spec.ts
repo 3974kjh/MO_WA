@@ -9,7 +9,8 @@ const {
 	handleRevokeBotKey,
 	handleSetBotKeyExpiry,
 	handleSetBotKeyRateLimit,
-	handleIssueWidgetKey
+	handleIssueWidgetKey,
+	handleDeleteWidgetKey
 } = vi.hoisted(() => ({
 	requireUser: vi.fn((u: { id: string } | null) => {
 		if (!u) throw new Error('unauthorized');
@@ -24,7 +25,8 @@ const {
 	handleRevokeBotKey: vi.fn(),
 	handleSetBotKeyExpiry: vi.fn(),
 	handleSetBotKeyRateLimit: vi.fn(),
-	handleIssueWidgetKey: vi.fn()
+	handleIssueWidgetKey: vi.fn(),
+	handleDeleteWidgetKey: vi.fn()
 }));
 
 vi.mock('$lib/server/web/requireUser', () => ({ requireUser }));
@@ -39,7 +41,10 @@ vi.mock('$lib/server/web/botKeyActions', () => ({
 	handleSetBotKeyExpiry,
 	handleSetBotKeyRateLimit
 }));
-vi.mock('$lib/server/web/widgetKeyActions', () => ({ handleIssueWidgetKey }));
+vi.mock('$lib/server/web/widgetKeyActions', () => ({
+	handleIssueWidgetKey,
+	handleDeleteWidgetKey
+}));
 vi.mock('$lib/server/web/listError', () => ({
 	INFO_LOAD_ERROR: '정보를 불러오지 못했어요.',
 	publicListError: (_scope: string, err: unknown, fallback: string) => (err ? fallback : null)
@@ -186,5 +191,20 @@ describe('issueWidget 동작 (t516u)', () => {
 			} as never)
 		).rejects.toThrow();
 		expect(handleIssueWidgetKey).not.toHaveBeenCalled();
+	});
+});
+
+describe('deleteWidget 동작 (t519u)', () => {
+	it('로그인 사용자 id로 위젯 키 삭제를 부르고, 일반 revoke는 따로 있다', async () => {
+		handleDeleteWidgetKey.mockResolvedValue({ ok: true, deleted: true });
+		const fd = new FormData();
+		fd.set('id', '11111111-1111-4111-8111-111111111111');
+		const res = await actions.deleteWidget!({
+			locals: { user: { id: 'u1' }, supabase: {} },
+			request: { formData: async () => fd }
+		} as never);
+		expect(res).toMatchObject({ ok: true, deleted: true });
+		expect(handleDeleteWidgetKey).toHaveBeenCalledWith({}, 'u1', fd);
+		expect(actions.revoke).toBeTypeOf('function');
 	});
 });

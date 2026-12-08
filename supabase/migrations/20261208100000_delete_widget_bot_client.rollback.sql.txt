@@ -1,0 +1,5 @@
+-- 롤백: 20261208100000_delete_widget_bot_client.sql (t519u)
+-- 함수만 제거한다. 이미 지운 위젯 키 행은 되살릴 수 없다(키 원문이 저장돼 있지 않다).
+-- 확장자 .sql.txt → apply-migrations.mjs가 읽지 않는다. PM이 execute_sql로만 실행.
+-- 롤백해도 앱은 안전하다: 삭제 RPC가 없으면 '주소 폐기'가 기존 방식(폐기 표시)으로 처리된다.
+drop function if exists public.delete_widget_bot_client(uuid);

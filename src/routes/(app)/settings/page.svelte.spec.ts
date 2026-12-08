@@ -216,6 +216,30 @@ describe('FE-09 설정 화면', () => {
 		expect(btn('주소 폐기')).toBeTruthy();
 	});
 
+	it('위젯 주소 폐기는 삭제 동작(?/deleteWidget)으로, 일반 봇 키는 ?/revoke로 보낸다(t519u)', () => {
+		const W = {
+			...BOT,
+			id: '33333333-3333-4333-8333-333333333333',
+			name: 'kwgt-widget-20261208-185419',
+			profile: 'custom',
+			key_prefix: 'widgetpfx1',
+			scopes: ['widget:summary'],
+			last_used_at: null
+		};
+		render(Page, { data: makeData({ botClients: [BOT, W] }) });
+		btn('주소 폐기')!.click();
+		flushSync();
+		expect(document.querySelector('#revoke-form')?.getAttribute('action')).toBe('?/deleteWidget');
+		expect(text(document.querySelector('[data-testid="revoke-confirm"]'))).toContain(
+			'완전히 지워져'
+		);
+		btn('취소')!.click();
+		flushSync();
+		btn('사용 중지')!.click();
+		flushSync();
+		expect(document.querySelector('#revoke-form')?.getAttribute('action')).toBe('?/revoke');
+	});
+
 	it('위젯 주소는 발급 응답에서만 한 번 보이고, 복사 버튼이 있고, 새로고침하면 없다', () => {
 		const URL_ =
 			'https://mo-wa.pages.dev/api/widget/summary?k=mowa_dummydummy_DUMMYDUMMYDUMMYDUMMYDUMMYDUMMYDUMMYDUMMY1';

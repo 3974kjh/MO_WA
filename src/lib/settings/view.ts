@@ -108,6 +108,8 @@ const MESSAGE_MAP: Array<[RegExp, string]> = [
 		/widget_unavailable/i,
 		'지금은 위젯 주소를 만들 수 없어요. 서버 인증 방식 설정을 확인해야 해요.'
 	],
+	[/widget_issue_failed/i, '위젯 주소를 만들지 못했어요. 잠시 뒤 다시 눌러 주세요.'],
+	[/widget_delete_failed/i, '위젯 주소를 지우지 못했어요. 잠시 뒤 다시 눌러 주세요.'],
 	[/widget_limit/i, '사용 중인 위젯 주소가 너무 많아요. 안 쓰는 주소를 먼저 폐기해 주세요.'],
 	[/could not allocate/i, '키를 만들지 못했어요. 잠시 후 다시 시도해 주세요.']
 ];

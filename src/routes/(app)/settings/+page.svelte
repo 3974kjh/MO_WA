@@ -49,10 +49,14 @@
 
 	// ——— 결과 메시지 (원문 키는 form.apiKey에만) ———
 	const issued = $derived(
-		form && 'ok' in form && form.ok === true && 'apiKey' in form ? form : null
+		form && 'ok' in form && form.ok === true && 'apiKey' in form && 'botClient' in form
+			? form
+			: null
 	);
 	const widgetIssued = $derived(
-		form && 'ok' in form && form.ok === true && 'widgetUrl' in form ? form : null
+		form && 'ok' in form && form.ok === true && 'widgetUrl' in form && 'botClient' in form
+			? form
+			: null
 	);
 	const actionOk = $derived(
 		form && 'ok' in form && form.ok === true && !('apiKey' in form) && !('widgetUrl' in form)
@@ -183,7 +187,9 @@
 					키는 지금 한 번만 보여 드려요. 닫거나 새로고침하면 다시 볼 수 없어요.
 				</p>
 				<code class="once-key">{issued.apiKey}</code>
-				<p class="once-meta">{issued.botClient.name} · 식별 앞자리 {issued.botClient.key_prefix}</p>
+				<p class="once-meta">
+					{issued.botClient?.name} · 식별 앞자리 {issued.botClient?.key_prefix}
+				</p>
 				<div class="once-acts">
 					<Button variant="primary" compact label="복사" onclick={copyKey} />
 					<Button
@@ -203,7 +209,7 @@
 				</p>
 				<code class="once-key">{widgetIssued.widgetUrl}</code>
 				<p class="once-meta">
-					{widgetIssued.botClient.name} · 식별 앞자리 {widgetIssued.botClient.key_prefix}
+					{widgetIssued.botClient?.name} · 식별 앞자리 {widgetIssued.botClient?.key_prefix}
 				</p>
 				<div class="once-acts">
 					<Button variant="primary" compact label="복사" onclick={copyWidgetUrl} />
@@ -416,16 +422,14 @@
 								<span class="revoked">폐기됨 {formatKstShort(w.revoked_at)}</span>
 							{/if}
 						</div>
-						{#if !w.revoked_at}
-							<div class="acts">
-								<Button
-									variant="danger"
-									compact
-									label="주소 폐기"
-									onclick={() => (revokeTarget = w)}
-								/>
-							</div>
-						{/if}
+						<div class="acts">
+							<Button
+								variant="danger"
+								compact
+								label={w.revoked_at ? '목록에서 지우기' : '주소 폐기'}
+								onclick={() => (revokeTarget = w)}
+							/>
+						</div>
 					</li>
 				{/each}
 			</ul>
@@ -469,8 +473,8 @@
 		<p class="confirm" data-testid="revoke-confirm">
 			<b class="nm">{revokeTarget.name}</b>
 			{#if isWidgetKey(revokeTarget.scopes)}
-				폐기하면 <b>즉시</b> 이 주소로 읽을 수 없고 되돌릴 수 없어요. 위젯은 새 주소를 만들어 KWGT에 다시
-				넣어야 다시 보여요.
+				폐기하면 <b>즉시</b> 이 주소로 읽을 수 없고, 목록에서도 완전히 지워져 되돌릴 수 없어요. 위젯은
+				새 주소를 만들어 KWGT에 다시 넣어야 다시 보여요.
 			{:else}
 				사용을 중지하면 <b>즉시</b> 이 키로 연결할 수 없고 되돌릴 수 없어요. 봇이 계속 쓰려면 새 연결
 				키를 만들어 봇 설정을 바꿔야 해요.
@@ -479,7 +483,7 @@
 		<form
 			id="revoke-form"
 			method="POST"
-			action="?/revoke"
+			action={revokeTarget && isWidgetKey(revokeTarget.scopes) ? '?/deleteWidget' : '?/revoke'}
 			use:enhance={() => {
 				return async ({ update }) => {
 					revokeTarget = null;

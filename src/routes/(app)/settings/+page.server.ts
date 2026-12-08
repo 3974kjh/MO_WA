@@ -6,7 +6,7 @@ import {
 	handleSetBotKeyExpiry,
 	handleSetBotKeyRateLimit
 } from '$lib/server/web/botKeyActions';
-import { handleIssueWidgetKey } from '$lib/server/web/widgetKeyActions';
+import { handleDeleteWidgetKey, handleIssueWidgetKey } from '$lib/server/web/widgetKeyActions';
 import { BOT_PROFILES, defaultScopesForProfile } from '$lib/server/mcp/botProfiles';
 import { requireUser } from '$lib/server/web/requireUser';
 import { INFO_LOAD_ERROR, publicListError } from '$lib/server/web/listError';
@@ -37,6 +37,11 @@ export const actions: Actions = {
 	issueWidget: async ({ locals, setHeaders, url }) => {
 		const user = requireUser(locals.user);
 		return handleIssueWidgetKey(locals.supabase, user.id, url.origin, { setHeaders });
+	},
+	/** t519u: 위젯 주소 폐기 = 물리 삭제(위젯 키만). 일반 봇 키는 아래 revoke. */
+	deleteWidget: async ({ request, locals }) => {
+		const user = requireUser(locals.user);
+		return handleDeleteWidgetKey(locals.supabase, user.id, await request.formData());
 	},
 	/** BE-12: revoke (soft) — no DELETE. */
 	revoke: async ({ request, locals }) => {
