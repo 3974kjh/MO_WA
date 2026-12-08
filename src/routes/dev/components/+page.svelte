@@ -17,6 +17,8 @@
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import ErrorState from '$lib/components/ui/ErrorState.svelte';
 	import FilterChip from '$lib/components/ui/FilterChip.svelte';
+	import OverflowChips from '$lib/components/ui/OverflowChips.svelte';
+	import TagRow from '$lib/components/ui/TagRow.svelte';
 	import MetricTile from '$lib/components/ui/MetricTile.svelte';
 	import Money from '$lib/components/ui/Money.svelte';
 	import MonthGroupList from '$lib/components/ui/MonthGroupList.svelte';
@@ -122,6 +124,25 @@
 
 	let seg = $state<'summary' | 'detail'>('summary');
 	let chips = $state({ a: false, b: true });
+	// §29 회귀 확인용: 긴 라벨·넘침 줄
+	const OC_LABELS = [
+		'전체',
+		'daily_brief',
+		'수급표',
+		'weekly_report',
+		'R-FMT-14',
+		'증안펀드',
+		'weekly',
+		'48주차',
+		'사이드카',
+		'앤트로픽 IPO',
+		'FOMC',
+		'반도체 수급 동향과 공급망 재편 이슈 점검',
+		'CPI',
+		'환율'
+	];
+	const ocItems = OC_LABELS.map((l, i) => ({ id: i === 0 ? '' : l, label: l }));
+	let ocValue = $state('');
 	let query = $state('');
 	let debounced = $state('');
 	let sheetVariant = $state<SheetVariant | null>(null);
@@ -347,6 +368,25 @@
 					<FilterChip pressed={chips.b} onclick={() => (chips.b = !chips.b)} count={12}
 						>필터 on</FilterChip
 					>
+				</div>
+				<h3 class="mw-h3">칩 줄 넘침 — 더보기 +N (§29, 창 폭을 줄여 보세요)</h3>
+				<div class="demo" style="display: block">
+					<OverflowChips
+						label="태그 필터"
+						items={ocItems}
+						value={ocValue}
+						onchange={(id) => (ocValue = id)}
+					/>
+				</div>
+				<h3 class="mw-h3">카드 태그 한 줄 + +N · 긴 칩(말줄임)</h3>
+				<div class="demo" style="display: block; max-width: 280px">
+					<TagRow tags={OC_LABELS.slice(1)} />
+				</div>
+				<div class="demo">
+					<FilterChip pressed
+						>반도체 수급 동향과 공급망 재편 이슈 점검(긴 칩 160px 말줄임)</FilterChip
+					>
+					<Tag>아주 긴 태그 이름이 160px 에서 말줄임으로 잘립니다 아주 긴 태그</Tag>
 				</div>
 				<div class="demo">
 					<SegmentedControl
