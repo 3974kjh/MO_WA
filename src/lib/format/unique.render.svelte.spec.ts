@@ -33,7 +33,7 @@ describe('중복 값 렌더 (값-키 each)', () => {
 				briefings: { items: [brief], total: 1, page: 1, totalPages: 1 }
 			} as never
 		});
-		const n = count(container, '.item .tags, .tags', '금리');
+		const n = count(container, '.item .tags, .tags, .item .tr', '금리');
 		expect(n.length).toBeGreaterThan(0);
 		for (const k of n) expect(k).toBe(1);
 	});

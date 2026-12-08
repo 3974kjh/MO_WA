@@ -298,10 +298,14 @@ describe('FE-06 상세 URL(shallow routing)', () => {
 });
 
 describe('FE-06 작성 폼', () => {
-	function openForm() {
+	// 일지 폼은 처음 열 때 받는 청크(§29 크기 한도 offset): 열린 뒤 폼이 붙을 때까지 기다린다
+	async function openForm() {
 		const btn = [...document.querySelectorAll('button')].find((b) => text(b) === '일지 쓰기')!;
 		btn.click();
 		flushSync();
+		await vi.waitFor(() =>
+			expect(document.querySelector('[data-testid="journal-form"]')).not.toBeNull()
+		);
 		return document.querySelector('[data-testid="journal-form"]') as HTMLFormElement;
 	}
 
@@ -338,7 +342,7 @@ describe('FE-06 작성 폼', () => {
 	it('매수는 종목·가격·수량·통화 필수, 오류는 aria-describedby로 연결(규칙 번호는 화면에 없음)', async () => {
 		const fetchSpy = vi.spyOn(globalThis, 'fetch');
 		render(Page, { data: makeData() });
-		const form = openForm();
+		const form = await openForm();
 		chip(form, 'kind', 'buy');
 		const title = form.querySelector('input[name="title"]') as HTMLInputElement;
 		title.value = '테스트 매수';
@@ -361,7 +365,7 @@ describe('FE-06 작성 폼', () => {
 
 	it('생각·판단은 종목 없이도 통과하고 함께 본 종목은 instruments 코드만 고를 수 있다', async () => {
 		render(Page, { data: makeData() });
-		const form = openForm();
+		const form = await openForm();
 		(form.querySelector('.sub-toggle') as HTMLButtonElement).click();
 		flushSync();
 		(document.querySelector('[data-testid="journal-tickers"]') as HTMLButtonElement).click();
@@ -377,9 +381,9 @@ describe('FE-06 작성 폼', () => {
 		expect(field(form, 'instrument_id')?.getAttribute('aria-required')).toBeNull();
 	});
 
-	it('리포트 연결은 전체 목록이 아니라 종목을 고른 뒤 그 종목 리포트 추천만(기본 연결 안 함)', () => {
+	it('리포트 연결은 전체 목록이 아니라 종목을 고른 뒤 그 종목 리포트 추천만(기본 연결 안 함)', async () => {
 		render(Page, { data: makeData() });
-		const form = openForm();
+		const form = await openForm();
 		(form.querySelector('.sub-toggle') as HTMLButtonElement).click();
 		flushSync();
 		const reps = [...form.querySelectorAll('[data-field="report_id"] [role="radio"]')];
@@ -402,7 +406,7 @@ describe('FE-06 작성 폼', () => {
 		);
 		const { toast } = await import('$lib/components/ui/toast.svelte');
 		render(Page, { data: makeData() });
-		const form = openForm();
+		const form = await openForm();
 		const set = (name: string, value: string, ev = 'input') => {
 			const el = form.querySelector(`[name="${name}"]`) as HTMLInputElement;
 			el.value = value;
@@ -450,6 +454,9 @@ describe('FE-06 작성 폼', () => {
 		) as HTMLButtonElement;
 		edit.click();
 		flushSync();
+		await vi.waitFor(() =>
+			expect(document.querySelector('[data-testid="journal-form"]')).not.toBeNull()
+		);
 		const form = document.querySelector('[data-testid="journal-form"]') as HTMLFormElement;
 		expect((form.querySelector('[name="title"]') as HTMLInputElement).value).toBe('라마 관찰 메모');
 		form.requestSubmit();
@@ -706,6 +713,9 @@ describe('일지 쓰기 모달: 공통 셸 꼬리 (사용자 제보 2026-11-29: 
 		render(Page, { data: makeData() });
 		[...document.querySelectorAll('button')].find((b) => text(b) === '일지 쓰기')!.click();
 		flushSync();
+		await vi.waitFor(() =>
+			expect(document.querySelector('[data-testid="journal-form"]')).not.toBeNull()
+		);
 		const form = document.querySelector('[data-testid="journal-form"]') as HTMLFormElement;
 		const sheet = form.closest('.sheet')!;
 		expect(form.closest('.sheet-body')).toBeTruthy();
@@ -792,12 +802,15 @@ describe('묶음 5: 종목 코드 대신 이름(표시만, 값·주소는 코드
 		expect(cells).toContain('가나종목');
 		expect(cells).not.toContain('000111');
 	});
-	it('수정 폼 연결 종목 칩: 이름 + 작은 코드, 전송 값은 코드', () => {
+	it('수정 폼 연결 종목 칩: 이름 + 작은 코드, 전송 값은 코드', async () => {
 		pageMock.state = { journalId: I2, journalFromList: true };
 		const view = render(Page, { data: makeData({ selected: items[1] }) });
 		const edit = [...document.querySelectorAll('button')].find((b) => text(b).trim() === '수정');
 		edit?.click();
 		flushSync();
+		await vi.waitFor(() =>
+			expect(document.querySelector('ul.tchips .mw-chip[data-ticker="QQQX"]')).not.toBeNull()
+		);
 		const chipEl = document.querySelector('ul.tchips .mw-chip[data-ticker="QQQX"]');
 		expect(chipEl).not.toBeNull();
 		expect(text(chipEl)).toBe('라마종목QQQX');
