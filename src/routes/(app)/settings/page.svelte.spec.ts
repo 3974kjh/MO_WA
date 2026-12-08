@@ -194,6 +194,48 @@ describe('FE-09 설정 화면', () => {
 		expect(document.cookie).not.toContain(KEY);
 	});
 
+	it('위젯 키는 위젯 카드에만 있고 봇 키 목록에는 없다(KWGT, t516u)', () => {
+		const W = {
+			...BOT,
+			id: '33333333-3333-4333-8333-333333333333',
+			name: 'kwgt-widget-20261208-184210',
+			profile: 'custom',
+			key_prefix: 'widgetpfx1',
+			scopes: ['widget:summary'],
+			rate_limit_per_min: 30,
+			last_used_at: null
+		};
+		const { container } = render(Page, { data: makeData({ botClients: [BOT, W] }) });
+		const bots = container.querySelector('[data-testid="bot-clients-list"]')!;
+		expect(text(bots)).toContain('더미봇');
+		expect(text(bots)).not.toContain('kwgt-widget');
+		const widgets = container.querySelector('[data-testid="widget-keys-list"]')!;
+		expect(text(widgets)).toContain('kwgt-widget-20261208-184210');
+		expect(text(widgets)).toContain('마지막 사용 없음');
+		expect(container.querySelector('[data-testid="widget-issue-form"]')).not.toBeNull();
+		expect(btn('주소 폐기')).toBeTruthy();
+	});
+
+	it('위젯 주소는 발급 응답에서만 한 번 보이고, 복사 버튼이 있고, 새로고침하면 없다', () => {
+		const URL_ =
+			'https://mo-wa.pages.dev/api/widget/summary?k=mowa_dummydummy_DUMMYDUMMYDUMMYDUMMYDUMMYDUMMYDUMMYDUMMY1';
+		const issued = render(Page, {
+			data: makeData(),
+			form: { ok: true, widgetUrl: URL_, botClient: BOT } as never
+		});
+		expect(text(issued.container.querySelector('[data-testid="issued-widget-url"]'))).toContain(
+			URL_
+		);
+		expect(btn('복사')).toBeTruthy();
+		expect(document.body.innerHTML.split(URL_).length - 1).toBe(1);
+		// 일반 봇 키 1회 표시 영역과 섞이지 않는다
+		expect(issued.container.querySelector('[data-testid="issued-api-key"]')).toBeNull();
+		issued.unmount();
+		const { container } = render(Page, { data: makeData() });
+		expect(container.querySelector('[data-testid="issued-widget-url"]')).toBeNull();
+		expect(document.body.innerHTML).not.toContain('mowa_dummydummy_');
+	});
+
 	it('사용 중지 버튼은 danger 외곽선이고, 확인 시트에서는 취소가 외곽선 기본 버튼 · 사용 중지는 danger 외곽선이다 (DS §7 설정 시안)', () => {
 		render(Page, { data: makeData() });
 		const listBtn = btn('사용 중지')!;

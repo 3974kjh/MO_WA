@@ -6,6 +6,7 @@ import {
 	cache,
 	clearSupabaseAuthCookies,
 	isMcpApiPath,
+	isWidgetApiPath,
 	resolveAuthenticatedUser,
 	type PendingSetCookie
 } from '$lib/server/auth';
@@ -28,6 +29,12 @@ export const handle: Handle = async ({ event, resolve }) => {
 				}
 			});
 		}
+		return resolve(event);
+	}
+
+	// 위젯 요약(t516u)도 쿠키가 아닌 위젯 키로 인증한다. 다른 /api 경로는 그대로 쿠키 인증.
+	if (isWidgetApiPath(event.url.pathname)) {
+		event.locals.user = null;
 		return resolve(event);
 	}
 

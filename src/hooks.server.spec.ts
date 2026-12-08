@@ -89,10 +89,7 @@ describe('hooks.server handle (BE-02 / M-1 / H-1)', () => {
 			}
 		});
 
-		const event = makeEvent('/', [
-			'sb-testproject-auth-token',
-			'sb-testproject-auth-token.0'
-		]);
+		const event = makeEvent('/', ['sb-testproject-auth-token', 'sb-testproject-auth-token.0']);
 		let seenUser: unknown = 'unset';
 
 		await handle({
@@ -166,6 +163,27 @@ describe('hooks.server handle (BE-02 / M-1 / H-1)', () => {
 		expect(event.locals.user).toBeNull();
 		expect(response.status).toBe(405);
 		expect(response.headers.get('allow')).toBe('POST');
+	});
+
+	it('GET /api/widget/summary skips cookie auth (key-authenticated route)', async () => {
+		const event = makeEvent('/api/widget/summary?k=x');
+		event.url = new URL('http://localhost/api/widget/summary?k=x');
+		const response = await handle({
+			event: event as never,
+			resolve: async () => new Response('route', { status: 200 })
+		} as never);
+		expect(createSupabaseServerClient).not.toHaveBeenCalled();
+		expect(event.locals.user).toBeNull();
+		expect(response.status).toBe(200);
+	});
+
+	it('does not skip cookie auth for /api/widgetfoo', async () => {
+		createSupabaseServerClient.mockReturnValue({
+			auth: { getUser: vi.fn(async () => ({ data: { user: null }, error: null })) }
+		});
+		const event = makeEvent('/api/widgetfoo');
+		await handle({ event: event as never, resolve: async () => new Response('ok') } as never);
+		expect(createSupabaseServerClient).toHaveBeenCalled();
 	});
 
 	it('allows OPTIONS /api/mcp without Authorization', async () => {

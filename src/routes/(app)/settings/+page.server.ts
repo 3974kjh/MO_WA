@@ -6,6 +6,7 @@ import {
 	handleSetBotKeyExpiry,
 	handleSetBotKeyRateLimit
 } from '$lib/server/web/botKeyActions';
+import { handleIssueWidgetKey } from '$lib/server/web/widgetKeyActions';
 import { BOT_PROFILES, defaultScopesForProfile } from '$lib/server/mcp/botProfiles';
 import { requireUser } from '$lib/server/web/requireUser';
 import { INFO_LOAD_ERROR, publicListError } from '$lib/server/web/listError';
@@ -31,6 +32,11 @@ export const actions: Actions = {
 	issue: async ({ request, locals, setHeaders }) => {
 		const user = requireUser(locals.user);
 		return handleIssueBotKey(locals.supabase, user.id, await request.formData(), { setHeaders });
+	},
+	/** t516u: KWGT 위젯 전용 키 발급 — 전체 주소는 `widgetUrl`로 한 번만, Cache-Control: no-store. */
+	issueWidget: async ({ locals, setHeaders, url }) => {
+		const user = requireUser(locals.user);
+		return handleIssueWidgetKey(locals.supabase, user.id, url.origin, { setHeaders });
 	},
 	/** BE-12: revoke (soft) — no DELETE. */
 	revoke: async ({ request, locals }) => {

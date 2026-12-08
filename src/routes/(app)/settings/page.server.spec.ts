@@ -8,7 +8,8 @@ const {
 	handleIssueBotKey,
 	handleRevokeBotKey,
 	handleSetBotKeyExpiry,
-	handleSetBotKeyRateLimit
+	handleSetBotKeyRateLimit,
+	handleIssueWidgetKey
 } = vi.hoisted(() => ({
 	requireUser: vi.fn((u: { id: string } | null) => {
 		if (!u) throw new Error('unauthorized');
@@ -22,7 +23,8 @@ const {
 	handleIssueBotKey: vi.fn(),
 	handleRevokeBotKey: vi.fn(),
 	handleSetBotKeyExpiry: vi.fn(),
-	handleSetBotKeyRateLimit: vi.fn()
+	handleSetBotKeyRateLimit: vi.fn(),
+	handleIssueWidgetKey: vi.fn()
 }));
 
 vi.mock('$lib/server/web/requireUser', () => ({ requireUser }));
@@ -37,6 +39,7 @@ vi.mock('$lib/server/web/botKeyActions', () => ({
 	handleSetBotKeyExpiry,
 	handleSetBotKeyRateLimit
 }));
+vi.mock('$lib/server/web/widgetKeyActions', () => ({ handleIssueWidgetKey }));
 vi.mock('$lib/server/web/listError', () => ({
 	INFO_LOAD_ERROR: '정보를 불러오지 못했어요.',
 	publicListError: (_scope: string, err: unknown, fallback: string) => (err ? fallback : null)
@@ -153,5 +156,35 @@ describe('settings actions (BE-12)', () => {
 			locals: { user: { id: 'u1' }, supabase: {} }
 		} as never);
 		expect(handleSetBotKeyRateLimit).toHaveBeenCalled();
+	});
+});
+
+describe('issueWidget 동작 (t516u)', () => {
+	it('로그인 사용자 id와 요청 origin으로 위젯 키 발급을 부른다', async () => {
+		handleIssueWidgetKey.mockResolvedValue({
+			ok: true,
+			widgetUrl: 'https://x/api/widget/summary?k=dummy'
+		});
+		const setHeaders = vi.fn();
+		const res = await actions.issueWidget!({
+			locals: { user: { id: 'u1' }, supabase: {} },
+			url: new URL('https://mo-wa.pages.dev/settings'),
+			setHeaders
+		} as never);
+		expect(res).toMatchObject({ ok: true });
+		expect(handleIssueWidgetKey).toHaveBeenCalledWith({}, 'u1', 'https://mo-wa.pages.dev', {
+			setHeaders
+		});
+	});
+
+	it('로그인하지 않으면 발급하지 않는다', async () => {
+		await expect(
+			actions.issueWidget!({
+				locals: { user: null },
+				url: new URL('https://x/'),
+				setHeaders: vi.fn()
+			} as never)
+		).rejects.toThrow();
+		expect(handleIssueWidgetKey).not.toHaveBeenCalled();
 	});
 });

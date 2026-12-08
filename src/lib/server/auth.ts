@@ -170,6 +170,11 @@ export function isMcpApiPath(pathname: string): boolean {
 	return pathname === '/api/mcp' || pathname.startsWith('/api/mcp/');
 }
 
+/** t516u 위젯 읽기 API는 키(?k=)로만 인증한다 — 쿠키 로그인 왕복을 건너뛴다. */
+export function isWidgetApiPath(pathname: string): boolean {
+	return pathname === '/api/widget' || pathname.startsWith('/api/widget/');
+}
+
 /** 로그인 뒤 기본 도착지 = 하단 내비 '홈'(t497). */
 export const HOME_PATH = '/';
 

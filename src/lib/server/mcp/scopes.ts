@@ -1,3 +1,4 @@
+import { WIDGET_SCOPE } from '$lib/widget/scope';
 import { forbiddenScopeError } from './errors';
 import type { McpContext, McpToolErrorResult } from './types';
 
@@ -234,6 +235,7 @@ export function assertToolScope(
 
 /** Scopes that exist without being the required scope of a registered tool. */
 const EXTRA_KNOWN_SCOPES = [
+	WIDGET_SCOPE,
 	'import:all',
 	'valuations:write',
 	'principles:write',

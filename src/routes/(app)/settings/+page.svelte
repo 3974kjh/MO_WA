@@ -20,6 +20,7 @@
 	import Sheet from '$lib/components/ui/Sheet.svelte';
 	import { toast } from '$lib/components/ui/toast.svelte';
 	import { formatKstShort } from '$lib/format/datetime';
+	import { isWidgetKey } from '$lib/widget/scope';
 	import { THEME_LABEL, type ThemeMode } from '$lib/theme/theme';
 	import { themeState } from '$lib/theme/themeState.svelte';
 	import {
@@ -50,7 +51,12 @@
 	const issued = $derived(
 		form && 'ok' in form && form.ok === true && 'apiKey' in form ? form : null
 	);
-	const actionOk = $derived(form && 'ok' in form && form.ok === true && !('apiKey' in form));
+	const widgetIssued = $derived(
+		form && 'ok' in form && form.ok === true && 'widgetUrl' in form ? form : null
+	);
+	const actionOk = $derived(
+		form && 'ok' in form && form.ok === true && !('apiKey' in form) && !('widgetUrl' in form)
+	);
 	const failMessage = $derived(
 		form && 'ok' in form && form.ok === false
 			? settingsErrorMessage('message' in form ? form.message : undefined)
@@ -73,6 +79,25 @@
 			toast.show('복사하지 못했어요. 직접 선택해 복사해 주세요.', { tone: 'err' });
 		}
 	}
+
+	// ——— KWGT 위젯 주소(t516u): 전체 주소는 발급 응답(form.widgetUrl)에서만 1회 표시 ———
+	let widgetHidden = $state(false);
+	$effect(() => {
+		if (widgetIssued) widgetHidden = false;
+	});
+	async function copyWidgetUrl() {
+		const u = widgetIssued?.widgetUrl;
+		if (!u) return;
+		try {
+			await navigator.clipboard.writeText(u);
+			toast.show('주소를 복사했어요', { tone: 'ok' });
+		} catch {
+			toast.show('복사하지 못했어요. 직접 선택해 복사해 주세요.', { tone: 'err' });
+		}
+	}
+	// 위젯 전용 키는 위젯 카드에서만 다룬다(봇 키 목록에서는 뺀다).
+	const botKeys = $derived(data.botClients.filter((b) => !isWidgetKey(b.scopes)));
+	const widgetKeys = $derived(data.botClients.filter((b) => isWidgetKey(b.scopes)));
 
 	// ——— 발급 폼 ———
 	let profile = $state('finance-manager');
@@ -166,6 +191,27 @@
 						compact
 						label="닫기"
 						onclick={() => (keyHidden = true)}
+					/>
+				</div>
+			</div>
+		{/if}
+	{:else if widgetIssued}
+		{#if !widgetHidden}
+			<div class="once" role="status" data-testid="issued-widget-url">
+				<p class="once-title">
+					위젯 주소는 지금 한 번만 보여 드려요. 닫거나 새로고침하면 다시 볼 수 없어요.
+				</p>
+				<code class="once-key">{widgetIssued.widgetUrl}</code>
+				<p class="once-meta">
+					{widgetIssued.botClient.name} · 식별 앞자리 {widgetIssued.botClient.key_prefix}
+				</p>
+				<div class="once-acts">
+					<Button variant="primary" compact label="복사" onclick={copyWidgetUrl} />
+					<Button
+						variant="secondary-pill"
+						compact
+						label="닫기"
+						onclick={() => (widgetHidden = true)}
 					/>
 				</div>
 			</div>
@@ -269,11 +315,11 @@
 			<Button type="submit" variant="primary" label="키 발급" disabled={picked.length === 0} />
 		</form>
 
-		{#if data.botClients.length === 0}
+		{#if botKeys.length === 0}
 			<EmptyState icon="🔑" title="발급한 키가 없어요" desc="위에서 봇 키를 발급해 보세요." />
 		{:else}
 			<ul class="list" data-testid="bot-clients-list">
-				{#each data.botClients as bot (bot.id)}
+				{#each botKeys as bot (bot.id)}
 					<li class="row" data-bot-id={bot.id} data-revoked={bot.revoked_at ? '1' : '0'}>
 						<div class="meta">
 							<strong>{bot.name}</strong>
@@ -339,6 +385,54 @@
 	</Card>
 
 	<Card>
+		<h2 class="mw-h2" id="widget-heading">홈 화면 위젯 (KWGT)</h2>
+		<p class="muted">
+			KWGT 위젯이 읽어 갈 읽기 전용 요약 주소를 만들어요. 이 주소로는 요약 숫자만 볼 수 있고, 보유
+			종목을 바꿀 수는 없어요. 주소가 새어 나갔다면 아래에서 폐기하고 새로 만드세요.
+		</p>
+		<form
+			method="POST"
+			action="?/issueWidget"
+			class="widget-issue"
+			use:enhance
+			data-testid="widget-issue-form"
+		>
+			<Button type="submit" variant="primary" label="위젯 주소 만들기" />
+		</form>
+
+		{#if widgetKeys.length > 0}
+			<ul class="list" data-testid="widget-keys-list">
+				{#each widgetKeys as w (w.id)}
+					<li class="row" data-bot-id={w.id} data-revoked={w.revoked_at ? '1' : '0'}>
+						<div class="meta">
+							<strong>{w.name}</strong>
+							<span class="muted">앞자리 {w.key_prefix} · 분당 {w.rate_limit_per_min}회</span>
+							<span class="muted"
+								>만든 때 {formatKstShort(w.created_at)} · 마지막 사용 {w.last_used_at
+									? formatKstShort(w.last_used_at)
+									: '없음'}</span
+							>
+							{#if w.revoked_at}
+								<span class="revoked">폐기됨 {formatKstShort(w.revoked_at)}</span>
+							{/if}
+						</div>
+						{#if !w.revoked_at}
+							<div class="acts">
+								<Button
+									variant="danger"
+									compact
+									label="주소 폐기"
+									onclick={() => (revokeTarget = w)}
+								/>
+							</div>
+						{/if}
+					</li>
+				{/each}
+			</ul>
+		{/if}
+	</Card>
+
+	<Card>
 		<h2 class="mw-h2">활동 기록</h2>
 		<p class="muted">봇이 한 일과 경고를 확인해요.</p>
 		<a class="more" href={auditHref} data-testid="audit-link">활동 기록 보기</a>
@@ -367,13 +461,20 @@
 	open={revokeTarget != null}
 	onclose={() => (revokeTarget = null)}
 	variant="center"
-	title="키 사용을 중지할까요?"
+	title={revokeTarget && isWidgetKey(revokeTarget.scopes)
+		? '위젯 주소를 폐기할까요?'
+		: '키 사용을 중지할까요?'}
 >
 	{#if revokeTarget}
 		<p class="confirm" data-testid="revoke-confirm">
 			<b class="nm">{revokeTarget.name}</b>
-			사용을 중지하면 <b>즉시</b> 이 키로 연결할 수 없고 되돌릴 수 없어요. 봇이 계속 쓰려면 새 연결 키를
-			만들어 봇 설정을 바꿔야 해요.
+			{#if isWidgetKey(revokeTarget.scopes)}
+				폐기하면 <b>즉시</b> 이 주소로 읽을 수 없고 되돌릴 수 없어요. 위젯은 새 주소를 만들어 KWGT에 다시
+				넣어야 다시 보여요.
+			{:else}
+				사용을 중지하면 <b>즉시</b> 이 키로 연결할 수 없고 되돌릴 수 없어요. 봇이 계속 쓰려면 새 연결
+				키를 만들어 봇 설정을 바꿔야 해요.
+			{/if}
 		</p>
 		<form
 			id="revoke-form"
@@ -398,7 +499,7 @@
 			onclick={() => (revokeTarget = null)}>취소</button
 		>
 		<button type="submit" form="revoke-form" class="btn-primary-m btn preset-outlined-error-700-300"
-			>사용 중지</button
+			>{revokeTarget && isWidgetKey(revokeTarget.scopes) ? '주소 폐기' : '사용 중지'}</button
 		>
 	{/snippet}
 </Sheet>
@@ -576,6 +677,9 @@
 	.once-acts {
 		display: flex;
 		gap: 8px;
+	}
+	.widget-issue {
+		margin: 12px 0;
 	}
 	.ok {
 		color: var(--color-ink);
