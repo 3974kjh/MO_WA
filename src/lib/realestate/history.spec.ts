@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+	axisLabel,
+	axisTick,
+	signedPct,
 	buildHistory,
 	inRange,
 	lastValue,
@@ -70,5 +73,27 @@ describe('기간·변화·표기', () => {
 		).points;
 		expect(recordLabel(many)).toBe('기록 6일 · 12/1 ~ 12/6');
 		expect(recordLabel(many, true)).toContain('6일 이상');
+	});
+});
+
+describe('표기 도우미(B3 리뷰 M-1·L-1·L-2)', () => {
+	it('signedPct: 부호는 반올림 전 값으로 · 0.05% 미만은 <0.1% · 0은 0.0%', () => {
+		expect(signedPct(5)).toBe('+5.0%');
+		expect(signedPct(-2.94)).toBe('\u22122.9%');
+		expect(signedPct(0.033)).toBe('+<0.1%');
+		expect(signedPct(-0.01)).toBe('\u2212<0.1%');
+		expect(signedPct(0.05)).toBe('+0.1%');
+		expect(signedPct(0)).toBe('0.0%');
+	});
+	it('axisTick·axisLabel: 1억 이상은 0.1억 단위 짧은 표기, 그 아래는 만 원 · 라벨은 눈금 값 그대로', () => {
+		expect(axisTick(161500)).toBe(162000);
+		expect(axisLabel(161500)).toBe('16.2억');
+		expect(axisLabel(axisTick(161500))).toBe('16.2억');
+		expect(axisLabel(104888)).toBe('10.5억');
+		expect(axisLabel(98000)).toBe('9.8억');
+		expect(axisLabel(70000)).toBe('7억');
+		expect(axisLabel(1234500)).toBe('123.5억');
+		expect(axisTick(5900)).toBe(5900);
+		expect(axisLabel(5900)).toBe('5,900만');
 	});
 });

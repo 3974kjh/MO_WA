@@ -32,19 +32,27 @@ afterEach(() => {
 
 describe('GET /realestate/complex/[id]/history', () => {
 	it('로그인 안 했으면 401(조회 없음)', async () => {
-		await expect(call(ID, null)).rejects.toMatchObject({ status: 401 });
+		const res = await call(ID, null);
+		expect(res.status).toBe(401);
+		expect(res.headers.get('cache-control')).toBe('private, no-store');
 		expect(repo.forUser).not.toHaveBeenCalled();
 	});
 
 	it('id 모양이 틀리면 404(조회 없음)', async () => {
-		await expect(call('not-a-uuid')).rejects.toMatchObject({ status: 404 });
-		await expect(call(`${ID}' or 1=1`)).rejects.toMatchObject({ status: 404 });
+		for (const bad of ['not-a-uuid', `${ID}' or 1=1`]) {
+			const res = await call(bad);
+			expect(res.status).toBe(404);
+			expect(res.headers.get('cache-control')).toBe('private, no-store');
+		}
 		expect(repo.getComplexHistory).not.toHaveBeenCalled();
 	});
 
 	it('내 단지가 아니면(읽기 결과 null) 404 — 사용자 세션 클라이언트로만 읽는다', async () => {
 		repo.getComplexHistory.mockResolvedValue({ data: null, error: null });
-		await expect(call(ID)).rejects.toMatchObject({ status: 404 });
+		const res = await call(ID);
+		expect(res.status).toBe(404);
+		expect(res.headers.get('cache-control')).toBe('private, no-store');
+		expect(await res.text()).not.toContain(ID);
 		expect(repo.forUser).toHaveBeenCalledWith({ tag: 'session' }, 'u1');
 		expect(repo.getComplexHistory).toHaveBeenCalledWith({ tag: 'repo' }, ID);
 	});

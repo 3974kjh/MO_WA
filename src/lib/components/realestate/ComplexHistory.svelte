@@ -24,7 +24,10 @@
 		dayNum,
 		type HistoryKey,
 		type HistoryPoint,
-		type HistoryRange
+		type HistoryRange,
+		axisLabel,
+		axisTick,
+		signedPct
 	} from '$lib/realestate/history';
 
 	let { id }: { id: string } = $props();
@@ -73,7 +76,6 @@
 
 	const W = 300;
 	const H = 104;
-	const X0 = 56;
 	const X1 = 292;
 	const Y0 = 10;
 	const Y1 = 84;
@@ -84,11 +86,41 @@
 	};
 	const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
 
+	/**
+	 * Y축 눈금(B3 리뷰 M-1·L-2): 최솟값·최댓값을 라벨 단위로 반올림한 값(axisTick)이 눈금이고, 격자선은 그 값의 위치(y(tick))에,
+	 * 라벨은 같은 값의 짧은 표기(axisLabel: 16.2억·5,900만)로 붙인다. 두 값이 같은 표기로 반올림되면 눈금 하나.
+	 */
+	let ticks = $derived.by(() => {
+		const vals = pts.flatMap((p) => [p.med, p.askMin]).filter((v): v is number => v != null);
+		if (vals.length === 0) return [] as number[];
+		const a = axisTick(Math.min(...vals));
+		const b = axisTick(Math.max(...vals));
+		return a === b ? [b] : [b, a];
+	});
+	/**
+	 * 왼쪽 여백 X0 = 실제 라벨 폭(그린 뒤 getComputedTextLength로 잰 viewBox 단위) + 간격. 재기 전에는 글자 수로 어림한다.
+	 * 라벨이 svg 밖으로 나가 앞자리가 잘리던 문제(M-1)를 막는다.
+	 */
+	let measured = $state(0);
+	let estimate = $derived(Math.max(0, ...ticks.map((t) => axisLabel(t).length * 6)));
+	let X0 = $derived(Math.ceil(Math.max(measured || estimate, 12)) + 10);
+	let svgEl = $state<SVGSVGElement | null>(null);
+	$effect(() => {
+		void ticks;
+		const el = svgEl;
+		if (!el) return;
+		let w = 0;
+		for (const t of el.querySelectorAll<SVGTextElement>('text.yl')) {
+			w = Math.max(w, t.getComputedTextLength());
+		}
+		if (w > 0 && Math.abs(w - measured) > 0.5) measured = w;
+	});
+
 	let geo = $derived.by(() => {
 		const vals = pts.flatMap((p) => [p.med, p.askMin]).filter((v): v is number => v != null);
 		if (pts.length === 0 || vals.length === 0) return null;
-		let lo = Math.min(...vals);
-		let hi = Math.max(...vals);
+		const lo = Math.min(...vals, ...ticks);
+		const hi = Math.max(...vals, ...ticks);
 		const flat = lo === hi;
 		const pad = flat ? Math.max(1, lo * 0.01) : (hi - lo) * 0.12;
 		const dlo = lo - pad;
@@ -107,10 +139,7 @@
 					.join(' ')
 			};
 		};
-		if (flat) {
-			lo = hi;
-		}
-		return { x, y, lo, hi, flat, med: line('med'), ask: line('askMin') };
+		return { x, y, med: line('med'), ask: line('askMin') };
 	});
 
 	let dots = $derived(pts.length <= 31);
@@ -131,10 +160,8 @@
 	function changeText(c: NonNullable<ReturnType<typeof seriesChange>>) {
 		if (c.delta === 0) return { dir: 'flat', text: `${c.days}일간 변동 없음`, sr: '변동 없음' };
 		const f = formatWon(c.delta * 1e4, { plus: true });
-		const pct =
-			c.pct == null
-				? ''
-				: ` (${c.pct > 0 ? '+' : c.pct < 0 ? '\u2212' : ''}${Math.abs(c.pct).toFixed(1)}%)`;
+		// L-1: 부호는 반올림 전 값으로(아주 작으면 '+<0.1%')
+		const pct = c.pct == null ? '' : ` (${signedPct(c.pct)})`;
 		return {
 			dir: c.delta > 0 ? 'up' : 'down',
 			text: `${f.text}${f.unit === '만 원' ? '만' : ''}${pct} · ${c.days}일간`,
@@ -157,7 +184,7 @@
 	<div class="head">
 		<h4>시세 추이</h4>
 		{#if status === 'ready' && showRange}
-			<div class="seg" role="group" aria-label="기간">
+			<div class="seg" role="group" aria-label="기간" data-popover-avoid>
 				{#each [['1m', '1개월'], ['3m', '3개월'], ['all', '전체']] as [v, t] (v)}
 					<button
 						type="button"
@@ -183,15 +210,13 @@
 			<small>하루에 한 번 기록이 쌓이면 여기에 보여요</small>
 		</div>
 	{:else}
-		<svg viewBox="0 0 {W} {H}" role="img" aria-label={summary(pts)} class="plot">
-			<line class="grid" x1={X0} x2={X1} y1={Y0} y2={Y0} />
-			<line class="grid" x1={X0} x2={X1} y1={Y1} y2={Y1} />
-			{#if geo.flat}
-				<text class="yl" x={X0 - 6} y={(Y0 + Y1) / 2 + 3} text-anchor="end">{label(geo.hi)}</text>
-			{:else}
-				<text class="yl" x={X0 - 6} y={Y0 + 3} text-anchor="end">{label(geo.hi)}</text>
-				<text class="yl" x={X0 - 6} y={Y1 + 3} text-anchor="end">{label(geo.lo)}</text>
-			{/if}
+		<svg bind:this={svgEl} viewBox="0 0 {W} {H}" role="img" aria-label={summary(pts)} class="plot">
+			{#each ticks as t (t)}
+				<line class="grid" x1={X0} x2={X1} y1={geo.y(t)} y2={geo.y(t)} data-tick={t} />
+				<text class="yl" x={X0 - 6} y={geo.y(t) + 3} text-anchor="end" data-tick={t}
+					>{axisLabel(t)}</text
+				>
+			{/each}
 			<text
 				class="xl"
 				x={geo.x(pts[0]!.d)}

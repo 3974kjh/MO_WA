@@ -31,17 +31,66 @@ export const srcField = z
  * 메모에 넣을 수 없는 문자(B2 리뷰 L-1·L-2, R1 Nit-R1-1): 제어 문자 전부(\p{Cc}: NUL·줄바꿈·탭 포함 — NUL은 jsonb 저장을 깨
  * 실제 피드 전체를 실패시킨다), 서식 문자 전부(\p{Cf}: 양방향 제어·폭 0 문자·소프트 하이픈 U+00AD·U+180E·U+2062 등·태그 문자),
  * 줄·문단 구분(\p{Zl} U+2028, \p{Zp} U+2029), 한글 채움 문자(U+115F, U+1160, U+3164, U+FFA0 — 보이지 않는 한글).
- * 화면 순서를 뒤섞거나 보이지 않는 글자로 표시를 위조하지 못하게 거부한다. 한 줄짜리 보이는 글자만 남는다.
+ * (이모지 조합의 ZWJ·태그 깃발은 아래 hasForbiddenNoteChar 예외.) 화면 순서를 뒤섞거나 보이지 않는 글자로 표시를 위조하지 못하게 거부한다. 한 줄짜리 보이는 글자만 남는다.
  * zod 검증이라 dry_run과 실제 실행이 같은 판정이고, 도구 본문이 실행되기 전에 입력 검증 오류(MCP -32602)로 끝난다.
  */
 export const NOTE_FORBIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u115F\u1160\u3164\uFFA0]/u;
+
+/**
+ * B3 리뷰 L-3: 이모지 조합은 허용한다. 금지 문자 가운데 두 가지만 이모지에 붙어 있을 때 통과시킨다.
+ * - ZWJ(U+200D): 바로 앞(VS16·피부색·키캡 표시는 건너뜀)이 Extended_Pictographic이고, 뒤가 Extended_Pictographic이거나 글 끝일 때
+ *   (👨‍👩‍👧 · 🏳️‍🌈 · 🧑‍💻). 단독·글자 사이(a‍b)·이모지 뒤 글자(👍‍b)는 거부.
+ * - 태그 문자(U+E0020–E007F): Extended_Pictographic 바로 뒤에서 시작해 취소 태그 U+E007F로 끝나는 한 줄기일 때(🏴 지역 깃발).
+ * U+FE0F(VS16)는 원래 금지 대상이 아니라(1️⃣처럼 글자 뒤에도 쓰인다) 그대로 둔다. 나머지 금지 문자는 위치와 상관없이 거부.
+ */
+const PICT = /\p{Extended_Pictographic}/u;
+/** VS16 · 키캡 표시 · 피부색(U+1F3FB–1F3FF) — 코드값으로 본다(문자 클래스에 피부색을 넣으면 lint의 misleading-character-class) */
+const isEmojiMod = (c: string) => {
+	const cp = c.codePointAt(0) ?? 0;
+	return cp === 0xfe0f || cp === 0x20e3 || (cp >= 0x1f3fb && cp <= 0x1f3ff);
+};
+const isTag = (c: string | undefined) => {
+	const cp = c?.codePointAt(0) ?? 0;
+	return cp >= 0xe0020 && cp <= 0xe007f;
+};
+function afterEmoji(cps: string[], i: number): boolean {
+	let k = i - 1;
+	while (k >= 0 && isEmojiMod(cps[k]!)) k--;
+	return k >= 0 && PICT.test(cps[k]!);
+}
+
+/** 메모에 금지 문자가 (허용된 이모지 조합 밖에서) 있는지 */
+export function hasForbiddenNoteChar(s: string): boolean {
+	if (!NOTE_FORBIDDEN.test(s)) return false;
+	const cps = Array.from(s);
+	for (let i = 0; i < cps.length; i++) {
+		const c = cps[i]!;
+		if (!NOTE_FORBIDDEN.test(c)) continue;
+		if (c === '\u200D') {
+			const next = cps[i + 1];
+			if (afterEmoji(cps, i) && (next === undefined || PICT.test(next))) continue;
+			return true;
+		}
+		if (isTag(c)) {
+			if (i === 0 || !PICT.test(cps[i - 1]!)) return true;
+			let j = i;
+			while (j < cps.length && isTag(cps[j])) j++;
+			if (j - i < 2 || cps[j - 1] !== '\u{E007F}') return true;
+			i = j - 1;
+			continue;
+		}
+		return true;
+	}
+	return false;
+}
+
 export const feedNoteText = z
 	.string()
 	.min(1)
 	.max(MAX_FEED_NOTE_CHARS)
-	.refine((s) => !NOTE_FORBIDDEN.test(s), {
+	.refine((s) => !hasForbiddenNoteChar(s), {
 		message:
-			'notes: control, bidi and zero-width characters are not allowed (single line text only)'
+			'notes: control, format (bidi, zero-width), line separator and Hangul filler characters are not allowed (single line text only; emoji ZWJ sequences and tag flags are fine)'
 	})
 	.refine((s) => s.trim().length > 0, { message: 'notes: must not be blank' });
 export const feedNotesField = z.array(feedNoteText).max(MAX_FEED_NOTES).optional();

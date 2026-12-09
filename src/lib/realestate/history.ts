@@ -135,3 +135,30 @@ export function recordLabel(points: readonly HistoryPoint[], capped = false): st
 	if (n < HISTORY_THIN_DAYS) return `${days} · 쌓이는 중`;
 	return `${days} · ${md(points[0]!.d)} ~ ${md(points[n - 1]!.d)}`;
 }
+
+/**
+ * 변화율 표기(B3 리뷰 L-1). 부호는 반올림 전 값으로 정하고, 0.05% 미만이라 0.0%로 보일 값은 '<0.1%'로 쓴다
+ * (부호와 색은 금액 변화와 같은 쪽 — '+50만 −0.0%' 같은 어긋남 없음). 0이면 '0.0%'.
+ */
+export function signedPct(raw: number): string {
+	if (!Number.isFinite(raw) || raw === 0) return '0.0%';
+	const sign = raw > 0 ? '+' : '\u2212';
+	const a = Math.abs(raw);
+	return a < 0.05 ? `${sign}<0.1%` : `${sign}${a.toFixed(1)}%`;
+}
+
+/**
+ * Y축 눈금 값과 짧은 표기(B3 리뷰 M-1·L-2). 1억 이상은 0.1억(1,000만) 단위로 반올림해 '16.2억'·'7억', 그 아래는 만 원 정수 '5,900만'.
+ * 그래프는 이 반올림된 눈금 값의 위치에 격자선을 긋고 같은 값을 라벨로 쓴다(라벨 = 선이 뜻하는 값).
+ */
+export function axisTick(v: number): number {
+	return v >= 10_000 ? Math.round(v / 1_000) * 1_000 : Math.round(v);
+}
+const nf = new Intl.NumberFormat('ko-KR');
+export function axisLabel(v: number): string {
+	if (v >= 10_000) {
+		const t = Math.round(v / 1_000) / 10;
+		return `${nf.format(t)}억`;
+	}
+	return `${nf.format(Math.round(v))}만`;
+}

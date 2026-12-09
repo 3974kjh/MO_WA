@@ -138,12 +138,63 @@ describe('호가·시세 변화', () => {
 		const back = build({ complexes: [cx('g', { last_seen_date: TODAY })], snapshots: snaps });
 		expect(back.moves.map((m) => m.id)).toEqual(['g']);
 	});
-	it('금액 단위는 만 원 정수 그대로 · 소수 1자리 퍼센트', () => {
+	it('금액 단위는 만 원 정수 그대로 · 퍼센트는 반올림 전 값(L-1: 아주 작은 변화도 부호가 살아 있음)', () => {
 		const w = build({
-			complexes: [cx('a')],
-			snapshots: [sn('a', '2026-12-05', 1, 30000), sn('a', '2026-12-09', 1, 30100)]
+			complexes: [cx('a'), cx('t')],
+			snapshots: [
+				sn('a', '2026-12-05', 1, 30000),
+				sn('a', '2026-12-09', 1, 30100),
+				sn('t', '2026-12-05', 1, 150000),
+				sn('t', '2026-12-09', 1, 150050)
+			]
 		});
-		expect(w.moves[0]).toMatchObject({ delta: 100, pct: 0.3 });
+		const byId = Object.fromEntries(w.moves.map((m) => [m.id, m]));
+		expect(byId.a!.delta).toBe(100);
+		expect(byId.a!.pct).toBeCloseTo(0.3333, 3);
+		expect(byId.t!.delta).toBe(50);
+		expect(byId.t!.pct).toBeGreaterThan(0);
+		expect(byId.t!.pct).toBeLessThan(0.05);
+	});
+	it('기준 행에 값이 없으면 창 안에서 값이 있는 가장 오래된 행을 쓴다(Nit-2)', () => {
+		const w = build({
+			complexes: [cx('a'), cx('m')],
+			snapshots: [
+				sn('a', '2026-12-03', null, null),
+				sn('a', '2026-12-05', null, 60000),
+				sn('a', '2026-12-09', null, 63000),
+				sn('m', '2026-12-03', null, null),
+				sn('m', '2026-12-04', 40000, null),
+				sn('m', '2026-12-09', 41000, 70000)
+			]
+		});
+		const byId = Object.fromEntries(w.moves.map((m) => [m.id, m]));
+		expect(byId.a).toMatchObject({ kind: 'ask', from: 60000, to: 63000, days: 4 });
+		expect(byId.m).toMatchObject({ kind: 'med', from: 40000, to: 41000, days: 5 });
+	});
+	it('같은 폭이면 이름 코드 순(로캘 비교 대신 단순 문자열 비교, Nit-4)', () => {
+		const w = build({
+			complexes: [cx('x', { name: 'a단지' }), cx('y', { name: 'B단지' })],
+			snapshots: [
+				sn('x', '2026-12-05', 1, 10000),
+				sn('x', '2026-12-09', 1, 10100),
+				sn('y', '2026-12-05', 1, 10000),
+				sn('y', '2026-12-09', 1, 10100)
+			]
+		});
+		expect(w.moves.map((m) => m.name)).toEqual(['B단지', 'a단지']);
+	});
+	it('새로 잡힌 단지는 변화 묶음에 다시 나오지 않는다(중복 없음)', () => {
+		const w = build({
+			complexes: [cx('old'), cx('new', { created_at: '2026-12-08T00:00:00Z' })],
+			snapshots: [
+				sn('old', '2026-12-05', 1, 100),
+				sn('old', '2026-12-09', 1, 110),
+				sn('new', '2026-12-08', 1, 100),
+				sn('new', '2026-12-09', 1, 200)
+			]
+		});
+		expect(w.added.map((c) => c.id)).toEqual(['new']);
+		expect(w.moves.map((m) => m.id)).toEqual(['old']);
 	});
 });
 
@@ -153,8 +204,8 @@ describe('새로 잡힌 단지', () => {
 			complexes: [
 				cx('old'),
 				cx('n1', { created_at: '2026-12-08T16:00:00Z' }), // KST 12/9
-				cx('n2', { created_at: '2026-12-02T00:00:00Z' }), // KST 12/2 = 경계 포함
-				cx('n3', { created_at: '2026-12-01T00:00:00Z' }) // 8일 전
+				cx('n2', { created_at: '2026-12-03T00:00:00Z' }), // KST 12/3 = 7일 창 첫날(포함)
+				cx('n3', { created_at: '2026-12-02T00:00:00Z' }) // 12/2 = 8일째(제외, Nit-1)
 			]
 		});
 		expect(w.added.map((c) => c.id)).toEqual(['n1', 'n2']);
@@ -187,14 +238,14 @@ describe('사라진 매물', () => {
 			complexes: [
 				cx('ok'),
 				cx('g1', { last_seen_date: '2026-12-05' }),
-				cx('g2', { last_seen_date: '2026-12-02' }),
-				cx('old', { last_seen_date: '2026-12-01' }),
+				cx('g2', { last_seen_date: '2026-12-03' }),
+				cx('old', { last_seen_date: '2026-12-02' }),
 				cx('nul', { last_seen_date: null })
 			]
 		});
 		expect(w.gone.map((c) => [c.id, c.note])).toEqual([
 			['g1', '12월 5일까지 확인'],
-			['g2', '12월 2일까지 확인']
+			['g2', '12월 3일까지 확인']
 		]);
 	});
 	it('완료 기록이 없으면(syncAsOf null) 없어진 것이 없다', () => {

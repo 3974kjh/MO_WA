@@ -3,6 +3,7 @@
  * 단지를 열 때만 요청 · 빨강/파랑 변화 표기.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import type { HistoryPoint } from '$lib/realestate/history';
 import ComplexHistory from './ComplexHistory.svelte';
@@ -157,5 +158,112 @@ describe('ComplexHistory', () => {
 		const c = render(ComplexHistory, { id: nextId() });
 		await ready(c.container);
 		expect(spy).toHaveBeenCalledTimes(2);
+	});
+});
+
+describe('B3 리뷰 M-1·L-2·L-1: Y축 라벨·눈금·작은 변화', () => {
+	const big = [
+		pt('2026-12-07', 104888, 161500),
+		pt('2026-12-08', 120000, 158000),
+		pt('2026-12-09', 110000, 160000)
+	];
+	for (const width of [390, 768, 1280]) {
+		it(`${width}px: 10억 이상 라벨이 짧은 표기로, svg 안에 전부 들어간다(앞자리 잘림 없음)`, async () => {
+			await page.viewport(width, 900);
+			expect(document.documentElement.clientWidth).toBe(width);
+			vi.spyOn(globalThis, 'fetch').mockResolvedValue(ok(big));
+			const { container } = render(ComplexHistory, { id: nextId() });
+			await ready(container);
+			const svg = container.querySelector('svg.plot') as SVGSVGElement;
+			const labels = [...container.querySelectorAll<SVGTextElement>('text.yl')];
+			expect(labels.map((t) => t.textContent)).toEqual(['16.2억', '10.5억']);
+			await vi.waitFor(() => {
+				const box = svg.getBoundingClientRect();
+				for (const t of labels) {
+					const r = t.getBoundingClientRect();
+					expect(r.left).toBeGreaterThanOrEqual(box.left - 0.5);
+				}
+				// 라벨 오른쪽 끝이 첫 점보다 왼쪽(겹치지 않음)
+				const firstDot = Math.min(
+					...[...container.querySelectorAll('circle.dot')].map(
+						(c) => c.getBoundingClientRect().left
+					)
+				);
+				for (const t of labels) expect(t.getBoundingClientRect().right).toBeLessThan(firstDot);
+			});
+			// 그래프 폭은 설계상 최대 380px(넓은 화면에서도 같은 비율) — 390px 화면에선 그보다 좁게 그려진다
+			const sw = svg.getBoundingClientRect().width;
+			expect(sw).toBeGreaterThan(300);
+			expect(sw).toBeLessThanOrEqual(380);
+		});
+	}
+
+	it('라벨 글자가 커져도(글꼴·확대) 실제 잰 폭으로 여백을 잡아 잘리지 않는다', async () => {
+		const st = document.createElement('style');
+		st.textContent = 'svg.plot text.yl{font-size:22px !important}';
+		document.head.appendChild(st);
+		try {
+			vi.spyOn(globalThis, 'fetch').mockResolvedValue(ok(big));
+			const { container } = render(ComplexHistory, { id: nextId() });
+			await ready(container);
+			const svg = container.querySelector('svg.plot') as SVGSVGElement;
+			await vi.waitFor(() => {
+				const box = svg.getBoundingClientRect();
+				for (const t of container.querySelectorAll<SVGTextElement>('text.yl'))
+					expect(t.getBoundingClientRect().left).toBeGreaterThanOrEqual(box.left - 0.5);
+			});
+		} finally {
+			st.remove();
+		}
+	});
+
+	it('격자선 위치 = 라벨 값의 위치(같은 스케일): 라벨 값과 같은 값의 점은 그 선 위에 찍힌다', async () => {
+		// 7억/6.9억 = 눈금 값 그대로인 자료(반올림 차이 없음)
+		vi.spyOn(globalThis, 'fetch').mockResolvedValue(ok([pt('2026-12-09', 69000, 70000)]));
+		const { container } = render(ComplexHistory, { id: nextId() });
+		await ready(container);
+		const lines = [...container.querySelectorAll<SVGLineElement>('line.grid')];
+		const labels = [...container.querySelectorAll<SVGTextElement>('text.yl')];
+		expect(labels.map((t) => t.textContent)).toEqual(['7억', '6.9억']);
+		expect(lines.map((l) => l.dataset.tick)).toEqual(['70000', '69000']);
+		const ask = container.querySelector('circle.dot.ask') as SVGCircleElement;
+		const med = container.querySelector('circle.dot.med') as SVGCircleElement;
+		expect(Number(ask.getAttribute('cy'))).toBeCloseTo(Number(lines[0]!.getAttribute('y1')), 5);
+		expect(Number(med.getAttribute('cy'))).toBeCloseTo(Number(lines[1]!.getAttribute('y1')), 5);
+		// 라벨도 같은 높이(+3 글자 기준선)
+		expect(Number(labels[0]!.getAttribute('y')) - 3).toBeCloseTo(
+			Number(lines[0]!.getAttribute('y1')),
+			5
+		);
+	});
+
+	it('왼쪽 여백은 라벨 폭을 따른다(긴 라벨이면 첫 점이 더 오른쪽)', async () => {
+		const firstCx = async (points: HistoryPoint[]) => {
+			vi.spyOn(globalThis, 'fetch').mockResolvedValue(ok(points));
+			const r = render(ComplexHistory, { id: nextId() });
+			await ready(r.container);
+			await new Promise((f) => setTimeout(f, 30));
+			const cx = Math.min(
+				...[...r.container.querySelectorAll('circle.dot')].map((c) => Number(c.getAttribute('cx')))
+			);
+			r.unmount();
+			vi.restoreAllMocks();
+			return cx;
+		};
+		const short = await firstCx([pt('2026-12-08', 70000), pt('2026-12-09', 71000)]); // 7억·7.1억
+		const long = await firstCx([pt('2026-12-08', 1234500), pt('2026-12-09', 1250000)]); // 123.5억·125억
+		expect(long).toBeGreaterThan(short + 3);
+	});
+
+	it('아주 작은 상승은 +<0.1%(빨강) — 부호가 어긋나지 않는다', async () => {
+		vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+			ok([pt('2026-12-07', 150000), pt('2026-12-09', 150050)])
+		);
+		const { container } = render(ComplexHistory, { id: nextId() });
+		await ready(container);
+		const c = container.querySelector('.c.up')!;
+		expect(c.textContent).toContain('+50만');
+		expect(c.textContent).toContain('(+<0.1%)');
+		expect(c.textContent).not.toContain('\u2212');
 	});
 });

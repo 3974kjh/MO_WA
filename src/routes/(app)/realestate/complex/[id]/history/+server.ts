@@ -1,9 +1,8 @@
-import { error, json } from '@sveltejs/kit';
+import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { buildHistory } from '$lib/realestate/history';
 import { forUser, getComplexHistory } from '$lib/server/repo';
 import { INFO_LOAD_ERROR, publicListError } from '$lib/server/web/listError';
-import { requireUser } from '$lib/server/web/requireUser';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NO_STORE = { 'cache-control': 'private, no-store' } as const;
@@ -14,12 +13,15 @@ const NO_STORE = { 'cache-control': 'private, no-store' } as const;
  * 오류 원문은 서버 로그에만 남기고 응답에는 일반 문구만 싣는다.
  */
 export const GET: RequestHandler = async ({ params, locals }) => {
-	const user = requireUser(locals.user);
-	if (!UUID_RE.test(params.id)) error(404, 'Not found');
+	// 401·404도 no-store(B3 리뷰 Nit-4). error()는 헤더를 못 실어 같은 모양({ message })의 JSON으로 직접 돌려준다.
+	const user = locals.user;
+	if (!user?.id) return json({ message: 'Unauthorized' }, { status: 401, headers: NO_STORE });
+	if (!UUID_RE.test(params.id))
+		return json({ message: 'Not found' }, { status: 404, headers: NO_STORE });
 	const res = await getComplexHistory(forUser(locals.supabase, user.id), params.id);
 	const msg = publicListError('realestate.complex.history', res.error, INFO_LOAD_ERROR);
 	if (msg) return json({ error: msg }, { status: 500, headers: NO_STORE });
-	if (!res.data) error(404, 'Not found');
+	if (!res.data) return json({ message: 'Not found' }, { status: 404, headers: NO_STORE });
 	const model = buildHistory(res.data.rows, res.data.capped);
 	return json({ id: params.id, ...model }, { headers: NO_STORE });
 };

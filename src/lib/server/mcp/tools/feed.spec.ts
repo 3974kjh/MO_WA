@@ -2540,6 +2540,16 @@ describe('B2 — optional quality / src / notes (backward compatible)', () => {
 			'fill\u3164er',
 			'fill\u115Fer',
 			'half\uFFA0fill',
+			// B3 L-3: 이모지 밖의 ZWJ·태그 문자는 여전히 거부
+			'\u200D',
+			'a\u200Db',
+			'\u{1F44D}\u200Db',
+			'a\u200D\u{1F44D}',
+			'\u{E0067}\u{E007F}',
+			'ab\u{E0067}\u{E0062}\u{E007F}',
+			'\u{1F3F4}\u{E0067}\u{E0062}',
+			'\u{1F3F4}\u{E007F}x\u{E0067}\u{E007F}',
+			'\u{1F3F4}\u{E007F} 취소 태그만',
 			'   '
 		]) {
 			const dry = rulesOf(await feed(validPayload({ dry_run: true, notes: [n] })));
@@ -2556,6 +2566,23 @@ describe('B2 — optional quality / src / notes (backward compatible)', () => {
 		expect((fine.quality as { notes: string[] }).notes).toEqual([
 			'Yahoo 4일째 실패 · 대체원(stooq) 사용!'
 		]);
+	});
+
+	it('B3 L-3: emoji ZWJ sequences and tag flags in notes pass (dry_run and live)', async () => {
+		const fine = [
+			'\u{1F468}\u200D\u{1F469}\u200D\u{1F467} 가족',
+			'\u{1F3F3}\uFE0F\u200D\u{1F308}',
+			'\u{1F9D1}\u200D\u{1F4BB} 개발',
+			'\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F} 잉글랜드',
+			'\u{1F44D}\u{1F3FD}\u200D',
+			'1\uFE0F\u20E3 하나 · \u{1F1F0}\u{1F1F7} · \u2764\uFE0F'
+		];
+		for (const n of fine) {
+			const dry = ok(await feed(validPayload({ dry_run: true, notes: [n] })));
+			expect((dry.quality as { notes: string[] }).notes, JSON.stringify(n)).toEqual([n]);
+		}
+		const live = ok(await feed(validPayload({ notes: fine.slice(0, 5) })));
+		expect((live.quality as { notes: string[] }).notes).toEqual(fine.slice(0, 5));
 	});
 
 	it('B2 M-1: same values but a changed quality mark rewrites the price row (estimated → confirmed clears the mark)', async () => {

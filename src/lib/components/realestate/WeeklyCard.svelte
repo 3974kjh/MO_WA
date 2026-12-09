@@ -6,6 +6,7 @@
 	 * 계산은 $lib/realestate/weekly.ts(순수). 여기서는 글자 모양만 만든다.
 	 */
 	import { formatWon } from '$lib/format/money';
+	import { signedPct } from '$lib/realestate/history';
 	import { monthDay } from '$lib/realestate/stale';
 	import type { WeeklyModel, WeeklyMove } from '$lib/realestate/weekly';
 
@@ -27,11 +28,16 @@
 		const f = formatWon(m.delta * 1e4, { plus: true });
 		return `${f.text}${f.unit === '만 원' ? '만' : ''}`;
 	};
-	const pctText = (m: WeeklyMove) => `${m.pct > 0 ? '+' : '\u2212'}${Math.abs(m.pct).toFixed(1)}%`;
+	// L-1: 부호는 반올림 전 값으로, 아주 작으면 '+<0.1%'
+	const pctText = (m: WeeklyMove) => signedPct(m.pct);
 	const kindText = (m: WeeklyMove) => (m.kind === 'ask' ? '최저 호가' : '실거래 중앙값');
 	let range = $derived(`${monthDay(weekly.since)} ~ ${monthDay(weekly.today)}`);
-	let i = 0;
-	const next = () => i++;
+	// 줄 나타남 순서(--i): 그릴 때마다 0부터(Nit-3: 예전 누적 카운터는 다시 그려질 때마다 지연이 늘었다)
+	let off = $derived({
+		added: weekly.moves.length,
+		gone: weekly.moves.length + weekly.added.length,
+		subs: weekly.moves.length + weekly.added.length + weekly.gone.length
+	});
 </script>
 
 <section class="wk card" aria-labelledby="wk-h" data-testid="weekly-card">
@@ -44,8 +50,8 @@
 		<div class="blk" data-testid="weekly-moves">
 			<h3>호가·시세 변화 <small>{weekly.moves.length + weekly.movesMore}곳</small></h3>
 			<ul>
-				{#each weekly.moves as m (m.id)}
-					<li style:--i={next()}>
+				{#each weekly.moves as m, k (m.id)}
+					<li style:--i={k}>
 						<button type="button" class="row" onclick={() => onopen(m.id)}>
 							<span class="l">
 								<b class="nm">{m.name}</b>
@@ -67,8 +73,8 @@
 		<div class="blk" data-testid="weekly-added">
 			<h3>새로 잡힌 단지 <small>{weekly.added.length + weekly.addedMore}곳</small></h3>
 			<ul>
-				{#each weekly.added as c (c.id)}
-					<li style:--i={next()}>
+				{#each weekly.added as c, k (c.id)}
+					<li style:--i={off.added + k}>
 						<button type="button" class="row" onclick={() => onopen(c.id)}>
 							<span class="l">
 								<b class="nm">{c.name}</b>
@@ -86,8 +92,8 @@
 		<div class="blk" data-testid="weekly-gone">
 			<h3>사라진 매물 <small>{weekly.gone.length + weekly.goneMore}곳</small></h3>
 			<ul>
-				{#each weekly.gone as c (c.id)}
-					<li style:--i={next()}>
+				{#each weekly.gone as c, k (c.id)}
+					<li style:--i={off.gone + k}>
 						<button type="button" class="row gone" onclick={() => onopen(c.id)}>
 							<span class="l">
 								<b class="nm">{c.name}</b>
@@ -105,8 +111,8 @@
 		<div class="blk" data-testid="weekly-subs">
 			<h3>곧 시작하는 청약 <small>{weekly.subs.length + weekly.subsMore}건</small></h3>
 			<ul>
-				{#each weekly.subs as s (s.id)}
-					<li style:--i={next()}>
+				{#each weekly.subs as s, k (s.id)}
+					<li style:--i={off.subs + k}>
 						<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- page의 realestateHref가 resolve('/(app)/realestate')에 ?tab을 붙여 만든 주소 -->
 						<a class="row" href={subsHref}>
 							<span class="l">

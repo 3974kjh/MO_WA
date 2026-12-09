@@ -2,6 +2,7 @@
 	/**
 	 * PC·태블릿(≥640) 축약 금액의 정확값 팝오버 (DS §7-3b, handoff §13-1, 시안 shared/shell.js v1.2).
 	 * role=tooltip, Esc·바깥 클릭·스크롤·포커스 이탈에 닫힘, 화면 밖으로 나가지 않게 보정. 앱에 하나만 둔다.
+	 * 아래 자리가 [data-popover-avoid] 컨트롤을 덮으면 위로 올린다(B3 L-4).
 	 */
 	import { tick } from 'svelte';
 	import { popoverScrollAction } from './popoverScroll';
@@ -28,7 +29,25 @@
 		x = Math.max(8, Math.min(x, vw - w - 8));
 		let y = r.bottom + 8;
 		if (r.bottom + h + 16 > window.innerHeight) y = r.top - h - 8;
+		else {
+			// B3 리뷰 L-4: 아래에 띄운 자리가 눌러야 하는 컨트롤([data-popover-avoid], 예: 시세 추이 기간 버튼)을 덮으면
+			// 위에 자리가 있으면 위로, 없으면 그 컨트롤 바로 아래로 내린다(둘 다 안 되면 예전 자리 — Esc·바깥 누르기로 닫힘)
+			const b = coveredAvoid(x, y, w, h);
+			if (b) {
+				if (r.top - h - 8 >= 8) y = r.top - h - 8;
+				else if (b.bottom + 8 + h + 8 <= window.innerHeight) y = b.bottom + 8;
+			}
+		}
 		pos = { x: x + window.scrollX, y: y + window.scrollY };
+	}
+
+	function coveredAvoid(x: number, y: number, w: number, h: number): DOMRect | null {
+		for (const n of document.querySelectorAll('[data-popover-avoid]')) {
+			const b = n.getBoundingClientRect();
+			if (b.width && b.height && x < b.right && x + w > b.left && y < b.bottom && y + h > b.top)
+				return b;
+		}
+		return null;
 	}
 
 	function onDocClick(e: MouseEvent) {

@@ -12,7 +12,7 @@ import WeeklyCard from './WeeklyCard.svelte';
 
 const W: WeeklyModel = {
 	today: '2026-12-09',
-	since: '2026-12-02',
+	since: '2026-12-03',
 	added: [{ id: 'n1', name: '새단지', region: '경기도 파주시' }],
 	addedMore: 2,
 	gone: [{ id: 'g1', name: '없어진단지', region: '', note: '12월 5일까지 확인' }],
@@ -65,7 +65,7 @@ describe('WeeklyCard', () => {
 		});
 		const t = container.textContent!;
 		expect(t).toContain('이번 주 변화');
-		expect(t).toContain('지난 7일 · 12월 2일 ~ 12월 9일');
+		expect(t).toContain('지난 7일 · 12월 3일 ~ 12월 9일');
 		expect(t).toContain('외 1곳'); // 변화
 		expect(t).toContain('외 2곳'); // 새 단지
 		const up = container.querySelector('.r.up')!;
@@ -161,5 +161,49 @@ describe('WatchTab 안의 이번 주 변화', () => {
 			'오른단지'
 		);
 		vi.restoreAllMocks();
+	});
+});
+
+describe('B3 리뷰 L-1·Nit-3', () => {
+	it('아주 작은 상승: +50만 +<0.1%, 상승 색 · 마이너스 없음', async () => {
+		const tiny: WeeklyModel = {
+			...W,
+			moves: [
+				{
+					id: 't',
+					name: '작은단지',
+					region: '',
+					kind: 'ask',
+					from: 150000,
+					to: 150050,
+					delta: 50,
+					pct: 0.0333,
+					days: 4
+				}
+			]
+		};
+		const { container } = render(WeeklyCard, { weekly: tiny, onopen: () => {}, subsHref: '#' });
+		const r = container.querySelector('.r.up')!;
+		expect(r.textContent).toContain('+50만');
+		expect(r.textContent).toContain('+<0.1%');
+		expect(r.textContent).not.toContain('\u2212');
+	});
+
+	it('다시 그려도 나타남 순서(--i)는 0부터(누적되지 않음)', async () => {
+		const { container, rerender } = render(WeeklyCard, {
+			weekly: W,
+			onopen: () => {},
+			subsHref: '#'
+		});
+		const idx = () =>
+			[...container.querySelectorAll('li')].map((l) =>
+				(l as HTMLElement).style.getPropertyValue('--i')
+			);
+		const first = idx();
+		expect(first).toEqual(['0', '1', '2', '3', '4']);
+		await rerender({ weekly: { ...W, moves: [...W.moves].reverse() } });
+		expect(idx()).toEqual(first);
+		await rerender({ weekly: { ...W, moves: W.moves.slice(0, 1) } });
+		expect(idx()).toEqual(['0', '1', '2', '3']);
 	});
 });
