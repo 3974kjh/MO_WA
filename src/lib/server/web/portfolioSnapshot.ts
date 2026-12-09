@@ -32,7 +32,42 @@ export type FeedSnapshotReason =
 	| 'later_prices_exist'
 	| 'error';
 
-export type FeedSnapshotOutcome = { as_of: string; recorded: boolean; reason: FeedSnapshotReason };
+/** reason=error일 때 어느 단계에서 실패했는지(원인 추적용, 비밀값 없음) */
+export type FeedSnapshotErrorStage =
+	| 'positions'
+	| 'valuation'
+	| 'existing_row'
+	| 'write'
+	| 'unexpected';
+
+export type FeedSnapshotOutcome = {
+	as_of: string;
+	recorded: boolean;
+	reason: FeedSnapshotReason;
+	/** reason=error일 때만 */
+	error_stage?: FeedSnapshotErrorStage;
+	/** reason=error이고 DB 오류 코드(예: 42501)가 있을 때만. 메시지 원문은 서버 로그에만 남긴다 */
+	error_code?: string;
+};
+
+const LOG_SCOPE = 'portfolioSnapshot';
+const MAX_LOG_MESSAGE = 200;
+
+/**
+ * 로그에 남길 오류 문구: code·message만(세부 details/hint/요청 정보는 버림), 길이 제한,
+ * 토큰처럼 보이는 긴 문자열·UUID·URL은 가린다(키·소유자 id·DB 주소가 섞여도 새지 않게).
+ */
+export function safeErrorInfo(err: unknown): { code?: string; message: string } {
+	const e = (err && typeof err === 'object' ? err : {}) as { code?: unknown; message?: unknown };
+	const raw = e.message != null ? String(e.message) : err == null ? 'unknown' : String(err);
+	const message = raw
+		.replace(/[a-z][a-z0-9+.-]*:\/\/\S+/gi, '[url]')
+		.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '[id]')
+		.replace(/[A-Za-z0-9_\-.+/=]{32,}/g, '[redacted]')
+		.slice(0, MAX_LOG_MESSAGE);
+	const code = e.code == null ? undefined : String(e.code).slice(0, 16);
+	return code ? { code, message } : { message };
+}
 
 export type FeedSnapshotInput = {
 	/** 기록할 거래일(피드의 feed_date) */
@@ -74,19 +109,34 @@ export async function recordFeedSnapshot(
 		recorded,
 		reason
 	});
+	// 실패 원인을 버리지 않는다: 서버 로그에 단계·코드·가린 문구 한 줄, 결과에는 단계·코드만
+	const fail = (stage: FeedSnapshotErrorStage, err: unknown): FeedSnapshotOutcome => {
+		const info = safeErrorInfo(err);
+		console.error(`[${LOG_SCOPE}] feed snapshot not recorded`, {
+			as_of: input.asOf,
+			stage,
+			...info
+		});
+		return {
+			...out(false, 'error'),
+			error_stage: stage,
+			...(info.code ? { error_code: info.code } : {})
+		};
+	};
 	try {
 		if (!(await isAssetTrendRecordingOn(repo))) return out(false, 'switch_off');
 
 		const cards = await listPositionCards(repo);
-		if (cards.error) return out(false, 'error');
+		if (cards.error) return fail('positions', cards.error);
 		const val = await loadDashboardValuation(repo, cards.data);
-		if (val.error || !val.data) return out(false, val.error ? 'error' : 'no_valuation');
+		if (val.error) return fail('valuation', val.error);
+		if (!val.data) return out(false, 'no_valuation');
 
 		const skip = snapshotSkipReason(cards.data, val.data, input);
 		if (skip) return out(false, skip);
 
 		const prev = await getPortfolioTrendPointOn(repo, input.asOf);
-		if (prev.error) return out(false, 'error');
+		if (prev.error) return fail('existing_row', prev.error);
 		// 같은 날 같은 값이라도 홈이 남긴 행이면 출처를 피드로 바꿔 쓴다(그래야 홈 백업이 다시 덮어쓰지 않는다).
 		const existing: TrendPoint[] =
 			prev.data && prev.data.source === SNAPSHOT_SOURCE_FEED
@@ -100,8 +150,8 @@ export async function recordFeedSnapshot(
 			return existing.length > 0 ? out(false, 'unchanged') : out(false, 'no_valuation');
 		}
 		const res = await recordPortfolioTrendPoint(repo, row);
-		return res.error ? out(false, 'error') : out(true, 'recorded');
-	} catch {
-		return out(false, 'error');
+		return res.error ? fail('write', res.error) : out(true, 'recorded');
+	} catch (err) {
+		return fail('unexpected', err);
 	}
 }

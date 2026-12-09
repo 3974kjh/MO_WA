@@ -8,6 +8,9 @@ import { flushSync } from 'svelte';
 import { MapLoadError, type NaverLoader } from '$lib/maps/naverLoader';
 import type { LocatedItem } from '$lib/maps/points';
 import ComplexMap, { WHEEL_HINT_MS } from './ComplexMap.svelte';
+import { attachPullRefresh, shouldIgnoreStart } from '$lib/actions/pullRefreshImpl';
+
+vi.mock('$app/navigation', () => ({ invalidateAll: vi.fn(async () => {}) }));
 
 const KEY = 'placeholderKey01';
 
@@ -1886,6 +1889,48 @@ describe('ComplexMap 크기 변경', () => {
 		} finally {
 			r.unmount();
 			sdk.restore();
+		}
+	});
+});
+
+describe('ComplexMap과 당겨서 새로고침 (B1 리뷰 M-1)', () => {
+	function touch(target: EventTarget, type: string, y: number, active = true) {
+		const t = new Touch({ identifier: 1, target, clientX: 120, clientY: y });
+		target.dispatchEvent(
+			new TouchEvent(type, {
+				touches: active ? [t] : [],
+				changedTouches: [t],
+				bubbles: true,
+				cancelable: true
+			})
+		);
+	}
+
+	it('390px에서 지도 안(타일·핀)에서 아래로 끌어도 새로고침하지 않는다', async () => {
+		await page.viewport(390, 844);
+		window.scrollTo(0, 0);
+		const refresh = vi.fn(async () => {});
+		const detach = attachPullRefresh(refresh);
+		try {
+			const { r } = await mount();
+			expect(root().hasAttribute('data-no-pull')).toBe(true);
+			const box = root().querySelector<HTMLElement>('.box')!;
+			// 실제 SDK처럼 지도 안쪽의 DOM 타일(canvas 아님)에서 시작하는 경우
+			const tile = document.createElement('div');
+			tile.className = 'fake-tile';
+			box.appendChild(tile);
+			for (const start of [tile, box, pins()[0]]) {
+				expect(shouldIgnoreStart(start)).toBe(true);
+				touch(start, 'touchstart', 200);
+				for (let i = 1; i <= 6; i++) touch(start, 'touchmove', 200 + i * 40);
+				touch(start, 'touchend', 440, false);
+				await Promise.resolve();
+			}
+			expect(refresh).not.toHaveBeenCalled();
+			r.unmount();
+		} finally {
+			detach();
+			await page.viewport(1280, 800);
 		}
 	});
 });

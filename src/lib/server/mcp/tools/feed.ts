@@ -1326,7 +1326,9 @@ export function estimatedFeedInstrumentIds(
 const snapshotView = (s: FeedSnapshotOutcome) => ({
 	as_of: s.as_of,
 	recorded: s.recorded,
-	reason: s.reason
+	reason: s.reason,
+	...(s.error_stage ? { error_stage: s.error_stage } : {}),
+	...(s.error_code ? { error_code: s.error_code } : {})
 });
 
 export async function submitDailyMarketFeedHandler(
@@ -1552,7 +1554,13 @@ export async function submitDailyMarketFeedHandler(
 	if (snapshot.reason === 'error') {
 		outcomeNotes.push({
 			rule: FEED_RULES.snapshotFailed,
-			message: `portfolio snapshot for ${snapshot.as_of} was not recorded (feed itself succeeded); the home page records it as a backup`
+			// 사실만 적는다: 그날 기존 행은 그대로이고, 홈 백업은 오늘(KST)·피드 행이 아직 없을 때만 적는다(Nit-1)
+			message:
+				`portfolio snapshot for ${snapshot.as_of} was not recorded ` +
+				`(stage=${snapshot.error_stage ?? 'unexpected'}${snapshot.error_code ? `, code=${snapshot.error_code}` : ''}); ` +
+				'the feed itself succeeded. Any existing snapshot row for that date is left unchanged. ' +
+				'Resending the same feed retries the snapshot; the home page only writes a backup for today (KST) ' +
+				'when no feed-recorded row exists yet.'
 		});
 	}
 

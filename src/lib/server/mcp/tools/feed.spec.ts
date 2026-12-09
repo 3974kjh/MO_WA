@@ -5,7 +5,7 @@
  * no DELETE).
  */
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { forUser } from '$lib/server/repo';
 import { createAuditRecorder, createImmediateWaitUntil, createMemoryAuditSink } from '../audit';
 import { handleMcp } from '../handler';
@@ -2298,14 +2298,43 @@ describe('submit_daily_market_feed — portfolio snapshot (B1)', () => {
 		holdings();
 		switchOn();
 		db.hook = (table) =>
-			table === 'portfolio_snapshots' ? { code: '42501', message: 'rls says no' } : undefined;
-		const h = harness();
-		const out = ok(await h.call('submit_daily_market_feed', validPayload()));
-		expect(out.inserted).toHaveLength(13);
-		expect(out.snapshot).toEqual({ as_of: '2026-11-30', recorded: false, reason: 'error' });
-		expect(priceRow(OWNER_A, '035420', '2026-11-30')).toBeTruthy();
-		expect(JSON.stringify(h.sink.rows)).toContain(FEED_RULES.snapshotFailed);
-		expect(JSON.stringify(out)).not.toContain('rls says no');
+			table === 'portfolio_snapshots'
+				? {
+						code: '42501',
+						message:
+							'rls says no for 11111111-2222-4333-8444-555555555555 at https://db.example.test/x'
+					}
+				: undefined;
+		const logSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+		try {
+			const h = harness();
+			const out = ok(await h.call('submit_daily_market_feed', validPayload()));
+			expect(out.inserted).toHaveLength(13);
+			expect(out.snapshot).toEqual({
+				as_of: '2026-11-30',
+				recorded: false,
+				reason: 'error',
+				error_stage: 'write',
+				error_code: '42501'
+			});
+			expect(priceRow(OWNER_A, '035420', '2026-11-30')).toBeTruthy();
+			const audit = JSON.stringify(h.sink.rows);
+			expect(audit).toContain(FEED_RULES.snapshotFailed);
+			// Nit-1: 문구는 사실만(기존 행 그대로, 재전송으로 재시도, 홈 백업은 오늘·피드 행 없을 때만)
+			expect(audit).toContain('stage=write, code=42501');
+			expect(audit).toContain('left unchanged');
+			expect(audit).not.toContain('records it as a backup');
+			// 오류 원문은 응답·감사 행에 없고 서버 로그에만, 그것도 id·주소는 가려서
+			expect(JSON.stringify(out)).not.toContain('rls says no');
+			expect(audit).not.toContain('rls says no');
+			const logged = JSON.stringify(logSpy.mock.calls);
+			expect(logged).toContain('rls says no');
+			expect(logged).toContain('"stage":"write"');
+			expect(logged).not.toContain('11111111-2222');
+			expect(logged).not.toContain('db.example.test');
+		} finally {
+			logSpy.mockRestore();
+		}
 	});
 
 	it('estimated-price hook: no estimated instruments today, so nothing is skipped', () => {

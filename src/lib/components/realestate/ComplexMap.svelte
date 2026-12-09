@@ -1391,10 +1391,12 @@
 	);
 </script>
 
+<!-- data-no-pull: 지도 끌기(639px 이하는 touch-action:none이라 페이지가 맨 위에 머묾)를 당겨서 새로고침이 가로채지 않게 -->
 <div
 	class="rm-map"
 	class:fb={isFallback}
 	bind:this={root}
+	data-no-pull
 	data-testid="complex-map"
 	data-state={mapState}
 	data-markers={markerCount}

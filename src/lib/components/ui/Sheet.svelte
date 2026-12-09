@@ -250,7 +250,14 @@
 </script>
 
 <div use:portal class="sheet-root" bind:this={rootEl}>
-	<div bind:this={scrimEl} class="scrim" class:open aria-hidden="true" onclick={onclose}></div>
+	<div
+		bind:this={scrimEl}
+		class="scrim"
+		class:open
+		aria-hidden="true"
+		data-no-pull
+		onclick={onclose}
+	></div>
 	<div
 		bind:this={panel}
 		class="sheet {variant}"

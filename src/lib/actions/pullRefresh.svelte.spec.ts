@@ -176,3 +176,27 @@ describe('isStandaloneApp', () => {
 		}
 	});
 });
+
+describe('시트가 열려 있을 때 (L-2)', () => {
+	it('시트가 열려 있으면 어디서 당겨도(바깥 어두운 영역 포함) 새로고침하지 않는다', async () => {
+		const { registerOpenSheet } = await import('$lib/components/ui/sheetStack');
+		const host = document.createElement('div');
+		host.innerHTML = '<p id="bg">뒤 화면</p>';
+		document.body.appendChild(host);
+		window.scrollTo(0, 0);
+		const refresh = vi.fn(async () => {});
+		const detach = attachPullRefresh(refresh);
+		const sheet = registerOpenSheet(() => {});
+		try {
+			await drag(host.querySelector('#bg')!, 220);
+			expect(refresh).not.toHaveBeenCalled();
+			sheet.unregister();
+			await drag(host.querySelector('#bg')!, 220);
+			expect(refresh).toHaveBeenCalledTimes(1);
+		} finally {
+			sheet.unregister();
+			detach();
+			host.remove();
+		}
+	});
+});

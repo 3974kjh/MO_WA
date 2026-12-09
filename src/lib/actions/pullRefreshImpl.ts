@@ -2,11 +2,13 @@
  * 당겨서 새로고침 본체(지연 로드). 화면 맨 위에서 아래로 끌면 둥근 표시가 내려오고, 기준선을 넘겨 놓으면
  * invalidateAll()로 지금 화면의 자료를 다시 받는다(전체 새로고침이 아니라 스크롤·입력은 그대로).
  * - 맨 위(scrollY 0)에서 시작한 한 손가락 세로 끌기만. 가로로 더 움직이거나 위로 끌면 취소.
- * - 지도·차트·시트(dialog)·입력칸·안쪽 스크롤 영역에서 시작하면 끈다(그쪽 제스처를 뺏지 않는다).
+ * - 지도·차트·시트(dialog)·입력칸·안쪽 스크롤 영역([data-no-pull] 포함)에서 시작하면 끈다(그쪽 제스처를 뺏지 않는다).
+ * - 시트가 하나라도 열려 있으면(sheetStack) 끈다: 바깥 어두운 영역에서 당겨도 뒤 화면을 다시 받지 않는다.
  * - 브라우저 기본 당겨서 새로고침과 겹치지 않게 overscroll-behavior-y: contain을 건다.
  * - 동작 줄이기 설정이면 움직임(전환·회전) 없이 표시만.
  */
 import { invalidateAll } from '$app/navigation';
+import { openSheetCount } from '$lib/components/ui/sheetStack';
 
 /** 표시가 이 높이(px)까지 내려와 있고 놓으면 새로고침 */
 export const PULL_THRESHOLD = 56;
@@ -36,6 +38,8 @@ const IGNORE =
 	'dialog, [role="dialog"], [aria-modal="true"], [data-no-pull], input, textarea, select, canvas, iframe, [contenteditable="true"], [role="slider"]';
 
 export function shouldIgnoreStart(target: EventTarget | null): boolean {
+	// 시트(모달)가 열려 있으면 어디서 시작하든 뒤 화면을 새로고침하지 않는다(바깥 어두운 영역 포함)
+	if (openSheetCount() > 0) return true;
 	let el = target instanceof Element ? target : null;
 	if (!el) return false;
 	if (el.closest(IGNORE)) return true;
