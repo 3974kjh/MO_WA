@@ -39,6 +39,7 @@ import {
 import { recordFeedSnapshot, type FeedSnapshotOutcome } from '$lib/server/web/portfolioSnapshot';
 import {
 	buildQualityNote,
+	estimatedFx,
 	estimatedTickers,
 	feedNotesField,
 	qualityField,
@@ -716,7 +717,16 @@ export function planFeed(input: FeedInput, state: FeedState): FeedPlan {
 				);
 				return;
 			}
-			if (same) {
+			// B2 리뷰(M-1): 값은 같아도 대체·추정 표시가 바뀌면(예: 추정값을 보낸 뒤 같은 값이 실제로 확인됨) 가격 행을
+			// 다시 써서 extra.feed_quality를 맞춘다. 홈 백업 기록은 이 표시를 보고 추정값으로 기록하지 않는다.
+			const nextQuality =
+				item.quality === 'fallback' || item.quality === 'estimated' ? item.quality : undefined;
+			const prevQuality =
+				existing.extra.feed_quality === 'fallback' || existing.extra.feed_quality === 'estimated'
+					? existing.extra.feed_quality
+					: undefined;
+			const qualityChanged = prevQuality !== nextQuality;
+			if (same && !qualityChanged) {
 				unchanged += 1;
 				if (!correction) {
 					priceOps.set(`${inst.id}|${item.as_of}`, {
@@ -1592,7 +1602,8 @@ export async function submitDailyMarketFeedHandler(
 	const snapshot = await recordFeedSnapshot(repo, {
 		asOf: args.feed_date,
 		feedId: args.feed_id,
-		estimatedInstrumentIds: estimatedFeedInstrumentIds(args, feedInstruments)
+		estimatedInstrumentIds: estimatedFeedInstrumentIds(args, feedInstruments),
+		estimatedFx: estimatedFx(args)
 	});
 	if (snapshot.recorded)
 		affected.push({ table: 'portfolio_snapshots', id: `KRW:${snapshot.as_of}` });
@@ -1645,8 +1656,10 @@ export function registerFeedTools(reg: ToolRegistrationContext): void {
 			'수급 5종목(주 단위, 기존 가격 행의 수급 칸만), 정정은 직전 거래일·feed_date당 1회, source=fm:daily-feed 고정, 삭제 없음. ' +
 			'직전 종가가 없는 종목·지난 feed_date 재전송(다른 feed_id)은 거부(정정은 corrections로 1회). 같은 feed_id는 지표 포함 값 변경 불가. 감사 기록(쓰기 전 이전 값 포함)을 못 남기면 쓰지 않고 오류. ' +
 			'거부가 하나라도 있으면 아무것도 쓰지 않는다(live는 VALIDATION). 소유자는 키에서만 정한다(R-PERM-03). ' +
-			'선택 칸(안 보내도 동작): prices·indicators·corrections 항목의 quality(primary 기본 | fallback=다른 출처의 실제 값 | estimated=추정·전날 값 반복, 이 값을 가진 보유 종목이 있으면 그날 자산 기록을 건너뜀)와 src(출처 이름, 영문·숫자·_.:- 최대 32자), 피드 전체 notes(문장 ≤5개, 각 ≤120자). ' +
-			'홈 현황판은 이 표시를 읽어 "대체값"으로 보여 준다(R-FEED-36 감사 요약). 응답 quality에 표시된 항목과 notes가 돌아온다.',
+			'선택 칸(안 보내도 동작): prices·indicators·corrections 항목의 quality(primary 기본 | fallback=다른 출처의 실제 값 | estimated=추정·전날 값 반복)와 src(출처 이름, 영문·숫자·_.:- 최대 32자), 피드 전체 notes(한 줄 문장 ≤5개, 각 ≤120자; 제어 문자·줄바꿈·탭·양방향 제어·폭 0 문자·공백만은 R-FEED-01로 거부). ' +
+			'estimated 보유 종목 가격, 또는 달러 보유가 있을 때 estimated usdkrw(원화 환산에 쓰임)가 있으면 그날 자산 기록을 건너뛴다(snapshot.reason=estimated_price). 다른 지표의 estimated는 자산 기록과 무관. ' +
+			'값이 같아도 표시가 바뀌면 그 가격 행을 다시 쓴다(추정값이 실제 값으로 확인되면 표시 없이 다시 보내면 됨). ' +
+			'홈 현황판은 이 표시를 읽어 "대체값"·"추정값"으로 보여 준다(R-FEED-36 감사 요약). 응답 quality에 표시된 항목과 notes가 돌아온다.',
 		inputSchema: feedInputShape,
 		strictInput: true,
 		annotations: { idempotentHint: true, destructiveHint: false },

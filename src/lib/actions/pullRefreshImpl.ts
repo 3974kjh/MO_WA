@@ -9,6 +9,7 @@
  */
 import { invalidateAll } from '$app/navigation';
 import { openSheetCount } from '$lib/components/ui/sheetStack';
+import { PULL_REFRESH_EVENT } from './refreshEvent';
 
 /** 표시가 이 높이(px)까지 내려와 있고 놓으면 새로고침 */
 export const PULL_THRESHOLD = 56;
@@ -125,9 +126,13 @@ function buildIndicator(reduce: boolean) {
 	};
 }
 
-export function attachPullRefresh(
-	refresh: () => Promise<unknown> = () => invalidateAll()
-): () => void {
+/** 기본 새로고침: load 자료를 다시 받고(invalidateAll), 스스로 받는 블록에도 알린다(PULL_REFRESH_EVENT). */
+export function defaultRefresh(): Promise<unknown> {
+	window.dispatchEvent(new Event(PULL_REFRESH_EVENT));
+	return invalidateAll();
+}
+
+export function attachPullRefresh(refresh: () => Promise<unknown> = defaultRefresh): () => void {
 	const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 	const ind = buildIndicator(reduce);
 	const root = document.documentElement;

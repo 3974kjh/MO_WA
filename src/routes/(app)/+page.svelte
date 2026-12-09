@@ -46,11 +46,13 @@
 	// B2 오늘 데이터 도착 현황판: 홈 번들에 넣지 않는 지연 청크(열린 뒤 받는다). 자리는 미리 잡아 둔다.
 	const statusChunk = lazyImport(() => import('$lib/components/dashboard/DataStatus.svelte'));
 	let StatusLine = $state<Component | null>(null);
+	// 청크가 끝내 안 오면(오프라인 등) 빈 자리를 남기지 않고 접는다(자동 로드라 안내 토스트는 띄우지 않음)
+	let statusGone = $state(false);
 	onMount(() => {
 		void statusChunk
 			.load({ silent: true })
 			.then((m) => (StatusLine = m.default))
-			.catch(() => {});
+			.catch(() => (statusGone = true));
 	});
 	const loadLine = () => lineChunk.load();
 	const loadTm = () => tmChunk.load();
@@ -243,9 +245,11 @@
 	{/each}
 {/snippet}
 
-<div class="status-slot" data-testid="home-status-slot">
-	{#if StatusLine}<StatusLine />{/if}
-</div>
+{#if !statusGone}
+	<div class="status-slot" data-testid="home-status-slot">
+		{#if StatusLine}<StatusLine />{/if}
+	</div>
+{/if}
 
 <div class="dash" data-testid="home-dashboard">
 	<!-- 모바일 1순위: 확인 대기 (DOM 순서 먼저) -->

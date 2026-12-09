@@ -510,3 +510,22 @@ describe('mcpError', () => {
 		);
 	});
 });
+
+describe('B2 review L-1 — NUL never reaches jsonb (args_preview / warnings)', () => {
+	it('strips U+0000 from preview strings, nested arrays/objects and keys, and from warnings', async () => {
+		const sink = createMemoryAuditSink();
+		const recorder = createAuditRecorder({ sink, waitUntil: createImmediateWaitUntil() });
+		recorder.record({
+			ctx: createStubMcpContext(),
+			tool: 'submit_daily_market_feed',
+			args: { notes: ['NUL\u0000x'], nested: { 'k\u0000': ['a\u0000b'] } },
+			result: 'ok',
+			warnings: [{ rule: 'R-FEED-36', field: 'quality', message: 'm\u0000' }]
+		});
+		await recorder.drain();
+		const row = sink.rows[0]!;
+		expect(JSON.stringify(row.args_preview)).not.toContain('\\u0000');
+		expect(JSON.stringify(row.warnings)).not.toContain('\\u0000');
+		expect(JSON.stringify(row.args_preview)).toContain('NULx');
+	});
+});

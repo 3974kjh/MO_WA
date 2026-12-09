@@ -7,6 +7,7 @@
 	 */
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
+	import { PULL_REFRESH_EVENT } from '$lib/actions/refreshEvent';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import Icon from '$lib/components/ui/Icon.svelte';
 	import type { HomeStatusBlock } from '$lib/status/model';
@@ -19,8 +20,10 @@
 	let failed = $state(false);
 	let open = $state(false);
 	let loadedAt = 0;
+	let seq = 0;
 
 	async function load() {
+		const my = ++seq;
 		failed = false;
 		try {
 			const res = await fetch(resolve('/home-block/status'));
@@ -28,11 +31,13 @@
 			const b = (await res.json()) as HomeStatusBlock;
 			if (b.statusError || !Array.isArray(b.lines) || !b.summary)
 				throw new Error('status block failed');
+			// 겹쳐 부른 경우(새로고침 연타) 가장 나중 요청의 답만 쓴다
+			if (my !== seq) return;
 			block = b;
 			loadedAt = Date.now();
 		} catch {
 			// 이미 받아 둔 값이 있으면 그대로 두고(깜빡임 없음), 처음이면 한 줄 안내
-			if (!block) failed = true;
+			if (my === seq && !block) failed = true;
 		}
 	}
 	onMount(() => {
@@ -40,8 +45,14 @@
 		const onVisible = () => {
 			if (document.visibilityState === 'visible' && Date.now() - loadedAt > STALE_MS) void load();
 		};
+		// 당겨서 새로고침(L-3): 다른 카드와 같이 다시 받는다(받는 동안 지금 값은 그대로)
+		const onRefresh = () => void load();
 		document.addEventListener('visibilitychange', onVisible);
-		return () => document.removeEventListener('visibilitychange', onVisible);
+		window.addEventListener(PULL_REFRESH_EVENT, onRefresh);
+		return () => {
+			document.removeEventListener('visibilitychange', onVisible);
+			window.removeEventListener(PULL_REFRESH_EVENT, onRefresh);
+		};
 	});
 
 	let tone = $derived(block?.summary.tone ?? 'ok');
@@ -246,7 +257,7 @@
 		font-weight: 500;
 	}
 	.ds-retry {
-		min-height: 36px;
+		min-height: 44px;
 		padding: 0 10px;
 		border: 1px solid var(--color-line-strong);
 		border-radius: var(--radius-sm);

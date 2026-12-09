@@ -18,7 +18,8 @@ import {
 	listReSyncRuns,
 	isAssetTrendRecordingOn,
 	listPortfolioTrend,
-	recordPortfolioTrendPoint,
+	listEstimatedPriceKeys,
+	recordHomeTrendPoint,
 	listBriefingsWithKospi,
 	listIndicatorSeries,
 	listInstrumentLabels,
@@ -41,7 +42,7 @@ import {
 	type HomeSeriesBlock
 } from '$lib/dashboard/home';
 import { isInCalendarRange, isTradingDay, isWeekend } from '$lib/server/mcp/marketCalendar';
-import { judgeStatus, kstDay, type HomeStatusBlock } from '$lib/status/model';
+import { judgeStatus, kstDay, parseFeedNote, type HomeStatusBlock } from '$lib/status/model';
 import {
 	kstToday,
 	SNAPSHOT_SOURCE_FEED,
@@ -192,15 +193,74 @@ export async function loadSeriesBlock(repo: RepoClient): Promise<HomeSeriesBlock
 	};
 }
 
+/** 홈 백업 기록이 확인하는 보유 종목(보유 중 + 수량 > 0)의 최신가 (종목, 날짜) 쌍. 최신가가 없으면 뺀다. */
+export function heldPricePairs(
+	cards: readonly Pick<PositionCard, 'instrument_id' | 'status' | 'qty' | 'latest_price_as_of'>[]
+): Array<{ instrument_id: string; as_of: string }> {
+	const out: Array<{ instrument_id: string; as_of: string }> = [];
+	for (const c of cards) {
+		if (c.status !== 'holding' || !((c.qty ?? 0) > 0) || !c.latest_price_as_of) continue;
+		out.push({ instrument_id: c.instrument_id, as_of: c.latest_price_as_of });
+	}
+	return out;
+}
+
+/**
+ * 가장 최근 피드 요약(R-FEED-36) 중 환율 기준일(feed_date = usdkrwAsOf)의 것이 usdkrw를 추정값으로 표시했는지.
+ * 같은 날짜를 다시 보내 표시가 바뀌었으면 가장 새 요약을 따른다(감사 행은 최신순).
+ */
+export function fxEstimatedInNotes(
+	rows: ReadonlyArray<{ result: string; warnings: unknown }>,
+	usdkrwAsOf: string | null
+): boolean {
+	if (!usdkrwAsOf) return false;
+	for (const r of rows) {
+		if (r.result !== 'ok') continue;
+		const n = parseFeedNote(r.warnings);
+		if (!n || n.feed_date !== usdkrwAsOf) continue;
+		return n.fb.some((m) => m.k === 'usdkrw' && m.q === 'estimated');
+	}
+	return false;
+}
+
+/**
+ * B2 리뷰 M-1: 홈 백업 기록 직전 검사. 보유 종목 최신가 중 추정값(price_snapshots.extra.feed_quality='estimated')이
+ * 있거나, 달러 보유가 있는데 지금 환율이 추정값으로 온 것이면 기록하지 않는다(피드의 estimated_price 건너뛰기와 같은 규칙).
+ * 확인용 읽기가 실패하면 기록하지 않는 쪽(추정값을 남길 위험보다 하루 빠지는 쪽이 낫다; 피드가 오면 피드가 기록).
+ */
+async function homeRecordBlocked(
+	repo: RepoClient,
+	cards: readonly PositionCard[],
+	usdkrwAsOf: string | null
+): Promise<boolean> {
+	const pairs = heldPricePairs(cards);
+	const hasUsd = cards.some(
+		(c) => c.status === 'holding' && (c.qty ?? 0) > 0 && c.currency === 'USD'
+	);
+	const [est, audit] = await Promise.all([
+		listEstimatedPriceKeys(repo, pairs),
+		hasUsd ? listFeedAudit(repo, Date.now()) : Promise.resolve({ data: [], error: null })
+	]);
+	if (est.error || audit.error) {
+		publicListError('home.trend.estimatedCheck', est.error ?? audit.error, INFO_LOAD_ERROR);
+		return true;
+	}
+	if (est.data.size > 0) return true;
+	return hasUsd && fxEstimatedInNotes(audit.data, usdkrwAsOf);
+}
+
 /**
  * t500 전체 자산 추이. portfolio_snapshots에 실제로 남은 날만 싣는다(추정·채우기 없음).
  * valuationP가 있고 기록 스위치가 켜져 있으면, 모든 보유 종목 평가금액이 계산될 때만 오늘(KST) 1행을 기록한다.
  * 단, 시세 피드(B1)가 오늘 행을 이미 남겼으면 쓰지 않는다 — 이 홈 기록은 피드가 안 온 날의 백업이다.
+ * B2 리뷰: 보유 종목 최신가·환율이 추정값이면 쓰지 않는다(M-1), 쓰기는 피드 행을 덮지 못하는 조건부 쓰기다(B1 L-1).
+ * 보유 카드(cardsP)를 못 받으면 추정값 여부를 확인할 수 없으므로 쓰지 않는다.
  * 기록 실패는 서버 로그에만 남기고 읽은 기록은 그대로 보인다. [다시 시도] 경로는 valuationP 없이 읽기만.
  */
 export async function loadTrendBlock(
 	repo: RepoClient,
-	valuationP?: Promise<{ data: ValuationLike | null; error: Error | null }>
+	valuationP?: Promise<{ data: ValuationLike | null; error: Error | null }>,
+	cardsP?: Promise<PositionsResult>
 ): Promise<HomeTrendBlock> {
 	const [series, recording, valuation] = await Promise.all([
 		listPortfolioTrend(repo),
@@ -215,17 +275,22 @@ export async function loadTrendBlock(
 		};
 	}
 	let points = series.data;
-	if (recording && valuation && !valuation.error) {
+	if (recording && valuation && !valuation.error && cardsP) {
 		const today = kstToday();
 		const row = snapshotToRecord(valuation.data, today, points);
-		if (row) {
+		const cards = row ? await cardsP : null;
+		if (row && cards && !cards.error) {
 			// B1: 시세 피드가 이미 오늘 행을 남겼으면 그 값이 우선이다(홈 기록은 피드가 안 온 날의 백업).
-			const feedRow = await getPortfolioTrendPointOn(repo, today);
-			if (feedRow.data?.source === SNAPSHOT_SOURCE_FEED)
+			const [feedRow, blocked] = await Promise.all([
+				getPortfolioTrendPointOn(repo, today),
+				homeRecordBlocked(repo, cards.data, valuation.data?.usdkrwAsOf ?? null)
+			]);
+			if (feedRow.data?.source === SNAPSHOT_SOURCE_FEED || blocked)
 				return { points, recording, trendError: null };
-			const res = await recordPortfolioTrendPoint(repo, row);
+			const res = await recordHomeTrendPoint(repo, row);
 			if (res.error) publicListError('home.trend.record', res.error, INFO_LOAD_ERROR);
-			else points = withToday(points, { as_of: row.as_of, total: row.total_value });
+			else if (res.written)
+				points = withToday(points, { as_of: row.as_of, total: row.total_value });
 		}
 	}
 	return { points, recording, trendError: null };

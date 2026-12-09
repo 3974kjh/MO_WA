@@ -82,7 +82,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 	);
 	// t500 자산 추이(스트리밍): 기록을 읽고, 켜져 있으면 오늘 평가금액 1행을 남긴다. 첫 화면은 기다리지 않는다.
 	const trendBlock = settle(
-		loadTrendBlock(repo, valuationP),
+		loadTrendBlock(repo, valuationP, positionsP),
 		'home.trend.block',
 		() => TREND_BLOCK_FAILED
 	);

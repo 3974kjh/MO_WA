@@ -11,13 +11,13 @@ const val = (...asOfs: Array<string | null>) => ({
 });
 
 describe('snapshotSkipReason', () => {
-	it('allows a normal day (no estimated marks exist in the contract yet)', () => {
+	it('allows a normal day (no estimated marks)', () => {
 		expect(
 			snapshotSkipReason([card('a')], val('2026-12-09', '2026-12-08'), { asOf: '2026-12-09' })
 		).toBeNull();
 	});
 
-	it('skips when a held instrument was sent as an estimate (future contract hook)', () => {
+	it('skips when a held instrument was sent as an estimate', () => {
 		const est = new Set(['b']);
 		expect(
 			snapshotSkipReason([card('a'), card('b')], val('2026-12-09', '2026-12-09'), {
@@ -35,6 +35,20 @@ describe('snapshotSkipReason', () => {
 				estimatedInstrumentIds: est
 			})
 		).toBeNull();
+	});
+
+	it('B2 L-4: estimated FX skips only when a USD position is held (planned/zero-qty USD rows do not count)', () => {
+		const usd = (status = 'holding', qty = 1) => ({
+			...card('u', qty, status),
+			currency: 'USD' as const
+		});
+		const krw = { ...card('k'), currency: 'KRW' as const };
+		const v = val('2026-12-09');
+		const fx = { asOf: '2026-12-09', estimatedFx: true };
+		expect(snapshotSkipReason([krw, usd()], v, fx)).toBe('estimated_price');
+		expect(snapshotSkipReason([krw], v, fx)).toBeNull();
+		expect(snapshotSkipReason([krw, usd('planned'), usd('holding', 0)], v, fx)).toBeNull();
+		expect(snapshotSkipReason([krw, usd()], v, { asOf: '2026-12-09' })).toBeNull();
 	});
 
 	it('skips a past feed_date when newer prices are already stored', () => {

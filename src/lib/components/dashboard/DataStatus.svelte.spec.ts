@@ -5,6 +5,7 @@ import { render } from 'vitest-browser-svelte';
 import { flushSync } from 'svelte';
 import type { HomeStatusBlock } from '$lib/status/model';
 import DataStatus from './DataStatus.svelte';
+import { PULL_REFRESH_EVENT } from '$lib/actions/refreshEvent';
 
 const line = (o: Record<string, unknown>) => ({
 	at: null,
@@ -195,5 +196,45 @@ describe('DataStatus', () => {
 		}
 		expect(toggle()).not.toBeNull();
 		expect(document.querySelector('[data-testid="home-status-failed"]')).toBeNull();
+	});
+
+	it('B2 리뷰 L-3: 당겨서 새로고침 이벤트가 오면 다시 받아 문구를 바꾼다', async () => {
+		let n = 0;
+		const later = {
+			...BLOCK,
+			summary: { ...BLOCK.summary, arrived: 3, tone: 'ok' as const },
+			lines: BLOCK.lines.map((l) => ({ ...l, state: 'arrived' as const }))
+		};
+		const f = stubFetch(() => json(n++ === 0 ? BLOCK : later));
+		render(DataStatus);
+		await vi.waitFor(() => expect(toggle()).not.toBeNull());
+		expect(toggle().textContent).toContain('2/3');
+		window.dispatchEvent(new Event(PULL_REFRESH_EVENT));
+		await vi.waitFor(() => expect(toggle().textContent).toContain('3/3'));
+		expect(f).toHaveBeenCalledTimes(2);
+	});
+
+	it('겹쳐 부르면 나중 요청의 답만 쓴다(먼저 보낸 늦은 답이 덮지 않음)', async () => {
+		const gates: Array<(r: Response) => void> = [];
+		stubFetch(() => new Promise<Response>((r) => gates.push(r)));
+		render(DataStatus);
+		await vi.waitFor(() => expect(gates).toHaveLength(1));
+		window.dispatchEvent(new Event(PULL_REFRESH_EVENT));
+		await vi.waitFor(() => expect(gates).toHaveLength(2));
+		const fresh = { ...BLOCK, summary: { ...BLOCK.summary, arrived: 3 } };
+		gates[1]!(json(fresh));
+		await vi.waitFor(() => expect(toggle()?.textContent).toContain('3/3'));
+		gates[0]!(json(BLOCK));
+		await new Promise((r) => setTimeout(r, 30));
+		expect(toggle().textContent).toContain('3/3');
+	});
+
+	it('Nit-2: 다시 시도 버튼은 터치 대상 44px 이상', async () => {
+		stubFetch(() => json({}, 500));
+		render(DataStatus);
+		await vi.waitFor(() => expect(document.querySelector('.ds-retry')).not.toBeNull());
+		expect(
+			document.querySelector('.ds-retry')!.getBoundingClientRect().height
+		).toBeGreaterThanOrEqual(44);
 	});
 });

@@ -2397,6 +2397,36 @@ describe('submit_daily_market_feed — portfolio snapshot (B1)', () => {
 		expect(snaps()).toHaveLength(1);
 	});
 
+	it('B2 L-4: usdkrw sent as estimated with a USD holding skips the day (KRW value depends on the FX rate)', async () => {
+		holdings();
+		switchOn();
+		const payload = validPayload();
+		(payload.indicators as Row[])[2] = {
+			...(payload.indicators as Row[])[2]!,
+			quality: 'estimated'
+		};
+		const out = ok(await feed(payload));
+		expect(out.snapshot).toEqual({
+			as_of: '2026-11-30',
+			recorded: false,
+			reason: 'estimated_price'
+		});
+		expect(snaps()).toHaveLength(0);
+	});
+
+	it('B2 L-4: estimated usdkrw without any USD holding, or another estimated indicator, does not block', async () => {
+		db.tables.positions!.push(position(OWNER_A, '035420', 10, 'KRW'));
+		switchOn();
+		const fx = validPayload();
+		(fx.indicators as Row[])[2] = { ...(fx.indicators as Row[])[2]!, quality: 'estimated' };
+		expect(ok(await feed(fx)).snapshot).toMatchObject({ recorded: true });
+		db.tables.portfolio_snapshots = [];
+		db.tables.positions!.push(position(OWNER_A, 'GOOGL', 2, 'USD'));
+		const kospi = validPayload({ feed_id: 'fm-20261130-2' });
+		(kospi.indicators as Row[])[0] = { ...(kospi.indicators as Row[])[0]!, quality: 'estimated' };
+		expect(ok(await feed(kospi)).snapshot).toMatchObject({ recorded: true });
+	});
+
 	it('estimated markers on tickers nobody holds do not block the record', async () => {
 		holdings();
 		switchOn();
@@ -2490,6 +2520,52 @@ describe('B2 — optional quality / src / notes (backward compatible)', () => {
 		expect(await bad((p) => (p.notes = ['a', 'b', 'c', 'd', 'e', 'f']))).toContain('R-FEED-01');
 		expect(await bad((p) => (p.notes = ['x'.repeat(121)]))).toContain('R-FEED-01');
 		expect(await bad((p) => (p.notes = ['']))).toContain('R-FEED-01');
+	});
+
+	it('B2 L-1/L-2: notes with control (NUL, newline, tab), bidi or zero-width characters, or blank, are rejected the same in dry_run and live', async () => {
+		for (const n of [
+			'NUL\u0000x',
+			'line1\nline2',
+			'tab\there',
+			'정상\u202Eetirw',
+			'ZW\u200Bspace',
+			'\uFEFFbom',
+			'iso\u2066late',
+			'   '
+		]) {
+			const dry = rulesOf(await feed(validPayload({ dry_run: true, notes: [n] })));
+			db.writes = [];
+			const live = rulesOf(await feed(validPayload({ notes: [n] })));
+			expect(dry, JSON.stringify(n)).toContain('R-FEED-01');
+			expect(live, JSON.stringify(n)).toEqual(dry);
+			expect(db.writes).toEqual([]);
+		}
+		// 평범한 한 줄 메모(한글·기호·공백)는 그대로 통과
+		const fine = ok(
+			await feed(validPayload({ notes: ['Yahoo 4일째 실패 · 대체원(stooq) 사용!'] }))
+		);
+		expect((fine.quality as { notes: string[] }).notes).toEqual([
+			'Yahoo 4일째 실패 · 대체원(stooq) 사용!'
+		]);
+	});
+
+	it('B2 M-1: same values but a changed quality mark rewrites the price row (estimated → confirmed clears the mark)', async () => {
+		const est = validPayload();
+		(est.prices as Row[])[7] = { ...(est.prices as Row[])[7]!, quality: 'estimated' };
+		ok(await feed(est));
+		expect(priceRow(OWNER_A, 'SGOV', '2026-11-27')!.extra).toMatchObject({
+			feed_quality: 'estimated'
+		});
+		// 같은 표시로 다시 보내면 그대로(쓰기 없음)
+		db.writes = [];
+		const again = ok(await feed(est));
+		expect(again.updated).toHaveLength(0);
+		expect(db.writes).toEqual([]);
+		// 같은 값이 실제 값으로 확인되면(표시 없음) 그 행만 다시 써서 표시를 지운다
+		const out = ok(await feed(validPayload()));
+		expect(out.updated).toHaveLength(1);
+		expect(priceRow(OWNER_A, 'SGOV', '2026-11-27')!.extra).not.toHaveProperty('feed_quality');
+		expect(priceRow(OWNER_A, 'SGOV', '2026-11-27')!.close).toBe(100.42);
 	});
 
 	it('a row skipped for lack of a baseline is not counted as arrived or marked', async () => {

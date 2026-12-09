@@ -352,7 +352,7 @@ async function writeAuditRow(
 		result: input.result,
 		error_code: input.errorCode ?? null,
 		rule_ids: ruleIds,
-		warnings,
+		warnings: stripNul(warnings) as typeof warnings,
 		affected_ids: input.affectedIds ?? [],
 		duration_ms: input.durationMs ?? null,
 		ip: input.ip ?? null,
@@ -381,7 +381,23 @@ export function previewOrRedacted(
 }
 
 export function safeArgsPreview(args: unknown): Record<string, unknown> {
-	return previewOrRedacted(buildArgsPreview(args), args);
+	return stripNul(previewOrRedacted(buildArgsPreview(args), args)) as Record<string, unknown>;
+}
+
+/**
+ * Postgres jsonb rejects U+0000 in strings — one NUL anywhere in a preview would fail the audit insert
+ * (and with it a live feed, R-FEED-32). Drop NUL from every string and key (B2 review L-1).
+ */
+export function stripNul(value: unknown): unknown {
+	if (typeof value === 'string')
+		return value.includes('\u0000') ? value.replaceAll('\u0000', '') : value;
+	if (Array.isArray(value)) return value.map(stripNul);
+	if (value && typeof value === 'object') {
+		const out: Record<string, unknown> = {};
+		for (const [k, v] of Object.entries(value)) out[k.replaceAll('\u0000', '')] = stripNul(v);
+		return out;
+	}
+	return value;
 }
 
 /**

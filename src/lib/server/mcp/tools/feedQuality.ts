@@ -27,10 +27,23 @@ export const srcField = z
 	.max(32)
 	.regex(/^[A-Za-z0-9_.:-]+$/, 'src: letters, digits, _ . : - only')
 	.optional();
-export const feedNotesField = z
-	.array(z.string().min(1).max(MAX_FEED_NOTE_CHARS))
-	.max(MAX_FEED_NOTES)
-	.optional();
+/**
+ * 메모에 넣을 수 없는 문자(B2 리뷰 L-1·L-2): 제어 문자 전부(\p{Cc}: NUL·줄바꿈·탭 포함 — NUL은 jsonb 저장을 깨
+ * 실제 피드 전체를 실패시킨다), 양방향 제어(U+061C, U+200E·200F, U+202A–202E, U+2066–2069), 폭이 없는 문자
+ * (U+200B–200D, U+2060, U+FEFF). 화면 순서를 뒤섞거나 보이지 않는 글자로 표시를 위조하지 못하게 거부한다.
+ * zod 검증이라 dry_run과 실제 실행이 같은 판정을 낸다(쓰기·감사 전에 VALIDATION).
+ */
+export const NOTE_FORBIDDEN = /[\p{Cc}\u061C\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/u;
+export const feedNoteText = z
+	.string()
+	.min(1)
+	.max(MAX_FEED_NOTE_CHARS)
+	.refine((s) => !NOTE_FORBIDDEN.test(s), {
+		message:
+			'notes: control, bidi and zero-width characters are not allowed (single line text only)'
+	})
+	.refine((s) => s.trim().length > 0, { message: 'notes: must not be blank' });
+export const feedNotesField = z.array(feedNoteText).max(MAX_FEED_NOTES).optional();
 
 /** 감사 요약 규칙 번호(rule_ids에는 넣지 않는다: RULE_IDS_EXCLUDED) */
 export const FEED_QUALITY_RULE = 'R-FEED-36';
@@ -84,6 +97,16 @@ export function estimatedTickers(input: Pick<QualityInput, 'prices'>): Set<strin
 	const out = new Set<string>();
 	for (const p of input.prices ?? []) if (p.quality === 'estimated') out.add(p.ticker);
 	return out;
+}
+
+/**
+ * 환율(usdkrw)을 추정값으로 보냈는지(B2 리뷰 L-4). 달러 보유 종목의 원화 환산에 바로 쓰이므로,
+ * 달러 보유가 있으면 그날 자산 기록을 건너뛰는 근거가 된다. 다른 지표(kospi·ust10y 등)는 평가금액에 안 쓰여 무관.
+ */
+export function estimatedFx(input: Pick<QualityInput, 'indicators' | 'corrections'>): boolean {
+	const isFx = (x: PriceLike | IndLike) =>
+		'key' in x && x.key === 'usdkrw' && x.quality === 'estimated';
+	return (input.indicators ?? []).some(isFx) || (input.corrections ?? []).some(isFx);
 }
 
 export type FeedQualityNote = {

@@ -105,20 +105,28 @@ describe('summaryText', () => {
 	it('도착 수만', () => {
 		expect(summaryText(block([{}, {}, {}], 0, 3, 3))).toBe('오늘 데이터 3/3 도착');
 	});
-	it('가장 나쁜 줄(실패 > 늦음)과 대체값 수를 덧붙인다', () => {
+	it('가장 나쁜 줄(실패 > 늦음)과 대체값·추정값 수를 따로 덧붙인다', () => {
+		const marks = [
+			{ k: 'GOOGL', q: 'fallback' as const },
+			{ k: 'QBTS', q: 'fallback' as const },
+			{ k: 'SGOV', q: 'estimated' as const }
+		];
 		expect(
 			summaryText(
 				block(
 					[
 						{ key: 'briefing', state: 'late' },
-						{ key: 'feed', state: 'failed' }
+						{ key: 'feed', state: 'failed', marks }
 					],
-					2,
+					3,
 					3,
 					1
 				)
 			)
-		).toBe('오늘 데이터 1/3 도착 · 시세 피드 실패 · 대체값 2');
+		).toBe('오늘 데이터 1/3 도착 · 시세 피드 실패 · 대체값 2 · 추정값 1');
+		expect(
+			summaryText(block([{ key: 'feed', marks: [{ k: 'SGOV', q: 'estimated' }] }], 1, 1, 1))
+		).toBe('오늘 데이터 1/1 도착 · 추정값 1');
 		expect(summaryText(block([{ key: 'realestate', state: 'late' }], 0, 3, 2))).toBe(
 			'오늘 데이터 2/3 도착 · 부동산 동기화 늦음'
 		);

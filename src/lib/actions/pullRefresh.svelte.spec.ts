@@ -8,11 +8,14 @@ import {
 	PULL_RESISTANCE,
 	PULL_THRESHOLD,
 	attachPullRefresh,
+	defaultRefresh,
 	pullIntent,
 	pullOffset,
 	shouldIgnoreStart
 } from './pullRefreshImpl';
 import { isStandaloneApp } from './pullRefresh';
+import { PULL_REFRESH_EVENT } from './refreshEvent';
+import { invalidateAll } from '$app/navigation';
 
 function touch(target: EventTarget, type: string, x: number, y: number, active = true) {
 	const t = new Touch({ identifier: 1, target, clientX: x, clientY: y });
@@ -198,5 +201,17 @@ describe('시트가 열려 있을 때 (L-2)', () => {
 			detach();
 			host.remove();
 		}
+	});
+});
+
+describe('B2 리뷰 L-3: 기본 새로고침은 스스로 받는 블록에도 알린다', () => {
+	it('defaultRefresh = PULL_REFRESH_EVENT 한 번 + invalidateAll 한 번', async () => {
+		const heard = vi.fn();
+		window.addEventListener(PULL_REFRESH_EVENT, heard);
+		vi.mocked(invalidateAll).mockClear();
+		await defaultRefresh();
+		window.removeEventListener(PULL_REFRESH_EVENT, heard);
+		expect(heard).toHaveBeenCalledTimes(1);
+		expect(invalidateAll).toHaveBeenCalledTimes(1);
 	});
 });

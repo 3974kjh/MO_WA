@@ -91,13 +91,18 @@ export function lineTrail(line: StatusLine): string {
 	return line.at ? timeText(line.at) : '';
 }
 
-/** 접힌 한 줄 요약: '오늘 데이터 2/3 도착 · 시세 늦음 · 대체값 3' */
+/** 접힌 한 줄 요약: '오늘 데이터 2/3 도착 · 시세 늦음 · 대체값 2 · 추정값 1' */
 export function summaryText(b: HomeStatusBlock): string {
-	const { arrived, total, marked } = b.summary;
+	const { arrived, total } = b.summary;
 	if (total === 0) return '오늘 도착 예정인 데이터가 없어요';
 	const parts = [`오늘 데이터 ${arrived}/${total} 도착`];
 	const bad = b.lines.find((l) => l.state === 'failed') ?? b.lines.find((l) => l.state === 'late');
 	if (bad) parts.push(`${LINE_LABEL[bad.key].replace('오늘 ', '')} ${STATE_WORD[bad.state]}`);
-	if (marked > 0) parts.push(`대체값 ${marked}`);
+	// 대체값(다른 출처의 실제 값)과 추정값은 뜻이 달라 따로 센다(B2 리뷰 Nit-3)
+	const marks = b.lines.flatMap((l) => l.marks);
+	const fb = marks.filter((m) => m.q === 'fallback').length;
+	const est = marks.length - fb;
+	if (fb > 0) parts.push(`대체값 ${fb}`);
+	if (est > 0) parts.push(`추정값 ${est}`);
 	return parts.join(' · ');
 }

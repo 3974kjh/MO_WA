@@ -74,18 +74,27 @@ export type FeedSnapshotInput = {
 	asOf: string;
 	feedId: string;
 	/**
-	 * 추정값(전날 값 반복 등)으로 보내진 종목의 instrument id. 지금 피드 계약에는 구분 칸이 없어 항상 비어 있다.
-	 * 계약에 표시가 생기면 호출하는 쪽이 여기만 채우면, 그 종목을 가진 날은 기록을 건너뛴다.
+	 * 추정값(전날 값 반복 등)으로 보내진 종목의 instrument id(B2: 피드 항목 `quality:'estimated'`).
+	 * 그 종목을 보유한 날은 기록을 건너뛴다.
 	 */
 	estimatedInstrumentIds?: ReadonlySet<string>;
+	/**
+	 * 환율(usdkrw)이 추정값으로 왔는지(B2 리뷰 L-4). 달러 보유 종목이 있으면 원화 환산이 추정 환율에 좌우되므로
+	 * 그날은 기록하지 않는다(reason은 같은 `estimated_price`). 달러 보유가 없으면 무관.
+	 */
+	estimatedFx?: boolean;
 };
 
 /** 피드가 끝난 시점의 가격으로 이 날짜를 기록해도 되는지(순수 함수). 안 되면 이유를 돌려준다. */
 export function snapshotSkipReason(
-	cards: readonly Pick<PositionCard, 'instrument_id' | 'status' | 'qty'>[],
+	cards: readonly (Pick<PositionCard, 'instrument_id' | 'status' | 'qty'> &
+		Partial<Pick<PositionCard, 'currency'>>)[],
 	valuation: Pick<ValuationLike, 'positions'>,
-	input: Pick<FeedSnapshotInput, 'asOf' | 'estimatedInstrumentIds'>
+	input: Pick<FeedSnapshotInput, 'asOf' | 'estimatedInstrumentIds' | 'estimatedFx'>
 ): FeedSnapshotReason | null {
+	const held = (c: (typeof cards)[number]) => c.status === 'holding' && (c.qty ?? 0) > 0;
+	if (input.estimatedFx && cards.some((c) => held(c) && c.currency === 'USD'))
+		return 'estimated_price';
 	const est = input.estimatedInstrumentIds;
 	if (est && est.size > 0) {
 		for (const c of cards) {
