@@ -40,7 +40,7 @@ export function registerOpenSheet(close: () => void): { entry: OpenSheet; unregi
 	return { entry, unregister };
 }
 
-/** 테스트용 */
+/** 지금 열려 있는 시트(모달) 수. 시험과 당겨서 새로고침(pullRefreshImpl: 시트가 열려 있으면 시작하지 않음)이 쓴다. */
 export function openSheetCount(): number {
 	return stack.length;
 }

@@ -854,6 +854,8 @@ describe('홈 확인 대기 스켈레톤 = 첫 응답 건수, 카드별 [다시 
 		vi.stubGlobal(
 			'fetch',
 			vi.fn(async (u: RequestInfo | URL) => {
+				// 현황판(B2)은 별도 지연 청크라 이 카드 호출 집계에서 뺀다
+				if (String(u).includes('/home-block/status')) return new Response('{}', { status: 500 });
 				calls.push(String(u));
 				return answer();
 			})
@@ -908,6 +910,12 @@ describe('홈 확인 대기 스켈레톤 = 첫 응답 건수, 카드별 [다시 
 			'fetch',
 			vi.fn(async () => new Response('x', { status: 503 }))
 		);
+		// 현황판 호출은 이 집계에서 뺀다
+		const cardCalls = () =>
+			vi
+				.mocked(fetch)
+				.mock.calls.map((c) => String(c[0]))
+				.filter((u) => !u.includes('/home-block/status'));
 		const { container } = renderHome({
 			data: {
 				...empty,
@@ -929,23 +937,20 @@ describe('홈 확인 대기 스켈레톤 = 첫 응답 건수, 카드별 [다시 
 		await tick();
 		await tick();
 		await tick();
-		expect(vi.mocked(fetch).mock.calls.map((c) => String(c[0]))).toEqual(['/home-block/series']);
+		expect(cardCalls()).toEqual(['/home-block/series']);
 		expect(container.querySelector('[data-testid="home-series-failed"]')).not.toBeNull();
 		(recent.querySelector('button') as HTMLButtonElement).click();
 		await tick();
 		await tick();
 		await tick();
-		expect(vi.mocked(fetch).mock.calls.map((c) => String(c[0]))).toEqual([
-			'/home-block/series',
-			'/home-block/briefings'
-		]);
+		expect(cardCalls()).toEqual(['/home-block/series', '/home-block/briefings']);
 		expect(container.querySelector('[data-testid="home-recent-failed"]')).not.toBeNull();
 		// 오늘 헤드라인 [다시 시도]도 같은 브리핑 블록만 다시 읽는다
 		(container.querySelector('[data-testid="home-headline-retry"]') as HTMLButtonElement).click();
 		await tick();
 		await tick();
 		await tick();
-		expect(vi.mocked(fetch).mock.calls.map((c) => String(c[0]))).toEqual([
+		expect(cardCalls()).toEqual([
 			'/home-block/series',
 			'/home-block/briefings',
 			'/home-block/briefings'
@@ -1070,5 +1075,50 @@ describe('홈 확인 대기 스켈레톤 = 첫 응답 건수, 카드별 [다시 
 		);
 		expect(hs).toHaveLength(3);
 		expect(Math.max(...hs) - Math.min(...hs)).toBeLessThan(3);
+	});
+});
+
+describe('홈 도착 현황판 자리 (B2)', () => {
+	afterEach(() => vi.unstubAllGlobals());
+
+	it('현황판은 홈 첫 렌더에 없고(지연 청크), 받은 뒤에 같은 자리에 한 줄로 붙는다. 다른 카드는 그대로', async () => {
+		const f = vi.fn(
+			async () =>
+				new Response(
+					JSON.stringify({
+						today: '2026-12-09',
+						lines: [],
+						summary: { arrived: 3, total: 3, tone: 'ok', marked: 0 },
+						statusError: null
+					}),
+					{ status: 200, headers: { 'content-type': 'application/json' } }
+				)
+		);
+		vi.stubGlobal('fetch', f);
+		const { container } = renderHome({ data: empty as never });
+		const slot = container.querySelector('[data-testid="home-status-slot"]')!;
+		expect(slot).not.toBeNull();
+		// 같은 부모 안에서 대시보드 카드보다 앞(맨 위)에 있다
+		const dash = container.querySelector('[data-testid="home-dashboard"]')!;
+		expect(slot.compareDocumentPosition(dash) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		await vi.waitFor(() =>
+			expect(slot.querySelector('[data-testid="home-status-toggle"]')).not.toBeNull()
+		);
+		expect(text(slot)).toContain('오늘 데이터 3/3 도착');
+		expect(
+			f.mock.calls.some((c) => String((c as unknown[])[0]).includes('/home-block/status'))
+		).toBe(true);
+	});
+
+	it('현황판을 못 받아도 홈은 그대로(자리만 남고 오류 문구는 현황판 안에서만)', async () => {
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => new Response('{}', { status: 500 }))
+		);
+		const { container } = renderHome({ data: empty as never });
+		await vi.waitFor(() =>
+			expect(container.querySelector('[data-testid="home-status-failed"]')).not.toBeNull()
+		);
+		expect(container.querySelector('[data-testid="home-dashboard"]')).not.toBeNull();
 	});
 });

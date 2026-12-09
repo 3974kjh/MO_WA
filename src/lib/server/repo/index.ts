@@ -58,3 +58,4 @@ export * from './journalRef.repo';
 export * from './household.repo';
 export * from './widget.repo';
 export * from './realestateSync.repo';
+export * from './dataStatus.repo';

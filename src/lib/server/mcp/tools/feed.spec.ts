@@ -2337,7 +2337,179 @@ describe('submit_daily_market_feed — portfolio snapshot (B1)', () => {
 		}
 	});
 
-	it('estimated-price hook: no estimated instruments today, so nothing is skipped', () => {
+	it('estimated-price hook: no markers means no estimated instruments (nothing skipped)', () => {
 		expect(estimatedFeedInstrumentIds({ prices: [] }, []).size).toBe(0);
+		expect(
+			estimatedFeedInstrumentIds(
+				{ prices: [{ ticker: '035420' }, { ticker: 'GOOGL', quality: 'fallback' }] },
+				[{ id: 'i1', ticker: '035420' } as never, { id: 'i2', ticker: 'GOOGL' } as never]
+			).size
+		).toBe(0);
+	});
+
+	it('estimated-price hook: quality "estimated" maps tickers to instrument ids', () => {
+		const ids = estimatedFeedInstrumentIds(
+			{
+				prices: [
+					{ ticker: 'GOOGL', quality: 'estimated' },
+					{ ticker: 'QBTS', quality: 'primary' }
+				]
+			},
+			[
+				{ id: 'i1', ticker: '035420' } as never,
+				{ id: 'i2', ticker: 'GOOGL' } as never,
+				{ id: 'i3', ticker: 'QBTS' } as never
+			]
+		);
+		expect([...ids]).toEqual(['i2']);
+	});
+
+	it('a held ticker sent as quality "estimated" skips the day (estimated_price); the feed still succeeds', async () => {
+		holdings();
+		switchOn();
+		const payload = validPayload();
+		(payload.prices as Row[])[5] = {
+			...(payload.prices as Row[])[5]!,
+			quality: 'estimated',
+			src: 'prev_close'
+		};
+		const out = ok(await feed(payload));
+		expect(out.inserted).toHaveLength(13);
+		expect(out.snapshot).toEqual({
+			as_of: '2026-11-30',
+			recorded: false,
+			reason: 'estimated_price'
+		});
+		expect(snaps()).toHaveLength(0);
+	});
+
+	it('a held ticker sent as quality "fallback" (a real close from another source) is still recorded', async () => {
+		holdings();
+		switchOn();
+		const payload = validPayload();
+		(payload.prices as Row[])[5] = {
+			...(payload.prices as Row[])[5]!,
+			quality: 'fallback',
+			src: 'yahoo_chart'
+		};
+		const out = ok(await feed(payload));
+		expect(out.snapshot).toMatchObject({ recorded: true, reason: 'recorded' });
+		expect(snaps()).toHaveLength(1);
+	});
+
+	it('estimated markers on tickers nobody holds do not block the record', async () => {
+		holdings();
+		switchOn();
+		const payload = validPayload();
+		(payload.prices as Row[])[6] = { ...(payload.prices as Row[])[6]!, quality: 'estimated' };
+		const out = ok(await feed(payload));
+		expect(out.snapshot).toMatchObject({ recorded: true });
+	});
+});
+
+describe('B2 — optional quality / src / notes (backward compatible)', () => {
+	const withMarks = () => {
+		const p = validPayload();
+		const prices = p.prices as Row[];
+		prices[5] = { ...prices[5]!, quality: 'fallback', src: 'yahoo_chart' };
+		prices[7] = { ...prices[7]!, quality: 'estimated' };
+		const inds = p.indicators as Row[];
+		inds[3] = { ...inds[3]!, quality: 'fallback', src: 'fred' };
+		p.notes = ['collect.py Yahoo 4일째 실패, 대체원 사용'];
+		return p;
+	};
+	const auditOf = (h: ReturnType<typeof harness>) =>
+		h.sink.rows.find((r) => r.tool === 'submit_daily_market_feed')!;
+	const qualityWarning = (h: ReturnType<typeof harness>) =>
+		(auditOf(h).warnings as { rule: string; message: string }[]).find(
+			(w) => w.rule === 'R-FEED-36'
+		);
+
+	it('old clients (no new fields) pass unchanged; the audit still carries a compact R-FEED-36 summary', async () => {
+		const h = harness();
+		const out = ok(await h.call('submit_daily_market_feed', validPayload()));
+		expect(out.quality).toEqual({ items: [], notes: [] });
+		expect(out.inserted).toHaveLength(13);
+		const w = qualityWarning(h);
+		expect(JSON.parse(w!.message)).toEqual({
+			v: 1,
+			feed_date: '2026-11-30',
+			feed_id: 'fm-20261130-1',
+			prices: 8,
+			inds: 5,
+			fb: [],
+			notes: []
+		});
+		// 일반 성공 행이 rule_ids(경고 필터)를 더럽히지 않는다
+		expect(auditOf(h).rule_ids).not.toContain('R-FEED-36');
+		expect(priceRow(OWNER_A, 'GOOGL', '2026-11-27')!.extra).not.toHaveProperty('feed_quality');
+	});
+
+	it('accepts quality/src on prices, indicators and notes; stores marks on price rows and a summary in the audit', async () => {
+		const h = harness();
+		const out = ok(await h.call('submit_daily_market_feed', withMarks()));
+		expect(out.quality).toEqual({
+			items: [
+				{ k: 'GOOGL', q: 'fallback', s: 'yahoo_chart' },
+				{ k: 'SGOV', q: 'estimated' },
+				{ k: 'ust10y', q: 'fallback', s: 'fred' }
+			],
+			notes: ['collect.py Yahoo 4일째 실패, 대체원 사용']
+		});
+		const googl = priceRow(OWNER_A, 'GOOGL', '2026-11-27')!;
+		expect(googl.extra).toMatchObject({ feed_quality: 'fallback', feed_src: 'yahoo_chart' });
+		const sgov = priceRow(OWNER_A, 'SGOV', '2026-11-27')!;
+		expect(sgov.extra).toMatchObject({ feed_quality: 'estimated' });
+		expect(sgov.extra).not.toHaveProperty('feed_src');
+		// primary 가격에는 표시가 붙지 않는다
+		expect(priceRow(OWNER_A, '035420', '2026-11-30')!.extra).not.toHaveProperty('feed_quality');
+		const note = JSON.parse(qualityWarning(h)!.message);
+		expect(note.fb).toHaveLength(3);
+		expect(note.notes).toEqual(['collect.py Yahoo 4일째 실패, 대체원 사용']);
+		expect(auditOf(h).rule_ids).not.toContain('R-FEED-36');
+	});
+
+	it('dry_run echoes the quality view and writes nothing', async () => {
+		const out = ok(await feed({ ...withMarks(), dry_run: true }));
+		expect((out.quality as { items: unknown[] }).items).toHaveLength(3);
+		expect(out.rejected).toEqual([]);
+		expect(db.writes).toEqual([]);
+	});
+
+	it('rejects unknown quality values, bad src, too many/long notes (strict)', async () => {
+		const bad = async (mut: (p: Row) => void) => {
+			const p = validPayload({ dry_run: true });
+			mut(p);
+			return rulesOf(await feed(p));
+		};
+		expect(await bad((p) => ((p.prices as Row[])[0]!.quality = 'guess'))).toContain('R-FEED-01');
+		expect(await bad((p) => ((p.prices as Row[])[0]!.src = 'has space'))).toContain('R-FEED-01');
+		expect(await bad((p) => ((p.indicators as Row[])[0]!.src = 'x'.repeat(33)))).toContain(
+			'R-FEED-01'
+		);
+		expect(await bad((p) => (p.notes = ['a', 'b', 'c', 'd', 'e', 'f']))).toContain('R-FEED-01');
+		expect(await bad((p) => (p.notes = ['x'.repeat(121)]))).toContain('R-FEED-01');
+		expect(await bad((p) => (p.notes = ['']))).toContain('R-FEED-01');
+	});
+
+	it('a row skipped for lack of a baseline is not counted as arrived or marked', async () => {
+		db.tables.price_snapshots = db.tables.price_snapshots!.filter(
+			(r) => r.instrument_id !== instId(OWNER_A, 'SGOV')
+		);
+		const h = harness();
+		const out = ok(await h.call('submit_daily_market_feed', withMarks()));
+		expect(out.skipped).toEqual(['prices[7]']);
+		// SGOV(estimated)는 건너뛴 칸이라 표시·도착 수에서 빠진다
+		expect((out.quality as { items: { k: string }[] }).items.map((i) => i.k)).toEqual([
+			'GOOGL',
+			'ust10y'
+		]);
+		const w = (
+			h.sink.rows.find((r) => r.tool === 'submit_daily_market_feed')!.warnings as {
+				rule: string;
+				message: string;
+			}[]
+		).find((x) => x.rule === 'R-FEED-36')!;
+		expect(JSON.parse(w.message).prices).toBe(7);
 	});
 });

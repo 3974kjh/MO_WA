@@ -10,7 +10,7 @@
 	 */
 	import { uniqueValues } from '$lib/format/unique';
 	import StockNameLink from '$lib/components/stocks/StockNameLink.svelte';
-	import { onMount } from 'svelte';
+	import { onMount, type Component } from 'svelte';
 	import { stickyCol } from '$lib/actions/stickyCol';
 	import '$lib/styles/sticky-col.css';
 	import { resolve } from '$app/paths';
@@ -43,6 +43,15 @@
 	const loadTrend = () => trendChunk.load();
 	let trendLoad = $state(loadTrend);
 	const retryTrendChunk = () => (trendLoad = () => trendChunk.load());
+	// B2 오늘 데이터 도착 현황판: 홈 번들에 넣지 않는 지연 청크(열린 뒤 받는다). 자리는 미리 잡아 둔다.
+	const statusChunk = lazyImport(() => import('$lib/components/dashboard/DataStatus.svelte'));
+	let StatusLine = $state<Component | null>(null);
+	onMount(() => {
+		void statusChunk
+			.load({ silent: true })
+			.then((m) => (StatusLine = m.default))
+			.catch(() => {});
+	});
 	const loadLine = () => lineChunk.load();
 	const loadTm = () => tmChunk.load();
 	import TriggerGauge from '$lib/components/dashboard/TriggerGauge.svelte';
@@ -233,6 +242,10 @@
 		</li>
 	{/each}
 {/snippet}
+
+<div class="status-slot" data-testid="home-status-slot">
+	{#if StatusLine}<StatusLine />{/if}
+</div>
 
 <div class="dash" data-testid="home-dashboard">
 	<!-- 모바일 1순위: 확인 대기 (DOM 순서 먼저) -->
@@ -715,6 +728,10 @@
 		justify-content: space-between;
 		gap: 8px;
 		margin-bottom: 16px;
+	}
+	/* B2 현황판 자리: 받기 전·실패해도 아래 카드가 밀리지 않게 한 줄 높이(44px)+아래 여백을 미리 잡는다 */
+	.status-slot {
+		min-height: 60px;
 	}
 	.asof {
 		font-size: var(--text-sm);

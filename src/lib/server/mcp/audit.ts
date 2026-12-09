@@ -310,7 +310,12 @@ export function createAuditRecorder(options: CreateAuditRecorderOptions): AuditR
 }
 
 /** Warning ids kept in the response/warnings column but never in rule_ids (stats and the warnings filter). */
-export const RULE_IDS_EXCLUDED: ReadonlySet<string> = new Set(['R-FEED-30', 'R-FEED-31', 'BP-W01']);
+export const RULE_IDS_EXCLUDED: ReadonlySet<string> = new Set([
+	'R-FEED-30',
+	'R-FEED-31',
+	'R-FEED-36',
+	'BP-W01'
+]);
 
 async function writeAuditRow(
 	sink: AuditSink,

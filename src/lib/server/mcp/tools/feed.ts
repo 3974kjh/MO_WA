@@ -37,6 +37,14 @@ import {
 	type MarketCalendarId
 } from '../marketCalendar';
 import { recordFeedSnapshot, type FeedSnapshotOutcome } from '$lib/server/web/portfolioSnapshot';
+import {
+	buildQualityNote,
+	estimatedTickers,
+	feedNotesField,
+	qualityField,
+	qualityView,
+	srcField
+} from './feedQuality';
 import { filterToolsByScopes } from '../scopes';
 import type { McpAffectedId, McpRuleIssue } from '../types';
 import { dbErrorToMcpToolError, unwrapDb } from './db-error';
@@ -148,7 +156,8 @@ export const FEED_RULES = {
 	auditFailed: 'R-FEED-32',
 	partialWrite: 'R-FEED-33',
 	conflict: 'R-FEED-34',
-	snapshotFailed: 'R-FEED-35'
+	snapshotFailed: 'R-FEED-35',
+	qualitySummary: 'R-FEED-36'
 } as const;
 
 /* ----------------------------------------------------------------------------------------- */
@@ -194,7 +203,10 @@ export const feedPriceItemSchema = z.strictObject({
 	ticker: tickerStr,
 	as_of: isoDate,
 	close: closeNum,
-	change_pct: changePct
+	change_pct: changePct,
+	/** B2 선택: 대체·추정 표시(없으면 primary와 같다) */
+	quality: qualityField,
+	src: srcField
 });
 
 export const feedIndicatorItemSchema = z.strictObject({
@@ -207,7 +219,9 @@ export const feedIndicatorItemSchema = z.strictObject({
 		.max(1e6)
 		.refine(maxDecimals(6), { message: 'at most 6 decimal places' }),
 	change_pct: changePct.optional(),
-	basis: z.literal('seoul_1530').optional()
+	basis: z.literal('seoul_1530').optional(),
+	quality: qualityField,
+	src: srcField
 });
 
 export const feedFlowItemSchema = z.strictObject({
@@ -236,7 +250,9 @@ export const feedInputShape = {
 	corrections: z
 		.array(z.union([feedPriceItemSchema, feedIndicatorItemSchema]))
 		.max(20)
-		.optional()
+		.optional(),
+	/** B2 선택: 사람이 읽는 사정 메모(≤5개, 각 ≤120자). 감사 요약에만 남는다. */
+	notes: feedNotesField
 };
 
 export const feedInputSchema = z.strictObject(feedInputShape);
@@ -266,7 +282,15 @@ type PriceOp = {
 	ticker: string;
 	asOf: string;
 	existing: FeedPriceRow | null;
-	price?: { close: number; change_pct: number; currency: 'KRW' | 'USD'; correction: boolean };
+	price?: {
+		close: number;
+		change_pct: number;
+		currency: 'KRW' | 'USD';
+		correction: boolean;
+		/** B2: 대체·추정일 때만(primary는 저장하지 않는다) */
+		quality?: 'fallback' | 'estimated';
+		src?: string;
+	};
 	flow?: { foreign: number; inst: number; status: string; src: string };
 	marker?: boolean;
 	/** carries this call's indicator lock stamps (M2) */
@@ -717,7 +741,16 @@ export function planFeed(input: FeedInput, state: FeedState): FeedPlan {
 			ticker: item.ticker,
 			asOf: item.as_of,
 			existing,
-			price: { close: item.close, change_pct: item.change_pct, currency, correction }
+			price: {
+				close: item.close,
+				change_pct: item.change_pct,
+				currency,
+				correction,
+				...(item.quality === 'fallback' || item.quality === 'estimated'
+					? { quality: item.quality }
+					: {}),
+				...(item.src ? { src: item.src } : {})
+			}
 		});
 		if (correction) {
 			priceOverlay.set(`${inst.id}|${item.as_of}`, {
@@ -1115,6 +1148,9 @@ function buildExtra(
 	if (op.price) {
 		// Replace (design §2-3) — but carry forward flows + correction markers.
 		extra = { feed_id: feedId };
+		// B2: 대체·추정 표시는 이 값에만 붙는다(교체하면 이전 표시는 사라진다)
+		if (op.price.quality) extra.feed_quality = op.price.quality;
+		if (op.price.src) extra.feed_src = op.price.src;
 		if (old.flows !== undefined) extra.flows = old.flows;
 		if (op.price.correction && op.existing) {
 			extra.prev = {
@@ -1157,6 +1193,7 @@ function describePriceOp(op: PriceOp) {
 		after.currency = op.price.currency;
 		after.source = FEED_SOURCE;
 		if (op.price.correction) after.correction = true;
+		if (op.price.quality) after.quality = op.price.quality;
 	}
 	if (op.flow) {
 		after.foreign_net_buy = op.flow.foreign;
@@ -1310,17 +1347,22 @@ function writeFailure(
 }
 
 /**
- * 추정값(전날 값 반복 등)으로 보내진 종목의 instrument id 집합.
- * 지금 피드 계약에는 대체값·추정값을 구분하는 칸이 없어 항상 비어 있다(모든 값은 기록 대상).
- * 계약에 표시 칸(예: 항목별 quality)이 생기면 여기서만 채우면 자산 기록이 그 종목을 가진 날을 건너뛴다.
+ * 추정값(전날 값 반복 등)으로 보내진 종목의 instrument id 집합(B2: 항목별 `quality:'estimated'`).
+ * 칸을 안 보내면 비어 있다(모든 값은 기록 대상). 대체값(`fallback`)은 다른 출처의 실제 종가라 건너뛰지 않는다.
+ * 이 값을 가진 보유 종목이 있으면 자산 기록(recordFeedSnapshot)은 그날을 건너뛴다.
  */
 export function estimatedFeedInstrumentIds(
-	args: { prices?: ReadonlyArray<{ ticker: string }> },
+	args: { prices?: ReadonlyArray<{ ticker: string; quality?: string }> },
 	instruments: readonly InstrumentRow[]
 ): ReadonlySet<string> {
-	void args;
-	void instruments;
-	return new Set<string>();
+	const tickers = estimatedTickers({
+		prices: (args.prices ?? []) as {
+			ticker: string;
+			quality?: 'primary' | 'fallback' | 'estimated';
+		}[]
+	});
+	if (tickers.size === 0) return new Set<string>();
+	return new Set(instruments.filter((i) => tickers.has(i.ticker)).map((i) => i.id));
 }
 
 const snapshotView = (s: FeedSnapshotOutcome) => ({
@@ -1407,7 +1449,8 @@ export async function submitDailyMarketFeedHandler(
 				skipped: plan.skipped,
 				rejected: plan.rejected,
 				missing_dates: plan.missingDates,
-				warnings: plan.warnings
+				warnings: plan.warnings,
+				quality: qualityView(args, plan.skipped)
 			},
 			ruleIds: [...new Set(plan.rejected.map((r) => r.rule))],
 			auditNotes: [summary(true, plan.rejected.length === 0)]
@@ -1447,6 +1490,8 @@ export async function submitDailyMarketFeedHandler(
 	];
 	const outcomeNotes: McpRuleIssue[] = [
 		summary(false, true),
+		// B2: 현황판이 읽는 도착 요약(JSON, rule_ids에는 안 들어간다). 대체·추정 표시 칸이 없어도 항상 남긴다.
+		buildQualityNote(args, plan.skipped),
 		{
 			rule: FEED_RULES.auditSummary,
 			message: 'before-values are recorded on the :intent audit row'
@@ -1576,7 +1621,8 @@ export async function submitDailyMarketFeedHandler(
 			skipped: plan.skipped,
 			rejected: [],
 			missing_dates: plan.missingDates,
-			warnings: plan.warnings
+			warnings: plan.warnings,
+			quality: qualityView(args, plan.skipped)
 		},
 		affectedIds: affected,
 		// Summary + pointer only; the before-value memo is already on the :intent row.
@@ -1598,7 +1644,9 @@ export function registerFeedTools(reg: ToolRegistrationContext): void {
 			'허용 8종목·기대 종목 중 최대 1개 결측, 급변(KRX ±30%·미국 ±50%)·등락률 교차 확인 0.3%p, 지표 범위·usdkrw 서울 15:30·전일 ±25원, ' +
 			'수급 5종목(주 단위, 기존 가격 행의 수급 칸만), 정정은 직전 거래일·feed_date당 1회, source=fm:daily-feed 고정, 삭제 없음. ' +
 			'직전 종가가 없는 종목·지난 feed_date 재전송(다른 feed_id)은 거부(정정은 corrections로 1회). 같은 feed_id는 지표 포함 값 변경 불가. 감사 기록(쓰기 전 이전 값 포함)을 못 남기면 쓰지 않고 오류. ' +
-			'거부가 하나라도 있으면 아무것도 쓰지 않는다(live는 VALIDATION). 소유자는 키에서만 정한다(R-PERM-03).',
+			'거부가 하나라도 있으면 아무것도 쓰지 않는다(live는 VALIDATION). 소유자는 키에서만 정한다(R-PERM-03). ' +
+			'선택 칸(안 보내도 동작): prices·indicators·corrections 항목의 quality(primary 기본 | fallback=다른 출처의 실제 값 | estimated=추정·전날 값 반복, 이 값을 가진 보유 종목이 있으면 그날 자산 기록을 건너뜀)와 src(출처 이름, 영문·숫자·_.:- 최대 32자), 피드 전체 notes(문장 ≤5개, 각 ≤120자). ' +
+			'홈 현황판은 이 표시를 읽어 "대체값"으로 보여 준다(R-FEED-36 감사 요약). 응답 quality에 표시된 항목과 notes가 돌아온다.',
 		inputSchema: feedInputShape,
 		strictInput: true,
 		annotations: { idempotentHint: true, destructiveHint: false },

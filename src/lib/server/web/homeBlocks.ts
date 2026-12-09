@@ -1,5 +1,5 @@
 /**
- * 홈 스트리밍 블록(확인 대기 · 최근 브리핑 · 코스피 추이 · 자산 추이) 로더.
+ * 홈 스트리밍 블록(확인 대기 · 최근 브리핑 · 코스피 추이 · 자산 추이) 로더 + 지연 로드 블록(데이터 도착 현황판 status).
  * 홈 load(`(app)/+page.server.ts`)와 카드별 [다시 시도] GET(`(app)/home-block/[block]/+server.ts`)이 같이 쓴다.
  * 오류 원문은 서버 로그에만 남기고 화면에는 일반 문구만 보낸다(publicListError).
  */
@@ -11,7 +11,11 @@ import {
 import {
 	countHomeQueue,
 	forUser,
+	getLatestDailyBrief,
 	getPortfolioTrendPointOn,
+	listFeedAudit,
+	listReSyncAudit,
+	listReSyncRuns,
 	isAssetTrendRecordingOn,
 	listPortfolioTrend,
 	recordPortfolioTrendPoint,
@@ -36,6 +40,8 @@ import {
 	type HomeQueueItem,
 	type HomeSeriesBlock
 } from '$lib/dashboard/home';
+import { isInCalendarRange, isTradingDay, isWeekend } from '$lib/server/mcp/marketCalendar';
+import { judgeStatus, kstDay, type HomeStatusBlock } from '$lib/status/model';
 import {
 	kstToday,
 	SNAPSHOT_SOURCE_FEED,
@@ -225,6 +231,45 @@ export async function loadTrendBlock(
 	return { points, recording, trendError: null };
 }
 
+/** 오늘(KST)이 KRX 영업일인지. 달력 범위 밖이면 주말만 거른다(휴장일을 모르므로 있다고 가정하지 않는다). */
+export function isScheduledDay(today: string): boolean {
+	return isInCalendarRange(today) ? isTradingDay('KRX', today) : !isWeekend(today);
+}
+
+/**
+ * B2 오늘 데이터 도착 현황판. 기존 기록만 읽는다(일간 브리핑·시세 피드/부동산 동기화 감사 기록·re_sync_runs).
+ * 읽기 4번을 한꺼번에 하고 판정은 순수 함수(judgeStatus). 한 곳이라도 못 읽으면 그 블록 전체를 오류 상태로 돌려
+ * 잘못된 '늦음'을 보이지 않는다(원문 오류는 서버 로그에만).
+ */
+export async function loadStatusBlock(
+	repo: RepoClient,
+	now: number = Date.now()
+): Promise<HomeStatusBlock> {
+	const today = kstDay(now);
+	const sinceToday = new Date(Date.parse(`${today}T00:00:00+09:00`)).toISOString();
+	const [brief, feed, reAudit, reRuns] = await Promise.all([
+		getLatestDailyBrief(repo),
+		listFeedAudit(repo, now),
+		listReSyncAudit(repo, sinceToday),
+		listReSyncRuns(repo)
+	]);
+	const failed = [
+		publicListError('home.status.brief', brief.error, INFO_LOAD_ERROR),
+		publicListError('home.status.feed', feed.error, INFO_LOAD_ERROR),
+		publicListError('home.status.reAudit', reAudit.error, INFO_LOAD_ERROR),
+		publicListError('home.status.reRuns', reRuns.error, INFO_LOAD_ERROR)
+	].find((m) => m);
+	if (failed) return { ...STATUS_BLOCK_FAILED, today };
+	return judgeStatus({
+		now,
+		scheduled: isScheduledDay(today),
+		brief: brief.data,
+		feed: feed.data,
+		reAudit: reAudit.data,
+		reRuns: reRuns.data
+	});
+}
+
 /** 실패 대체값(그 카드만 오류 상태). */
 export const QUEUE_BLOCK_FAILED: HomeQueueBlock = {
 	queue: { items: [], total: 0, pendingCount: null },
@@ -246,7 +291,14 @@ export const TREND_BLOCK_FAILED: HomeTrendBlock = {
 	trendError: INFO_LOAD_ERROR
 };
 
-export const HOME_BLOCKS = ['queue', 'briefings', 'series', 'trend'] as const;
+export const STATUS_BLOCK_FAILED: HomeStatusBlock = {
+	today: '',
+	lines: [],
+	summary: { arrived: 0, total: 0, tone: 'ok', marked: 0 },
+	statusError: INFO_LOAD_ERROR
+};
+
+export const HOME_BLOCKS = ['queue', 'briefings', 'series', 'trend', 'status'] as const;
 export type HomeBlockName = (typeof HOME_BLOCKS)[number];
 export function isHomeBlockName(v: string): v is HomeBlockName {
 	return (HOME_BLOCKS as readonly string[]).includes(v);
@@ -256,7 +308,9 @@ export function isHomeBlockName(v: string): v is HomeBlockName {
 export function loadHomeBlock(
 	repo: RepoClient,
 	name: HomeBlockName
-): Promise<HomeQueueBlock | HomeBriefingsBlock | HomeSeriesBlock | HomeTrendBlock> {
+): Promise<
+	HomeQueueBlock | HomeBriefingsBlock | HomeSeriesBlock | HomeTrendBlock | HomeStatusBlock
+> {
 	if (name === 'queue') {
 		return settle(
 			loadQueueBlock(repo, listPositionCards(repo), countHomeQueue(repo)),
@@ -269,6 +323,9 @@ export function loadHomeBlock(
 	}
 	if (name === 'trend') {
 		return settle(loadTrendBlock(repo), 'home.trend.block', () => TREND_BLOCK_FAILED);
+	}
+	if (name === 'status') {
+		return settle(loadStatusBlock(repo), 'home.status.block', () => STATUS_BLOCK_FAILED);
 	}
 	return settle(loadSeriesBlock(repo), 'home.kospiSeries.block', () => SERIES_BLOCK_FAILED);
 }

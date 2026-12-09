@@ -1,0 +1,120 @@
+/**
+ * B2 대체값 표시(feed 입력의 선택 칸). 칸을 안 보내는 옛 클라이언트도 그대로 통과한다(모두 optional).
+ *
+ * - 항목별(prices·indicators·corrections): `quality?: 'primary'|'fallback'|'estimated'`, `src?: string`
+ *   - primary(기본): 평소 출처의 실제 종가·지표
+ *   - fallback: 다른 출처에서 가져온 실제 종가·지표(자산 기록은 그대로 한다)
+ *   - estimated: 추정값(전날 값 반복 등). 이 값을 가진 보유 종목이 있으면 그날 자산 기록을 건너뛴다(B1 갈고리)
+ * - 피드 전체: `notes?: string[]`(≤5개, 각 ≤120자). 사람이 읽는 사정 메모.
+ * - 저장: 가격 행은 extra.feed_quality·feed_src(대체·추정일 때), 감사 행 warnings에 R-FEED-36 요약 1건(JSON).
+ *   DB 열·마이그레이션 없음. 현황판은 이 감사 요약을 읽는다(src/lib/status).
+ */
+import { z } from 'zod';
+
+export const FEED_QUALITIES = ['primary', 'fallback', 'estimated'] as const;
+export type FeedQuality = (typeof FEED_QUALITIES)[number];
+export type MarkedQuality = Exclude<FeedQuality, 'primary'>;
+
+export const MAX_FEED_NOTES = 5;
+export const MAX_FEED_NOTE_CHARS = 120;
+/** 요약에 싣는 표시 항목 상한(입력 상한 prices 20 + indicators 10 + corrections 20 안쪽) */
+export const MAX_QUALITY_ITEMS = 50;
+
+export const qualityField = z.enum(FEED_QUALITIES).optional();
+export const srcField = z
+	.string()
+	.min(1)
+	.max(32)
+	.regex(/^[A-Za-z0-9_.:-]+$/, 'src: letters, digits, _ . : - only')
+	.optional();
+export const feedNotesField = z
+	.array(z.string().min(1).max(MAX_FEED_NOTE_CHARS))
+	.max(MAX_FEED_NOTES)
+	.optional();
+
+/** 감사 요약 규칙 번호(rule_ids에는 넣지 않는다: RULE_IDS_EXCLUDED) */
+export const FEED_QUALITY_RULE = 'R-FEED-36';
+
+export type QualityItem = { k: string; q: MarkedQuality; s?: string };
+
+type PriceLike = { ticker: string; quality?: FeedQuality; src?: string };
+type IndLike = { key: string; quality?: FeedQuality; src?: string };
+
+export type QualityInput = {
+	prices?: readonly PriceLike[];
+	indicators?: readonly IndLike[];
+	corrections?: readonly (PriceLike | IndLike)[];
+	notes?: readonly string[];
+};
+
+function mark(id: string, item: { quality?: FeedQuality; src?: string }): QualityItem | null {
+	if (item.quality !== 'fallback' && item.quality !== 'estimated') return null;
+	return { k: id, q: item.quality, ...(item.src ? { s: item.src } : {}) };
+}
+
+/** 대체·추정으로 표시된 항목. `skipped`는 계획이 건너뛴 칸 이름(prices[i])이라 도착한 값이 아니므로 뺀다. */
+export function qualityItems(input: QualityInput, skipped: readonly string[] = []): QualityItem[] {
+	const out: QualityItem[] = [];
+	const skip = new Set(skipped);
+	(input.prices ?? []).forEach((p, i) => {
+		if (skip.has(`prices[${i}]`)) return;
+		const m = mark(p.ticker, p);
+		if (m) out.push(m);
+	});
+	(input.indicators ?? []).forEach((p, i) => {
+		if (skip.has(`indicators[${i}]`)) return;
+		const m = mark(p.key, p);
+		if (m) out.push(m);
+	});
+	(input.corrections ?? []).forEach((c, i) => {
+		if (skip.has(`corrections[${i}]`)) return;
+		const m = mark('ticker' in c ? c.ticker : c.key, c);
+		if (m) out.push(m);
+	});
+	return out.slice(0, MAX_QUALITY_ITEMS);
+}
+
+/** 응답에 돌려주는 모양(dry_run·live 공통). */
+export function qualityView(input: QualityInput, skipped: readonly string[] = []) {
+	return { items: qualityItems(input, skipped), notes: [...(input.notes ?? [])] };
+}
+
+/** B1 갈고리: 추정값으로 표시된 가격 종목의 ticker 집합(오늘 feed_date 가격만). */
+export function estimatedTickers(input: Pick<QualityInput, 'prices'>): Set<string> {
+	const out = new Set<string>();
+	for (const p of input.prices ?? []) if (p.quality === 'estimated') out.add(p.ticker);
+	return out;
+}
+
+export type FeedQualityNote = {
+	v: 1;
+	feed_date: string;
+	feed_id: string;
+	prices: number;
+	inds: number;
+	fb: QualityItem[];
+	notes: string[];
+};
+
+/** 감사 warnings에 남길 R-FEED-36 요약(JSON 문자열). 현황판이 `parseQualityNote`로 읽는다. */
+export function buildQualityNote(
+	input: QualityInput & {
+		feed_date: string;
+		feed_id: string;
+	},
+	skipped: readonly string[] = []
+): { rule: string; field: string; message: string } {
+	const skip = new Set(skipped);
+	const accepted = (arr: readonly unknown[] | undefined, prefix: string) =>
+		(arr ?? []).filter((_, i) => !skip.has(`${prefix}[${i}]`)).length;
+	const note: FeedQualityNote = {
+		v: 1,
+		feed_date: input.feed_date,
+		feed_id: input.feed_id,
+		prices: accepted(input.prices, 'prices'),
+		inds: accepted(input.indicators, 'indicators'),
+		fb: qualityItems(input, skipped),
+		notes: [...(input.notes ?? [])]
+	};
+	return { rule: FEED_QUALITY_RULE, field: 'quality', message: JSON.stringify(note) };
+}
