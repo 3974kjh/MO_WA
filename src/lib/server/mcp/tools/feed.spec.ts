@@ -2531,6 +2531,15 @@ describe('B2 — optional quality / src / notes (backward compatible)', () => {
 			'ZW\u200Bspace',
 			'\uFEFFbom',
 			'iso\u2066late',
+			'soft\u00ADhyphen',
+			'mongol\u180Ex',
+			'invis\u2062times',
+			'sep\u2028line',
+			'para\u2029sep',
+			'tag\u{E0041}char',
+			'fill\u3164er',
+			'fill\u115Fer',
+			'half\uFFA0fill',
 			'   '
 		]) {
 			const dry = rulesOf(await feed(validPayload({ dry_run: true, notes: [n] })));

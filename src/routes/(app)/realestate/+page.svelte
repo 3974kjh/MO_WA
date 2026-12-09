@@ -272,6 +272,8 @@
 							items={vd.items}
 							syncAsOf={vd.syncAsOf}
 							openId={cq}
+							weekly={vd.weekly}
+							subsHref={realestateHref(base, 'subs')}
 							selId={selq.sel}
 							arrive={selq.go}
 							onsel={syncSel}

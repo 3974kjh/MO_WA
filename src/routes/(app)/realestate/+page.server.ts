@@ -4,6 +4,13 @@ import { buildTrendModel, parseTrendQuery, type TrendModel } from '$lib/realesta
 import { COMPLEX_TABS, parseRealestateQuery } from '$lib/realestate/view';
 import { buildSubsModel, type SubsModel } from '$lib/realestate/subs';
 import {
+	addDays,
+	buildWeekly,
+	weeklyIsEmpty,
+	WEEK_DAYS,
+	type WeeklyModel
+} from '$lib/realestate/weekly';
+import {
 	forUser,
 	getReSyncAsOf,
 	listReBriefs,
@@ -11,6 +18,7 @@ import {
 	listReMarketStats,
 	listRecentComplexSnapshots,
 	listReComplexesForMap,
+	listUpcomingSubscriptions,
 	type ReBriefListItem
 } from '$lib/server/repo';
 import { INFO_LOAD_ERROR, LIST_LOAD_ERROR, publicListError } from '$lib/server/web/listError';
@@ -74,6 +82,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 			briefs,
 			trend,
 			subs,
+			weekly: null as WeeklyModel | null,
 			trendQuery
 		};
 	}
@@ -83,12 +92,19 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		getReSyncAsOf(repo, 'complexes')
 	]);
 	const error = publicListError('realestate.complexes', cx.error, LIST_LOAD_ERROR);
-	const snaps = error
-		? null
-		: await listRecentComplexSnapshots(
-				repo,
-				cx.data.map((c) => c.id)
-			);
+	const isWatch = query.tab === 'watch';
+	// 가격 스냅샷(날짜 창+이어 읽기)과, 관심 단지 탭의 '이번 주 변화'에 쓰는 청약 읽기는 서로 기다리지 않는다.
+	const [snaps, upcoming, subsRun] = error
+		? [null, null, null]
+		: await Promise.all([
+				listRecentComplexSnapshots(
+					repo,
+					cx.data.map((c) => c.id),
+					todayKst
+				),
+				isWatch ? listUpcomingSubscriptions(repo, todayKst, addDays(todayKst, WEEK_DAYS)) : null,
+				isWatch ? getReSyncAsOf(repo, 'subscriptions') : null
+			]);
 	const priceError = snaps
 		? publicListError('realestate.snapshots', snaps.error, INFO_LOAD_ERROR)
 		: null;
@@ -99,6 +115,21 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 				snaps?.error ? [] : (snaps?.data ?? []),
 				run.error ? null : run.data
 			);
+
+	// 이번 주 변화(관심 단지 탭만). 청약 읽기가 실패해도 카드의 나머지는 보이고 그 묶음만 빠진다(원문은 서버 로그만).
+	let weekly: WeeklyModel | null = null;
+	if (isWatch && !error) {
+		if (upcoming) publicListError('realestate.weekly.subs', upcoming.error, INFO_LOAD_ERROR);
+		const built = buildWeekly({
+			today: todayKst,
+			complexes: cx.data,
+			snapshots: snaps?.error ? [] : (snaps?.data ?? []),
+			syncAsOf: run.error ? null : run.data,
+			subs: upcoming && !upcoming.error ? upcoming.data : [],
+			subsSyncAsOf: subsRun && !subsRun.error ? subsRun.data : null
+		});
+		weekly = weeklyIsEmpty(built) ? null : built;
+	}
 
 	return {
 		title: '부동산',
@@ -113,6 +144,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		briefs: [] as ReBriefListItem[],
 		trend: null as TrendModel | null,
 		subs: null as SubsModel | null,
+		weekly,
 		trendQuery: parseTrendQuery(url.searchParams)
 	};
 };

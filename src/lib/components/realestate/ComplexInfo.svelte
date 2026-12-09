@@ -1,10 +1,18 @@
+<script lang="ts" module>
+	import { lazyImport } from '$lib/lazyImport';
+	/** B3-7 시세 추이는 단지를 열었을 때만 청크·자료를 불러온다(첫 화면 번들에 넣지 않는다). */
+	const historyChunk = lazyImport(() => import('./ComplexHistory.svelte'));
+</script>
+
 <script lang="ts">
 	/**
 	 * 고른 단지 정보 본문(시안 v1.7.8 .rm-iw 안쪽): 등급 배지, 지역·세대·준공, 총점, 실거래 중앙값, 위치 링크.
 	 * 지도 위 카드(PC·태블릿)와 시트(모바일·지도 없음)가 같은 본문을 쓴다. DB 문자열은 텍스트로만 넣는다.
-	 * 시안의 '최저 호가·180일 거래·지난주 대비'는 이 화면이 읽는 자료에 없어 넣지 않았다(PLAN 후속).
+	 * B3: history=true('all')면 단지별 시세 추이(지연 청크 ComplexHistory)가 붙는다 — 관심 단지 점수 시트만 켠다. 지도 카드·도킹 시트는
+	 * 높이 계산(핀 위치·본문 최소 높이)이 내용 높이에 묶여 있어 아직 붙이지 않았다. 시안의 '180일 거래'는 자료가 없어 넣지 않았다.
 	 */
 	import Money from '$lib/components/ui/Money.svelte';
+	import LazyBlock from '$lib/components/stocks/profile/LazyBlock.svelte';
 	import { TIER_LABEL, type ComplexItem } from '$lib/maps/points';
 	import NaverLink from './NaverLink.svelte';
 	import TierGlyph from './TierGlyph.svelte';
@@ -17,8 +25,15 @@
 	let {
 		item,
 		link = true,
-		part = 'all'
-	}: { item: ComplexItem; link?: boolean; part?: 'all' | 'score' | 'sub' | 'body' } = $props();
+		part = 'all',
+		history = false
+	}: {
+		item: ComplexItem;
+		link?: boolean;
+		part?: 'all' | 'score' | 'sub' | 'body';
+		/** B3-7: 단지별 시세 추이(지연 청크 + 열었을 때 조회). 관심 단지 점수 시트에서만 켠다 */
+		history?: boolean;
+	} = $props();
 	const nf = new Intl.NumberFormat('ko-KR');
 	let meta = $derived(
 		[
@@ -46,6 +61,10 @@
 {/snippet}
 {#snippet asof()}
 	{#if item.priceAsOf}<p class="asof">{item.priceAsOf} 기준</p>{/if}
+{/snippet}
+
+{#snippet historyBlock()}
+	<LazyBlock load={() => historyChunk.load()} height={168} props={{ id: item.id }} />
 {/snippet}
 
 {#if part === 'score'}
@@ -81,6 +100,7 @@
 		<dd>{@render price()}</dd>
 	</dl>
 	{@render asof()}
+	{#if history}<div class="hw" data-testid="history-slot">{@render historyBlock()}</div>{/if}
 	{#if link}<div class="lk"><NaverLink {item} /></div>{/if}
 {/if}
 
@@ -151,6 +171,9 @@
 		margin: 8px 0 0;
 		font-size: var(--text-xs);
 		color: var(--color-subtle);
+	}
+	.hw {
+		margin-top: 14px;
 	}
 	.lk {
 		margin-top: 6px;

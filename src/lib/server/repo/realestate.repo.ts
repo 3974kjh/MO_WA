@@ -5,6 +5,7 @@
 import type { ComplexRow, SnapshotRow } from '$lib/maps/points';
 import type { StatRow } from '$lib/realestate/trend';
 import { isMissingSchemaError } from '$lib/realestate/stale';
+import { HISTORY_MAX_ROWS, type HistoryRow } from '$lib/realestate/history';
 import type { RepoClient } from './client';
 import { fromRepo } from './db';
 import { requireOwnerId, withOwnerFilter } from './owner';
@@ -13,7 +14,7 @@ type Res<T> = Promise<{ data: T; error: Error | null }>;
 
 /** 지도·목록에 쓰는 열. 역할은 meta 전체가 아니라 meta->i7_roles만 받는다. */
 export const RE_COMPLEX_MAP_COLUMNS =
-	'id, name, sido, sigungu, address, lat, lng, households, built_year, main_type, total_score, rating, is_target, roles:meta->i7_roles';
+	'id, name, sido, sigungu, address, lat, lng, households, built_year, main_type, total_score, rating, is_target, created_at, roles:meta->i7_roles';
 
 /** t520u: 없어진 매물 판별용 열(마이그레이션 전에는 없다 → 아래 폴백). */
 export const RE_COMPLEX_SEEN_COLUMNS = `${RE_COMPLEX_MAP_COLUMNS}, last_seen_date`;
@@ -89,24 +90,110 @@ export async function listReSubscriptions(repo: RepoClient): Res<ReSubscriptionR
 }
 
 /**
- * 최근 스냅샷을 최신 순으로 최대 이만큼 읽고 단지마다 첫 행을 쓴다(호출부 latestSnapshots).
- * 하루 한 번 97단지 기준 약 열흘치 — 그보다 오래 갱신이 없는 단지는 가격 없이 보인다.
+ * B3 근거(감사 항목 7): 예전에는 `.limit(1000)`으로 "최근 행 1000개"를 읽었다. PostgREST 상한(`max_rows=1000`)도 같아서
+ * 하루 약 97단지 × 열흘치만 닿고, 그보다 오래 갱신이 없는 단지는 가격이 비었다(주간 변화의 7일 전 기준도 잃는다).
+ * 이제는 날짜 창(as_of ≥ 오늘 −RE_SNAPSHOT_WINDOW_DAYS)으로 자르고, 한 번에 RE_SNAPSHOT_PAGE행씩 이어 읽는다
+ * (정렬 as_of 내림차순 + complex_id 오름차순 = 행마다 유일 → 쪽이 겹치거나 빠지지 않는다). 쪽은 최대 RE_SNAPSHOT_MAX_PAGES.
+ * 단지별 개별 조회는 단지 수만큼 요청이 나가(워커 하위 요청 한도·지연) 목록에는 쓰지 않고, 단지 한 곳을 연 뒤의 이력 조회에만 쓴다.
  */
-export const RE_SNAPSHOT_SCAN_MAX = 1000;
+export const RE_SNAPSHOT_PAGE = 1000;
+export const RE_SNAPSHOT_MAX_PAGES = 5;
+export const RE_SNAPSHOT_WINDOW_DAYS = 14;
+/** 호환용 이름(쪽 크기) */
+export const RE_SNAPSHOT_SCAN_MAX = RE_SNAPSHOT_PAGE;
+export const RE_SNAPSHOT_COLUMNS = 'complex_id, as_of, med_price, ask_min, ask_max';
 
+function dayShift(day: string, n: number): string {
+	const t = Date.parse(`${day}T00:00:00Z`);
+	return new Date(t + n * 86_400_000).toISOString().slice(0, 10);
+}
+
+/** `today`(KST YYYY-MM-DD) 기준 최근 창의 스냅샷을 최신 순으로. 단지마다 첫 행이 가장 최근(호출부 latestSnapshots). */
 export async function listRecentComplexSnapshots(
 	repo: RepoClient,
-	complexIds: string[]
+	complexIds: string[],
+	today: string = new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10)
 ): Res<SnapshotRow[]> {
 	if (complexIds.length === 0) return { data: [], error: null };
-	let q = fromRepo(repo, 're_complex_snapshots')
-		.select('complex_id, as_of, med_price')
-		.in('complex_id', complexIds)
+	const from = dayShift(today, -RE_SNAPSHOT_WINDOW_DAYS);
+	const rows: SnapshotRow[] = [];
+	for (let page = 0; page < RE_SNAPSHOT_MAX_PAGES; page++) {
+		let q = fromRepo(repo, 're_complex_snapshots')
+			.select(RE_SNAPSHOT_COLUMNS)
+			.in('complex_id', complexIds)
+			.gte('as_of', from)
+			.order('as_of', { ascending: false })
+			.order('complex_id', { ascending: true })
+			.range(page * RE_SNAPSHOT_PAGE, (page + 1) * RE_SNAPSHOT_PAGE - 1);
+		q = withOwnerFilter(q, requireOwnerId(repo));
+		const { data, error } = await q;
+		if (error) return { data: [], error: error as Error };
+		const got = (data ?? []) as unknown as SnapshotRow[];
+		rows.push(...got);
+		if (got.length < RE_SNAPSHOT_PAGE) break;
+	}
+	return { data: rows, error: null };
+}
+
+export const RE_HISTORY_COLUMNS = 'as_of, med_price, ask_min, ask_max';
+
+/**
+ * B3-7 단지 한 곳의 일별 이력(최근 RE_HISTORY_MAX행, 오래된 순으로 돌려줌). 그 단지가 내 것이고 보관 전인지 먼저 확인해 아니면 data null.
+ * 두 읽기는 동시에 나간다(단지 확인 + 스냅샷). 모두 owner 조건 포함, 필요한 열만.
+ */
+export async function getComplexHistory(
+	repo: RepoClient,
+	complexId: string
+): Res<{ rows: HistoryRow[]; capped: boolean } | null> {
+	const ownerId = requireOwnerId(repo);
+	let cq = fromRepo(repo, 're_complexes').select('id').eq('id', complexId).is('archived_at', null);
+	cq = withOwnerFilter(cq, ownerId);
+	let sq = fromRepo(repo, 're_complex_snapshots')
+		.select(RE_HISTORY_COLUMNS)
+		.eq('complex_id', complexId)
 		.order('as_of', { ascending: false })
-		.limit(RE_SNAPSHOT_SCAN_MAX);
-	q = withOwnerFilter(q, requireOwnerId(repo));
-	const { data, error } = await q;
-	return { data: (data ?? []) as SnapshotRow[], error: error as Error | null };
+		.limit(HISTORY_MAX_ROWS);
+	sq = withOwnerFilter(sq, ownerId);
+	const [c, s] = await Promise.all([cq.limit(1), sq]);
+	if (c.error) return { data: null, error: c.error as Error };
+	if (s.error) return { data: null, error: s.error as Error };
+	if (!(c.data as { id: string }[] | null)?.length) return { data: null, error: null };
+	const rows = ((s.data ?? []) as unknown as HistoryRow[]).slice().reverse();
+	return { data: { rows, capped: rows.length >= HISTORY_MAX_ROWS }, error: null };
+}
+
+export interface UpcomingSubRow {
+	id: string;
+	name: string;
+	sido: string | null;
+	sigungu: string | null;
+	apply_start: string | null;
+	last_seen_date?: string | null;
+}
+export const RE_UPCOMING_SUB_MAX = 50;
+const RE_UPCOMING_SUB_COLUMNS = 'id, name, sido, sigungu, apply_start';
+
+/** B3-8 접수가 [from, to](YYYY-MM-DD, 양끝 포함)에 시작하는 보관 전 청약 공고. `last_seen_date`가 아직 없으면 그 열 없이 다시 읽는다. */
+export async function listUpcomingSubscriptions(
+	repo: RepoClient,
+	from: string,
+	to: string
+): Res<UpcomingSubRow[]> {
+	const read = async (cols: string) => {
+		let q = fromRepo(repo, 're_subscriptions')
+			.select(cols)
+			.is('archived_at', null)
+			.gte('apply_start', from)
+			.lte('apply_start', to);
+		q = withOwnerFilter(q, requireOwnerId(repo));
+		return (await q.order('apply_start', { ascending: true }).limit(RE_UPCOMING_SUB_MAX)) as {
+			data: unknown;
+			error: Error | null;
+		};
+	};
+	let { data, error } = await read(`${RE_UPCOMING_SUB_COLUMNS}, last_seen_date`);
+	if (error && isMissingSchemaError(error)) ({ data, error } = await read(RE_UPCOMING_SUB_COLUMNS));
+	return { data: (data ?? []) as unknown as UpcomingSubRow[], error: error as Error | null };
 }
 
 /**

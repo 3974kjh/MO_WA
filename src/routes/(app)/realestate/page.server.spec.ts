@@ -13,11 +13,13 @@ const repo = vi.hoisted(() => ({
 	listReBriefs: vi.fn<AnyLoader>(),
 	listReMarketStats: vi.fn<AnyLoader>(),
 	listReSubscriptions: vi.fn<AnyLoader>(),
+	listUpcomingSubscriptions: vi.fn<AnyLoader>(),
 	getReSyncAsOf: vi.fn<AnyLoader>()
 }));
 vi.mock('$lib/server/repo', () => repo);
 // t520u: 동기화 완료일 기본값은 '기록 없음'(null) → 없어진 매물 없음
 repo.getReSyncAsOf.mockResolvedValue({ data: null, error: null });
+repo.listUpcomingSubscriptions.mockResolvedValue({ data: [], error: null });
 const env = vi.hoisted(() => ({ env: {} as Record<string, string | undefined> }));
 vi.mock('$env/dynamic/public', () => env);
 
@@ -53,6 +55,13 @@ type Out = {
 	briefs: Array<{ id: string }>;
 	trend: null | { rows: Array<{ region: string }>; columns: Array<{ asOf: string }> };
 	trendQuery: { src: string; cad: string; metric: string };
+	weekly: null | {
+		today: string;
+		added: Array<{ id: string }>;
+		gone: Array<{ id: string }>;
+		moves: Array<{ id: string; kind: string; delta: number }>;
+		subs: Array<{ id: string; whenText: string }>;
+	};
 };
 const run = async (search = '?tab=map') =>
 	(await (load as unknown as (e: unknown) => Promise<Out>)({
@@ -90,7 +99,14 @@ describe('FE-12 /realestate load', () => {
 		expect(out.missing).toBe(1);
 		expect(out.items.map((i) => i.id)).toEqual([ROW.id, NOGEO.id]);
 		expect(out.items[0].medPrice).toBe(59600);
-		expect(repo.listRecentComplexSnapshots).toHaveBeenCalledWith({}, [ROW.id, NOGEO.id]);
+		expect(repo.listRecentComplexSnapshots).toHaveBeenCalledWith(
+			{},
+			[ROW.id, NOGEO.id],
+			out.todayKst
+		);
+		// 지도 탭은 이번 주 변화(청약 읽기)를 만들지 않는다
+		expect(out.weekly).toBeNull();
+		expect(repo.listUpcomingSubscriptions).not.toHaveBeenCalled();
 	});
 
 	it('브리핑·시세·청약 탭(기본 탭 포함)은 단지 자료와 지도 키를 읽지도 내려주지도 않는다', async () => {
@@ -319,6 +335,104 @@ describe('FE-12 /realestate load', () => {
 		expect(w.items).toHaveLength(1);
 		expect(w.mapKeyId).toBeNull();
 		expect((await run('?tab=map')).mapKeyId).toBe('placeholderKey01');
+	});
+
+	describe('B3 이번 주 변화(관심 단지 탭)', () => {
+		const A = {
+			...ROW,
+			id: '00000000-0000-4000-8000-0000000000b1',
+			name: '가단지',
+			created_at: '2026-11-01T00:00:00Z'
+		};
+		const NEW = {
+			...ROW,
+			id: '00000000-0000-4000-8000-0000000000b2',
+			name: '새단지',
+			created_at: new Date().toISOString()
+		};
+		const GONE = {
+			...ROW,
+			id: '00000000-0000-4000-8000-0000000000b3',
+			name: '없어진단지',
+			created_at: '2026-11-01T00:00:00Z'
+		};
+		const day = (n: number) =>
+			new Date(Date.now() + 9 * 3600_000 + n * 86_400_000).toISOString().slice(0, 10);
+
+		it('새 단지·없어진 매물·호가 변화·곧 시작하는 청약을 모은다(관심 단지 탭만, 청약은 읽기 전용 조회)', async () => {
+			repo.listReComplexesForMap.mockResolvedValue({
+				data: [
+					{ ...A, last_seen_date: day(0) },
+					{ ...NEW, last_seen_date: day(0) },
+					{ ...GONE, last_seen_date: day(-3) }
+				],
+				error: null
+			});
+			repo.listRecentComplexSnapshots.mockResolvedValue({
+				data: [
+					{ complex_id: A.id, as_of: day(-4), med_price: 1, ask_min: 60000 },
+					{ complex_id: A.id, as_of: day(0), med_price: 1, ask_min: 57000 }
+				],
+				error: null
+			});
+			repo.getReSyncAsOf.mockResolvedValueOnce({ data: day(0), error: null });
+			repo.getReSyncAsOf.mockResolvedValueOnce({ data: day(0), error: null });
+			repo.listUpcomingSubscriptions.mockResolvedValueOnce({
+				data: [
+					{
+						id: 's1',
+						name: '청약1',
+						sido: '서울',
+						sigungu: null,
+						apply_start: day(2),
+						last_seen_date: day(0)
+					}
+				],
+				error: null
+			});
+			const out = await run('?tab=watch');
+			expect(repo.getReSyncAsOf).toHaveBeenCalledWith({}, 'subscriptions');
+			expect(repo.listUpcomingSubscriptions).toHaveBeenCalledWith({}, day(0), day(7));
+			expect(out.weekly!.added.map((c) => c.id)).toEqual([NEW.id]);
+			expect(out.weekly!.gone.map((c) => c.id)).toEqual([GONE.id]);
+			expect(out.weekly!.moves).toEqual([
+				expect.objectContaining({ id: A.id, kind: 'ask', delta: -3000 })
+			]);
+			expect(out.weekly!.subs.map((s) => [s.id, s.whenText])).toEqual([['s1', 'D-2']]);
+		});
+
+		it('바뀐 게 없으면 카드 자료 자체가 null(화면에서 숨김)', async () => {
+			repo.listReComplexesForMap.mockResolvedValue({
+				data: [{ ...A, last_seen_date: day(0) }],
+				error: null
+			});
+			repo.listRecentComplexSnapshots.mockResolvedValue({ data: [], error: null });
+			repo.getReSyncAsOf.mockResolvedValueOnce({ data: day(0), error: null });
+			expect((await run('?tab=watch')).weekly).toBeNull();
+		});
+
+		it('청약 읽기가 실패해도 카드의 나머지는 남고 원문은 로그에만', async () => {
+			const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+			repo.listReComplexesForMap.mockResolvedValue({
+				data: [
+					{ ...A, last_seen_date: day(0) },
+					{ ...GONE, last_seen_date: day(-3) }
+				],
+				error: null
+			});
+			repo.listRecentComplexSnapshots.mockResolvedValue({ data: [], error: null });
+			repo.getReSyncAsOf.mockResolvedValueOnce({ data: day(0), error: null });
+			repo.listUpcomingSubscriptions.mockResolvedValueOnce({
+				data: [],
+				error: { code: '42501', message: 'permission denied for table re_subscriptions' }
+			});
+			const out = await run('?tab=watch');
+			expect(out.weekly!.gone).toHaveLength(1);
+			expect(out.weekly!.subs).toEqual([]);
+			expect(JSON.stringify(out)).not.toContain('permission denied');
+			expect(err).toHaveBeenCalled();
+			err.mockRestore();
+		});
 	});
 
 	it('단지를 못 읽으면 일반 문구만(원문 숨김), 스냅샷은 읽지 않는다', async () => {

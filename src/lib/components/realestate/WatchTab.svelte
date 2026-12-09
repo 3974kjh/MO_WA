@@ -23,12 +23,16 @@
 	import { afterNavigate } from '$app/navigation';
 	import { tick, untrack } from 'svelte';
 	import ComplexInfo from './ComplexInfo.svelte';
+	import WeeklyCard from './WeeklyCard.svelte';
+	import type { WeeklyModel } from '$lib/realestate/weekly';
 	import TierGlyph from './TierGlyph.svelte';
 
 	let {
 		items,
 		syncAsOf = null,
 		openId = null,
+		weekly = null,
+		subsHref = '',
 		selId = null,
 		arrive = false,
 		onsel,
@@ -39,6 +43,10 @@
 		/** t520u: 봇이 그날 전체 목록을 올린 가장 최근 날(없으면 null) */
 		syncAsOf?: string | null;
 		openId?: string | null;
+		/** B3: 이번 주 변화 카드 자료(없으면 카드 없음) */
+		weekly?: WeeklyModel | null;
+		/** 청약 탭 주소(카드의 청약 줄) */
+		subsHref?: string;
 		/** 지속 선택(주소 ?sel=) */
 		selId?: string | null;
 		/** 다른 탭 버튼에서 막 넘어옴(?go=1): 스크롤·하이라이트 1회 */
@@ -182,6 +190,9 @@
 				· 없어진 매물 {goneN}곳{/if}
 		</p>
 	{/if}
+	{#if weekly}
+		<WeeklyCard {weekly} onopen={openCard} {subsHref} />
+	{/if}
 	{#each groups as g (g.t)}
 		<section class="grp" aria-labelledby="w-{g.t}">
 			<h2 id="w-{g.t}">
@@ -275,7 +286,7 @@
 {#if sheetItem}
 	<Sheet open onclose={closeSheet} title={sheetItem.name} variant="bottom">
 		<div data-testid="score-sheet">
-			<ComplexInfo item={sheetItem} />
+			<ComplexInfo item={sheetItem} history />
 			<p class="why">
 				점수는 단지 평가 총점(100점 만점)이고, 등급은 관심 여부와 봇 별점으로 정해요. 항목별 세부
 				점수는 자료가 들어오면 여기에 보여요.

@@ -53,13 +53,17 @@ export interface ComplexRow {
 	roles?: unknown;
 	/** t520u: 봇이 마지막으로 찾은 날(마이그레이션 전·동기화 전이면 없음) */
 	last_seen_date?: string | null;
+	/** B3: 새로 잡힌 단지 판별용(시각, UTC) */
+	created_at?: string | null;
 }
 
-/** `re_complex_snapshots`에서 읽는 열. */
+/** `re_complex_snapshots`에서 읽는 열. 호가는 B3 이번 주 변화 카드에서만 쓴다. */
 export interface SnapshotRow {
 	complex_id: string;
 	as_of: string;
 	med_price: number | null;
+	ask_min?: number | null;
+	ask_max?: number | null;
 }
 
 export interface ComplexItem {

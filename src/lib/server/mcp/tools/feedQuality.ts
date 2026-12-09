@@ -28,12 +28,13 @@ export const srcField = z
 	.regex(/^[A-Za-z0-9_.:-]+$/, 'src: letters, digits, _ . : - only')
 	.optional();
 /**
- * 메모에 넣을 수 없는 문자(B2 리뷰 L-1·L-2): 제어 문자 전부(\p{Cc}: NUL·줄바꿈·탭 포함 — NUL은 jsonb 저장을 깨
- * 실제 피드 전체를 실패시킨다), 양방향 제어(U+061C, U+200E·200F, U+202A–202E, U+2066–2069), 폭이 없는 문자
- * (U+200B–200D, U+2060, U+FEFF). 화면 순서를 뒤섞거나 보이지 않는 글자로 표시를 위조하지 못하게 거부한다.
- * zod 검증이라 dry_run과 실제 실행이 같은 판정을 낸다(쓰기·감사 전에 VALIDATION).
+ * 메모에 넣을 수 없는 문자(B2 리뷰 L-1·L-2, R1 Nit-R1-1): 제어 문자 전부(\p{Cc}: NUL·줄바꿈·탭 포함 — NUL은 jsonb 저장을 깨
+ * 실제 피드 전체를 실패시킨다), 서식 문자 전부(\p{Cf}: 양방향 제어·폭 0 문자·소프트 하이픈 U+00AD·U+180E·U+2062 등·태그 문자),
+ * 줄·문단 구분(\p{Zl} U+2028, \p{Zp} U+2029), 한글 채움 문자(U+115F, U+1160, U+3164, U+FFA0 — 보이지 않는 한글).
+ * 화면 순서를 뒤섞거나 보이지 않는 글자로 표시를 위조하지 못하게 거부한다. 한 줄짜리 보이는 글자만 남는다.
+ * zod 검증이라 dry_run과 실제 실행이 같은 판정이고, 도구 본문이 실행되기 전에 입력 검증 오류(MCP -32602)로 끝난다.
  */
-export const NOTE_FORBIDDEN = /[\p{Cc}\u061C\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/u;
+export const NOTE_FORBIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u115F\u1160\u3164\uFFA0]/u;
 export const feedNoteText = z
 	.string()
 	.min(1)
