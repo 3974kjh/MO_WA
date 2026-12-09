@@ -350,7 +350,27 @@ describe('parseFeedNote', () => {
 			prices: 3,
 			inds: 1,
 			fb: [{ k: 'A', q: 'fallback' }],
-			notes: ['ok']
+			notes: ['ok'],
+			al: null
 		});
+	});
+	it('B4: 오늘 알림 수(al)는 0 이상 정수만 읽고, 이상한 값은 null', () => {
+		const al = (v: unknown) => parseFeedNote([{ rule: 'R-FEED-36', message: note({ al: v }) }])!.al;
+		expect(al(2)).toBe(2);
+		expect(al(0)).toBe(0);
+		expect(al(-1)).toBeNull();
+		expect(al(1.5)).toBeNull();
+		expect(al('3')).toBeNull();
+		expect(al(undefined)).toBeNull();
+	});
+});
+
+describe('B4 — 시세 줄의 오늘 알림 수', () => {
+	it('오늘 가장 최근 성공 피드의 al을 쓴다(옛 요약은 null)', () => {
+		expect(
+			judgeFeed(base({ feed: [feedOk('17:50', { al: 1 }), feedOk('18:20', { al: 3 })] })).alerts
+		).toBe(3);
+		expect(judgeFeed(base({ feed: [feedOk('17:50')] })).alerts).toBeNull();
+		expect(judgeFeed(base({ feed: [] })).alerts).toBeNull();
 	});
 });

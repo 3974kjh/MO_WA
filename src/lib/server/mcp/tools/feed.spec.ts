@@ -24,6 +24,7 @@ import {
 } from './feed';
 import { registerMarketTools } from './market';
 import { hasForbiddenNoteChar } from './feedQuality';
+import type { PushDeps } from '$lib/server/alerts/feedAlerts';
 
 type Row = Record<string, unknown>;
 
@@ -87,7 +88,9 @@ class FakeDb {
 		market_indicators: [],
 		positions: [],
 		app_settings: [],
-		portfolio_snapshots: []
+		portfolio_snapshots: [],
+		targets_valuation: [],
+		push_subscriptions: []
 	};
 	writes: Array<{ op: string; table: string; payload: unknown }> = [];
 	/** Test hook: runs before each write; may mutate rows (concurrent writer) or return an error. */
@@ -269,7 +272,7 @@ class FakeDb {
 
 class Query {
 	private filters: Filter[] = [];
-	private mode: 'select' | 'insert' | 'update' | 'upsert' = 'select';
+	private mode: 'select' | 'insert' | 'update' | 'upsert' | 'delete' = 'select';
 	private payload: unknown = null;
 	private onConflict: string[] = [];
 	private orderBy: { col: string; asc: boolean } | null = null;
@@ -301,7 +304,15 @@ class Query {
 		return this;
 	}
 	delete() {
-		throw new Error('[R-PERM-01] bots cannot delete');
+		// B4: 만료 구독 정리만 예외(push_subscriptions에는 봇 가드 트리거가 없다). 나머지 표는 그대로 삭제 금지.
+		if (this.table !== 'push_subscriptions') throw new Error('[R-PERM-01] bots cannot delete');
+		this.mode = 'delete';
+		return this;
+	}
+	not(col: string, op: string, val: unknown) {
+		if (op !== 'is' || val !== null) throw new Error(`unsupported not ${op}`);
+		this.filters.push((r) => (r[col] ?? null) !== null);
+		return this;
 	}
 	eq(col: string, val: unknown) {
 		this.filters.push((r) => r[col] === val);
@@ -377,6 +388,16 @@ class Query {
 	}
 
 	private exec(): { data: unknown; error: unknown } {
+		if (!this.db.tables[this.table]) {
+			// 마이그레이션 전(표 없음): PostgREST와 같은 오류
+			return {
+				data: null,
+				error: {
+					code: 'PGRST205',
+					message: `Could not find the table 'public.${this.table}' in the schema cache`
+				}
+			};
+		}
 		const match = (r: Row) => this.filters.every((f) => f(r));
 		if (this.mode === 'select') {
 			let out = this.rows()
@@ -392,6 +413,12 @@ class Query {
 		}
 		const hooked = this.db.hook?.(this.table, this.mode);
 		if (hooked) return { data: null, error: hooked };
+		if (this.mode === 'delete') {
+			const gone = this.rows().filter(match);
+			this.db.writes.push({ op: 'delete', table: this.table, payload: gone.map((r) => r.id) });
+			this.db.tables[this.table] = this.rows().filter((r) => !match(r));
+			return { data: null, error: null };
+		}
 		const list = (Array.isArray(this.payload) ? this.payload : [this.payload]) as Row[];
 		this.db.writes.push({ op: this.mode, table: this.table, payload: structuredClone(list) });
 		if (this.mode === 'insert') {
@@ -580,7 +607,7 @@ type ToolCb = (args: unknown, extra?: unknown) => Promise<McpToolResult>;
 function harness(
 	scopes: string[] = ['market:feed'],
 	owner = OWNER_A,
-	opts: { failSinkAfter?: number; ctx?: Partial<McpContext> } = {}
+	opts: { failSinkAfter?: number; ctx?: Partial<McpContext>; push?: PushDeps } = {}
 ) {
 	const ctx = createStubMcpContext({ scopes, ownerId: owner, ...opts.ctx });
 	const tools = new Map<string, ToolCb>();
@@ -613,7 +640,8 @@ function harness(
 		repo,
 		recorder,
 		metaBase: {},
-		logError: (m: string) => alerts.push(m)
+		logError: (m: string) => alerts.push(m),
+		push: opts.push
 	};
 	registerFeedTools(reg);
 	registerMarketTools(reg);
@@ -2469,7 +2497,8 @@ describe('B2 — optional quality / src / notes (backward compatible)', () => {
 			prices: 8,
 			inds: 5,
 			fb: [],
-			notes: []
+			notes: [],
+			al: 0
 		});
 		// 일반 성공 행이 rule_ids(경고 필터)를 더럽히지 않는다
 		expect(auditOf(h).rule_ids).not.toContain('R-FEED-36');
@@ -2663,5 +2692,262 @@ describe('B2 — optional quality / src / notes (backward compatible)', () => {
 			}[]
 		).find((x) => x.rule === 'R-FEED-36')!;
 		expect(JSON.parse(w.message).prices).toBe(7);
+	});
+});
+
+/* ------------------------------------------------------------------------------------------ */
+/* B4 — 감시가·목표가 알림(응답 alerts · 하루 한 번 · 추정값 제외 · 웹 푸시는 응답 뒤)              */
+/* ------------------------------------------------------------------------------------------ */
+
+describe('B4 — price alerts after a successful feed', () => {
+	// 108490 종가 99,000 · 035420 종가 163,400 (validPayload)
+	const pos = (
+		owner: string,
+		ticker: string,
+		over: Partial<Record<string, unknown>> = {}
+	): Row => ({
+		id: `apos-${owner.slice(-2)}-${ticker}`,
+		owner_id: owner,
+		instrument_id: instId(owner, ticker),
+		status: 'holding',
+		currency: 'KRW',
+		qty: 0,
+		avg_price: 1,
+		approval_version: 1,
+		trigger_price: 100000,
+		trigger_direction: 'below',
+		watch_only: false,
+		archived_at: null,
+		...over
+	});
+	type AlertsOut = {
+		alerts: Array<{ ticker: string; kind: string; quality: string; text: string }>;
+		alerts_meta: {
+			today_count: number;
+			skipped: Array<{ ticker: string; reason: string }>;
+			state: string;
+			push: { status: string; reason?: string };
+			error?: string;
+		};
+	};
+	const alertsOf = (res: McpToolResult) => ok(res) as unknown as ReturnType<typeof ok> & AlertsOut;
+	const stateRow = (owner = OWNER_A) =>
+		db.tables.app_settings!.find((r) => r.owner_id === owner && r.key === 'alert_state');
+
+	async function makeVapid() {
+		const k = (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
+			'sign',
+			'verify'
+		])) as CryptoKeyPair;
+		const raw = new Uint8Array(await crypto.subtle.exportKey('raw', k.publicKey));
+		const jwk = await crypto.subtle.exportKey('jwk', k.privateKey);
+		const b64 = (u: Uint8Array) =>
+			btoa(String.fromCharCode(...u))
+				.replace(/\+/g, '-')
+				.replace(/\//g, '_')
+				.replace(/=+$/, '');
+		return { publicKey: b64(raw), privateKey: jwk.d!, subject: 'https://mo-wa.pages.dev' };
+	}
+	// RFC 8291 부록 A의 받는 쪽 공개키·auth (구독 키 모양만 필요)
+	const UA = {
+		p256dh:
+			'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4',
+		auth: 'BTBZMqHH6r4Tts7J_aSIgg'
+	};
+	const subRow = (owner: string, id: string): Row => ({
+		id,
+		owner_id: owner,
+		endpoint: `https://fcm.googleapis.com/fcm/send/${id}`,
+		p256dh: UA.p256dh,
+		auth: UA.auth,
+		label: null,
+		created_at: '2026-12-01T00:00:00Z'
+	});
+
+	it('live: 감시가 도달을 응답 alerts에 담고, 상태를 저장하고, 현황판 요약에 오늘 알림 수(al)를 남긴다', async () => {
+		db.tables.positions!.push(pos(OWNER_A, '108490'), pos(OWNER_B, '108490'));
+		const h = harness();
+		const out = alertsOf(await h.call('submit_daily_market_feed', validPayload()));
+		expect(out.alerts).toHaveLength(1);
+		expect(out.alerts[0]).toMatchObject({ ticker: '108490', kind: 'hit', quality: 'primary' });
+		expect(out.alerts[0]!.text).toContain('감시가 도달');
+		expect(out.alerts_meta).toMatchObject({
+			today_count: 1,
+			state: 'saved',
+			push: { status: 'off', reason: 'no_keys' }
+		});
+		expect(stateRow()).toBeDefined();
+		// 다른 소유자의 상태는 만들지 않는다
+		expect(stateRow(OWNER_B)).toBeUndefined();
+		const q = h.sink.rows.at(-1)!.warnings.find((w) => w.rule === 'R-FEED-36');
+		expect(JSON.parse(q!.message).al).toBe(1);
+		expect(h.sink.rows.at(-1)!.affected_ids).toContainEqual({
+			table: 'app_settings',
+			id: 'alert_state'
+		});
+	});
+
+	it('같은 피드를 다시 보내도 같은 알림은 다시 나가지 않는다(오늘 알림 수는 유지)', async () => {
+		db.tables.positions!.push(pos(OWNER_A, '108490'));
+		ok(await feed(validPayload()));
+		const again = alertsOf(await feed(validPayload()));
+		expect(again.alerts).toEqual([]);
+		expect(again.alerts_meta).toMatchObject({ today_count: 1, state: 'unchanged' });
+	});
+
+	it('dry_run: 미리 보기만 돌려주고 아무것도 쓰지 않는다(상태·푸시 없음)', async () => {
+		db.tables.positions!.push(pos(OWNER_A, '108490'));
+		const before = snapshot();
+		const out = alertsOf(await feed(validPayload({ dry_run: true })));
+		expect(out.alerts).toHaveLength(1);
+		expect(out.alerts_meta).toMatchObject({ state: 'dry_run', push: { status: 'dry_run' } });
+		expect(db.writes).toEqual([]);
+		expect(snapshot()).toBe(before);
+	});
+
+	it('estimated 가격으로는 알리지 않고 skipped에 남긴다 · fallback은 "대체값 기준"', async () => {
+		db.tables.positions!.push(
+			pos(OWNER_A, '108490'),
+			pos(OWNER_A, '035420', { trigger_price: 165000 })
+		);
+		const p = validPayload();
+		const prices = p.prices as Row[];
+		prices[2] = { ...prices[2]!, quality: 'estimated' };
+		prices[0] = { ...prices[0]!, quality: 'fallback', src: 'naver' };
+		const out = alertsOf(await feed(p));
+		expect(out.alerts.map((a) => a.ticker)).toEqual(['035420']);
+		expect(out.alerts[0]).toMatchObject({ quality: 'fallback' });
+		expect(out.alerts[0]!.text).toContain('대체값 기준');
+		expect(out.alerts_meta.skipped).toEqual([{ ticker: '108490', reason: 'estimated' }]);
+	});
+
+	it('공식 목표가 도달(보유 종목)을 알린다', async () => {
+		db.tables.positions!.push(pos(OWNER_A, '005380', { trigger_price: null }));
+		db.tables.targets_valuation!.push(
+			{
+				id: 't1',
+				owner_id: OWNER_A,
+				instrument_id: instId(OWNER_A, '005380'),
+				as_of: '2026-11-01',
+				source: 'internal',
+				target_price: 250000,
+				currency: 'KRW'
+			},
+			{
+				id: 't0',
+				owner_id: OWNER_A,
+				instrument_id: instId(OWNER_A, '005380'),
+				as_of: '2026-10-01',
+				source: 'internal',
+				target_price: 300000,
+				currency: 'KRW'
+			}
+		);
+		const out = alertsOf(await feed(validPayload()));
+		expect(out.alerts).toHaveLength(1);
+		expect(out.alerts[0]).toMatchObject({ ticker: '005380', kind: 'target' });
+	});
+
+	it('알림 판정이 실패해도(읽기 오류·상태 저장 오류) 피드는 성공한다', async () => {
+		db.tables.positions!.push(pos(OWNER_A, '108490'));
+		db.hook = (table, op) =>
+			table === 'app_settings' && op === 'upsert'
+				? { code: '57014', message: 'timeout' }
+				: undefined;
+		const out = alertsOf(await feed(validPayload()));
+		expect(out.inserted).toHaveLength(13);
+		expect(out.alerts).toHaveLength(1);
+		expect(out.alerts_meta.state).toBe('error');
+
+		seed();
+		delete db.tables.positions; // 표를 못 읽는 경우
+		const out2 = alertsOf(await feed(validPayload()));
+		expect(out2.inserted).toHaveLength(13);
+		expect(out2.alerts).toEqual([]);
+		expect(out2.alerts_meta.error).toBe('positions');
+	});
+
+	it('웹 푸시: 응답 뒤(waitUntil)에 기기마다 1건 보내고, 410 구독은 지운다', async () => {
+		db.tables.positions!.push(pos(OWNER_A, '108490'));
+		db.tables.push_subscriptions!.push(
+			subRow(OWNER_A, 's-live'),
+			subRow(OWNER_A, 's-gone'),
+			subRow(OWNER_B, 's-other')
+		);
+		const jobs: Promise<unknown>[] = [];
+		const calls: Array<{ url: string; init: RequestInit }> = [];
+		const fetchFn = (async (url: string, init: RequestInit) => {
+			calls.push({ url, init });
+			return new Response(null, { status: url.endsWith('s-gone') ? 410 : 201 });
+		}) as unknown as typeof fetch;
+		const h = harness(undefined, undefined, {
+			push: { vapid: await makeVapid(), waitUntil: (p) => jobs.push(p), fetch: fetchFn }
+		});
+		const out = alertsOf(await h.call('submit_daily_market_feed', validPayload()));
+		expect(out.alerts_meta.push).toEqual({ status: 'queued' });
+		// 응답이 나온 시점에는 아직 보내지 않았다(응답을 막지 않음)
+		expect(jobs).toHaveLength(1);
+		await Promise.all(jobs);
+		expect(calls.map((c) => c.url.split('/').at(-1)).sort()).toEqual(['s-gone', 's-live']);
+		const hd = calls[0]!.init.headers as Record<string, string>;
+		expect(hd['content-encoding']).toBe('aes128gcm');
+		expect(hd.authorization).toMatch(/^vapid t=[\w-]+\.[\w-]+\.[\w-]+, k=B[\w-]{86}$/);
+		expect(db.tables.push_subscriptions!.map((r) => r.id).sort()).toEqual(['s-live', 's-other']);
+	});
+
+	it('키가 있어도 구독 표가 아직 없으면(마이그레이션 전) 조용히 끄고 피드는 성공', async () => {
+		db.tables.positions!.push(pos(OWNER_A, '108490'));
+		delete db.tables.push_subscriptions;
+		const jobs: Promise<unknown>[] = [];
+		const fetchFn = vi.fn();
+		const h = harness(undefined, undefined, {
+			push: {
+				vapid: await makeVapid(),
+				waitUntil: (p) => jobs.push(p),
+				fetch: fetchFn as unknown as typeof fetch
+			}
+		});
+		const out = alertsOf(await h.call('submit_daily_market_feed', validPayload()));
+		expect(out.inserted).toHaveLength(13);
+		expect(out.alerts).toHaveLength(1);
+		await Promise.all(jobs);
+		expect(fetchFn).not.toHaveBeenCalled();
+	});
+
+	it('푸시 서비스 오류(네트워크 예외)도 피드 결과를 바꾸지 않는다', async () => {
+		db.tables.positions!.push(pos(OWNER_A, '108490'));
+		db.tables.push_subscriptions!.push(subRow(OWNER_A, 's-live'));
+		const jobs: Promise<unknown>[] = [];
+		const h = harness(undefined, undefined, {
+			push: {
+				vapid: await makeVapid(),
+				waitUntil: (p) => jobs.push(p),
+				fetch: (async () => {
+					throw new Error('network down');
+				}) as unknown as typeof fetch
+			}
+		});
+		const out = alertsOf(await h.call('submit_daily_market_feed', validPayload()));
+		expect(out.alerts_meta.push.status).toBe('queued');
+		await expect(Promise.all(jobs)).resolves.toBeDefined();
+		expect(db.tables.push_subscriptions).toHaveLength(1);
+	});
+});
+
+describe('B3 리뷰 L-R1-2 — 이체 선택자는 FE0F만 허용', () => {
+	it.each([
+		['U+FE00', 'a\uFE00'],
+		['U+FE0E', '1\uFE0E'],
+		['U+E0100', 'x\u{E0100}'],
+		['U+E01EF', '\u{E01EF}가']
+	])('%s 거부', (_n, s) => {
+		expect(hasForbiddenNoteChar(s)).toBe(true);
+	});
+	it('VS16(U+FE0F)·키캡·ZWJ 이모지는 그대로 허용', () => {
+		expect(hasForbiddenNoteChar('1\uFE0F\u20E3 ❤\uFE0F 🏳\uFE0F\u200D🌈')).toBe(false);
+	});
+	it('피드 입력 검증에서도 거부(-32602)', async () => {
+		const res = await feed(validPayload({ dry_run: true, notes: ['메모\uFE01'] }));
+		expect(res.isError).toBe(true);
 	});
 });

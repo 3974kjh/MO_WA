@@ -59,3 +59,4 @@ export * from './household.repo';
 export * from './widget.repo';
 export * from './realestateSync.repo';
 export * from './dataStatus.repo';
+export * from './alerts.repo';

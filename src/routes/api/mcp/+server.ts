@@ -4,6 +4,7 @@ import { authenticate, type AuthEnv } from '$lib/server/mcp/auth';
 import { createAuditRecorder, platformWaitUntil, recordRateLimited } from '$lib/server/mcp';
 import { handleMcp } from '$lib/server/mcp/handler';
 import { createRepoAuditSink } from '$lib/server/repo';
+import { readVapidConfig } from '$lib/server/push/config';
 
 const mcpEnv = (): AuthEnv => ({
 	MCP_KEY_PEPPER: env.MCP_KEY_PEPPER,
@@ -70,7 +71,16 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 			ip: request.headers.get('cf-connecting-ip'),
 			userAgent: request.headers.get('user-agent')
 		},
-		logError: (message) => console.warn(JSON.stringify({ evt: 'mcp_tool_err', err: message }))
+		logError: (message) => console.warn(JSON.stringify({ evt: 'mcp_tool_err', err: message })),
+		// B4: VAPID 키가 없으면 null → 웹 푸시 조용히 끔(알림 계산·응답은 그대로)
+		push: {
+			vapid: readVapidConfig({
+				VAPID_PUBLIC_KEY: env.VAPID_PUBLIC_KEY,
+				VAPID_PRIVATE_KEY: env.VAPID_PRIVATE_KEY,
+				VAPID_SUBJECT: env.VAPID_SUBJECT
+			}),
+			waitUntil: platformWaitUntil(platform)
+		}
 	});
 	console.log(
 		JSON.stringify({

@@ -1,0 +1,182 @@
+/**
+ * B4 감시가·목표가 알림: 판정 입력 읽기, 중복 방지 상태(app_settings.alert_state), 웹 푸시 구독(push_subscriptions).
+ * 모두 owner 필터(fromRepo + withOwnerFilter). positions·targets_valuation은 읽기만 한다.
+ * push_subscriptions 표가 아직 없으면(마이그레이션 미적용) missing=true로 돌려주고, 부르는 쪽은 조용히 끈다.
+ */
+import type { RepoClient } from './client';
+import { fromRepo } from './db';
+import { requireOwnerId, withOwnerFilter } from './owner';
+
+export const ALERT_STATE_SETTING_KEY = 'alert_state';
+/** 한 사용자 구독 상한(기기·브라우저 수) */
+export const PUSH_SUBSCRIPTIONS_MAX = 5;
+
+type Res<T> = Promise<{ data: T; error: Error | null }>;
+
+export type AlertPositionRow = {
+	instrument_id: string;
+	status: 'holding' | 'planned';
+	currency: 'KRW' | 'USD';
+	trigger_price: number | null;
+	trigger_direction: 'below' | 'above' | null;
+	watch_only: boolean;
+};
+
+const num = (v: unknown): number | null => {
+	if (v == null) return null;
+	const n = Number(v);
+	return Number.isFinite(n) ? n : null;
+};
+
+export async function listAlertPositions(repo: RepoClient): Res<AlertPositionRow[]> {
+	let q = fromRepo(repo, 'positions')
+		.select('instrument_id, status, currency, trigger_price, trigger_direction, watch_only')
+		.is('archived_at', null)
+		.in('status', ['holding', 'planned']);
+	q = withOwnerFilter(q, requireOwnerId(repo));
+	const { data, error } = await q;
+	if (error) return { data: [], error: error as Error };
+	return {
+		data: ((data ?? []) as Record<string, unknown>[]).map((r) => ({
+			instrument_id: String(r.instrument_id),
+			status: r.status === 'planned' ? 'planned' : 'holding',
+			currency: r.currency === 'USD' ? 'USD' : 'KRW',
+			trigger_price: num(r.trigger_price),
+			trigger_direction:
+				r.trigger_direction === 'above'
+					? 'above'
+					: r.trigger_direction === 'below'
+						? 'below'
+						: null,
+			watch_only: r.watch_only === true
+		})),
+		error: null
+	};
+}
+
+/** 종목별 최신 공식 목표가(source=internal) — 종목 화면 '공식' 목표가와 같은 기준 */
+export async function listOfficialTargets(
+	repo: RepoClient,
+	instrumentIds: readonly string[]
+): Res<{ instrument_id: string; target_price: number; currency: 'KRW' | 'USD' }[]> {
+	if (instrumentIds.length === 0) return { data: [], error: null };
+	let q = fromRepo(repo, 'targets_valuation')
+		.select('instrument_id, as_of, target_price, currency')
+		.eq('source', 'internal')
+		.in('instrument_id', [...instrumentIds])
+		.not('target_price', 'is', null)
+		.order('as_of', { ascending: false })
+		.limit(200);
+	q = withOwnerFilter(q, requireOwnerId(repo));
+	const { data, error } = await q;
+	if (error) return { data: [], error: error as Error };
+	const seen = new Set<string>();
+	const out: { instrument_id: string; target_price: number; currency: 'KRW' | 'USD' }[] = [];
+	for (const r of (data ?? []) as Record<string, unknown>[]) {
+		const id = String(r.instrument_id);
+		const p = num(r.target_price);
+		if (seen.has(id) || p == null || p <= 0) continue;
+		seen.add(id);
+		out.push({
+			instrument_id: id,
+			target_price: p,
+			currency: r.currency === 'USD' ? 'USD' : 'KRW'
+		});
+	}
+	return { data: out, error: null };
+}
+
+export async function getAlertStateValue(repo: RepoClient): Res<unknown> {
+	let q = fromRepo(repo, 'app_settings')
+		.select('value')
+		.eq('key', ALERT_STATE_SETTING_KEY)
+		.limit(1);
+	q = withOwnerFilter(q, requireOwnerId(repo));
+	const { data, error } = await q.maybeSingle();
+	if (error) return { data: null, error: error as Error };
+	return { data: (data as { value: unknown } | null)?.value ?? null, error: null };
+}
+
+export async function saveAlertStateValue(
+	repo: RepoClient,
+	value: Record<string, unknown>
+): Promise<{ error: Error | null }> {
+	const { error } = await fromRepo(repo, 'app_settings').upsert(
+		{ key: ALERT_STATE_SETTING_KEY, value: value as never },
+		{ onConflict: 'owner_id,key' }
+	);
+	return { error: (error as Error | null) ?? null };
+}
+
+/* ---------------------------------- 웹 푸시 구독 ---------------------------------- */
+
+export type PushSubscriptionRow = {
+	id: string;
+	endpoint: string;
+	p256dh: string;
+	auth: string;
+	label: string | null;
+	created_at: string;
+};
+
+/** 표가 없을 때(PostgREST PGRST205 · Postgres 42P01) */
+export function isMissingTableError(err: unknown): boolean {
+	const e = err as { code?: unknown; message?: unknown } | null;
+	if (!e) return false;
+	if (e.code === 'PGRST205' || e.code === '42P01') return true;
+	return (
+		typeof e.message === 'string' &&
+		/push_subscriptions/.test(e.message) &&
+		/schema cache|does not exist/.test(e.message)
+	);
+}
+
+export async function listPushSubscriptions(
+	repo: RepoClient
+): Promise<{ data: PushSubscriptionRow[]; missing: boolean; error: Error | null }> {
+	let q = fromRepo(repo, 'push_subscriptions')
+		.select('id, endpoint, p256dh, auth, label, created_at')
+		.order('created_at', { ascending: true })
+		.limit(PUSH_SUBSCRIPTIONS_MAX * 2);
+	q = withOwnerFilter(q, requireOwnerId(repo));
+	const { data, error } = await q;
+	if (error) {
+		return { data: [], missing: isMissingTableError(error), error: error as Error };
+	}
+	return { data: (data ?? []) as PushSubscriptionRow[], missing: false, error: null };
+}
+
+export async function upsertPushSubscription(
+	repo: RepoClient,
+	sub: { endpoint: string; p256dh: string; auth: string; label: string | null }
+): Promise<{ error: Error | null; missing: boolean }> {
+	const { error } = await fromRepo(repo, 'push_subscriptions').upsert(
+		{ endpoint: sub.endpoint, p256dh: sub.p256dh, auth: sub.auth, label: sub.label },
+		{ onConflict: 'owner_id,endpoint' }
+	);
+	return { error: (error as Error | null) ?? null, missing: isMissingTableError(error) };
+}
+
+export async function deletePushSubscriptionByEndpoint(
+	repo: RepoClient,
+	endpoint: string
+): Promise<{ error: Error | null; missing: boolean }> {
+	let q = fromRepo(repo, 'push_subscriptions').delete().eq('endpoint', endpoint);
+	q = withOwnerFilter(q, requireOwnerId(repo));
+	const { error } = await q;
+	return { error: (error as Error | null) ?? null, missing: isMissingTableError(error) };
+}
+
+/** 푸시 서비스가 404/410으로 답한 구독 지우기 */
+export async function deletePushSubscriptionsByIds(
+	repo: RepoClient,
+	ids: readonly string[]
+): Promise<{ error: Error | null }> {
+	if (ids.length === 0) return { error: null };
+	let q = fromRepo(repo, 'push_subscriptions')
+		.delete()
+		.in('id', [...ids]);
+	q = withOwnerFilter(q, requireOwnerId(repo));
+	const { error } = await q;
+	return { error: (error as Error | null) ?? null };
+}

@@ -11,6 +11,8 @@ const config = {
 		runes: ({ filename }) => (filename.split(/[/\\]/).includes('node_modules') ? undefined : true)
 	},
 	kit: {
+		// B4: src/service-worker.ts(웹 푸시 전용)는 설정 화면 '폰 알림 받기'에서만 직접 등록한다(자동 등록 안 함)
+		serviceWorker: { register: false },
 		adapter: adapter({
 			platformProxy: {
 				configPath: 'wrangler.jsonc'

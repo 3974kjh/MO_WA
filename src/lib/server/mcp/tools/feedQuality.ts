@@ -30,11 +30,17 @@ export const srcField = z
 /**
  * 메모에 넣을 수 없는 문자(B2 리뷰 L-1·L-2, R1 Nit-R1-1): 제어 문자 전부(\p{Cc}: NUL·줄바꿈·탭 포함 — NUL은 jsonb 저장을 깨
  * 실제 피드 전체를 실패시킨다), 서식 문자 전부(\p{Cf}: 양방향 제어·폭 0 문자·소프트 하이픈 U+00AD·U+180E·U+2062 등·태그 문자),
- * 줄·문단 구분(\p{Zl} U+2028, \p{Zp} U+2029), 한글 채움 문자(U+115F, U+1160, U+3164, U+FFA0 — 보이지 않는 한글).
+ * 줄·문단 구분(\p{Zl} U+2028, \p{Zp} U+2029), 한글 채움 문자(U+115F, U+1160, U+3164, U+FFA0 — 보이지 않는 한글),
+ * 이체 선택자(B3 리뷰 L-R1-2): U+FE00–FE0E와 U+E0100–E01EF — 보이지 않게 글 뒤에 붙어 숨은 표시가 된다. 이모지에 쓰는 U+FE0F(VS16)만 허용.
  * (이모지 조합의 ZWJ·태그 깃발은 아래 hasForbiddenNoteChar 예외.) 화면 순서를 뒤섞거나 보이지 않는 글자로 표시를 위조하지 못하게 거부한다. 한 줄짜리 보이는 글자만 남는다.
  * zod 검증이라 dry_run과 실제 실행이 같은 판정이고, 도구 본문이 실행되기 전에 입력 검증 오류(MCP -32602)로 끝난다.
  */
 export const NOTE_FORBIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u115F\u1160\u3164\uFFA0]/u;
+/** 이체 선택자 VS1–VS15(U+FE00–FE0E)·VS17–VS256(U+E0100–E01EF). 코드값으로 본다(문자 클래스에 넣으면 lint의 misleading-character-class) */
+export function isBannedVariationSelector(c: string): boolean {
+	const cp = c.codePointAt(0) ?? 0;
+	return (cp >= 0xfe00 && cp <= 0xfe0e) || (cp >= 0xe0100 && cp <= 0xe01ef);
+}
 
 /**
  * B3 리뷰 L-3: 이모지 조합은 허용한다. 금지 문자 가운데 두 가지만 이모지에 붙어 있을 때 통과시킨다.
@@ -69,8 +75,9 @@ const TAG_FLAGS = new Set(
 
 /** 메모에 금지 문자가 (허용된 이모지 조합 밖에서) 있는지 */
 export function hasForbiddenNoteChar(s: string): boolean {
-	if (!NOTE_FORBIDDEN.test(s)) return false;
 	const cps = Array.from(s);
+	if (cps.some(isBannedVariationSelector)) return true;
+	if (!NOTE_FORBIDDEN.test(s)) return false;
 	for (let i = 0; i < cps.length; i++) {
 		const c = cps[i]!;
 		if (!NOTE_FORBIDDEN.test(c)) continue;
@@ -173,6 +180,8 @@ export type FeedQualityNote = {
 	inds: number;
 	fb: QualityItem[];
 	notes: string[];
+	/** B4: 이 피드(feed_date)에서 나간 오늘 알림 수(관심가 근접·도달·목표가). 없으면 0으로 읽는다 */
+	al?: number;
 };
 
 /** 감사 warnings에 남길 R-FEED-36 요약(JSON 문자열). 현황판이 `parseQualityNote`로 읽는다. */
@@ -181,7 +190,8 @@ export function buildQualityNote(
 		feed_date: string;
 		feed_id: string;
 	},
-	skipped: readonly string[] = []
+	skipped: readonly string[] = [],
+	alertsToday?: number
 ): { rule: string; field: string; message: string } {
 	const skip = new Set(skipped);
 	const accepted = (arr: readonly unknown[] | undefined, prefix: string) =>
@@ -193,7 +203,8 @@ export function buildQualityNote(
 		prices: accepted(input.prices, 'prices'),
 		inds: accepted(input.indicators, 'indicators'),
 		fb: qualityItems(input, skipped),
-		notes: [...(input.notes ?? [])]
+		notes: [...(input.notes ?? [])],
+		...(alertsToday !== undefined ? { al: alertsToday } : {})
 	};
 	return { rule: FEED_QUALITY_RULE, field: 'quality', message: JSON.stringify(note) };
 }

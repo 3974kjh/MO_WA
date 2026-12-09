@@ -58,6 +58,8 @@ export type StatusLine = {
 	marks: QualityMark[];
 	/** 시세 피드의 사정 메모 */
 	notes: string[];
+	/** B4: 오늘 피드 뒤 나간 감시가·목표가 알림 수. 옛 요약(al 없음)이면 null */
+	alerts: number | null;
 	issues: StatusIssue[];
 	/** 부동산: 동기화가 시작됐지만 아직 끝나지 않음 */
 	inProgress: boolean;
@@ -146,6 +148,8 @@ export type FeedNote = {
 	inds: number;
 	fb: QualityMark[];
 	notes: string[];
+	/** B4 오늘 알림 수(없으면 null) */
+	al: number | null;
 };
 
 /** warnings에서 R-FEED-36 요약(JSON)을 읽는다. 없거나 깨졌으면 null(옛 행). */
@@ -171,7 +175,11 @@ export function parseFeedNote(warnings: unknown): FeedNote | null {
 				prices: typeof j.prices === 'number' ? j.prices : 0,
 				inds: typeof j.inds === 'number' ? j.inds : 0,
 				fb,
-				notes
+				notes,
+				al:
+					typeof j.al === 'number' && Number.isInteger(j.al) && j.al >= 0 && j.al <= 999
+						? j.al
+						: null
 			};
 		} catch {
 			return null;
@@ -205,6 +213,7 @@ const emptyLine = (key: StatusKey): StatusLine => ({
 	counts: null,
 	marks: [],
 	notes: [],
+	alerts: null,
 	issues: [],
 	inProgress: false
 });
@@ -250,6 +259,7 @@ export function judgeFeed(input: StatusInput): StatusLine {
 			counts: done !== null ? { done, total } : null,
 			marks: n?.fb ?? [],
 			notes: n?.notes ?? [],
+			alerts: n?.al ?? null,
 			issues
 		};
 	}

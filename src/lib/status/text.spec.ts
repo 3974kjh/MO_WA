@@ -10,6 +10,7 @@ const line = (o: Partial<StatusLine> = {}): StatusLine => ({
 	counts: null,
 	marks: [],
 	notes: [],
+	alerts: null,
 	issues: [],
 	inProgress: false,
 	...o
@@ -42,6 +43,13 @@ describe('marksText', () => {
 });
 
 describe('lineDetails', () => {
+	it('B4: 오늘 알림 n건은 대체값 뒤·메모 앞, 모르면(옛 요약) 안 보인다', () => {
+		expect(
+			lineDetails(line({ marks: [{ k: 'GOOGL', q: 'fallback' }], notes: ['메모'], alerts: 2 }))
+		).toEqual(['대체값 GOOGL', '오늘 알림 2건', '메모: 메모']);
+		expect(lineDetails(line({ alerts: 0 }))).toEqual(['오늘 알림 0건']);
+		expect(lineDetails(line({ alerts: null }))).toEqual([]);
+	});
 	it('시세: 건수 · 대체값 · 메모 순', () => {
 		expect(
 			lineDetails(

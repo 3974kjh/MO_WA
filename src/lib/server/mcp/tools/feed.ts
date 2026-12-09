@@ -46,6 +46,12 @@ import {
 	qualityView,
 	srcField
 } from './feedQuality';
+import {
+	runFeedAlerts,
+	type FeedAlertsOutcome,
+	type PushDeps
+} from '$lib/server/alerts/feedAlerts';
+import { ALERT_STATE_KEY, type AlertPriceInput } from '$lib/server/alerts/priceAlerts';
 import { filterToolsByScopes } from '../scopes';
 import type { McpAffectedId, McpRuleIssue } from '../types';
 import { dbErrorToMcpToolError, unwrapDb } from './db-error';
@@ -1383,8 +1389,35 @@ const snapshotView = (s: FeedSnapshotOutcome) => ({
 	...(s.error_code ? { error_code: s.error_code } : {})
 });
 
+/** B4: 받아들인(건너뛰지 않은) 오늘 가격만 알림 판정에 넘긴다. 통화는 시장으로 정한다(KRX=원, 미국=달러). */
+export function alertPricesFromArgs(
+	args: {
+		prices?: ReadonlyArray<{
+			ticker: string;
+			as_of: string;
+			close: number;
+			quality?: 'primary' | 'fallback' | 'estimated';
+		}>;
+	},
+	skipped: readonly string[]
+): AlertPriceInput[] {
+	const skip = new Set(skipped);
+	return (args.prices ?? [])
+		.filter((_, i) => !skip.has(`prices[${i}]`))
+		.map((p) => ({
+			ticker: p.ticker,
+			as_of: p.as_of,
+			close: p.close,
+			currency: sideOfTicker(p.ticker) === 'KRX' ? 'KRW' : 'USD',
+			quality: p.quality
+		}));
+}
+
+const alertsView = (o: FeedAlertsOutcome) => ({ alerts: o.alerts, alerts_meta: o.meta });
+
 export async function submitDailyMarketFeedHandler(
-	input: ToolHandlerInput
+	input: ToolHandlerInput,
+	push: PushDeps = { vapid: null }
 ): Promise<ToolHandlerOutcome> {
 	if (input.ruleIds.includes('R-PERM-03')) {
 		throw new McpToolError('VALIDATION', [
@@ -1447,7 +1480,17 @@ export async function submitDailyMarketFeedHandler(
 		message: `dry_run=${dry} ok=${ok} insert=${inserts.length} update=${updates.length} unchanged=${plan.unchanged} rejected=${plan.rejected.length} skipped=${plan.skipped.length} corrections=${plan.correctionsApplied}`
 	});
 
+	const alertInput = (dryRun: boolean) => ({
+		feedDate: args.feed_date,
+		dryRun,
+		prices: alertPricesFromArgs(args, plan.skipped),
+		instruments: instruments.map((i) => ({ id: i.id, ticker: i.ticker, name: i.name }))
+	});
+
 	if (args.dry_run) {
+		// B4: 알림 미리 보기(거부가 없을 때만). 상태를 쓰지 않고 푸시도 보내지 않는다.
+		const preview =
+			plan.rejected.length === 0 ? await runFeedAlerts(repo, alertInput(true), push) : null;
 		return {
 			data: {
 				dry_run: true,
@@ -1460,7 +1503,8 @@ export async function submitDailyMarketFeedHandler(
 				rejected: plan.rejected,
 				missing_dates: plan.missingDates,
 				warnings: plan.warnings,
-				quality: qualityView(args, plan.skipped)
+				quality: qualityView(args, plan.skipped),
+				...(preview ? alertsView(preview) : {})
 			},
 			ruleIds: [...new Set(plan.rejected.map((r) => r.rule))],
 			auditNotes: [summary(true, plan.rejected.length === 0)]
@@ -1620,6 +1664,12 @@ export async function submitDailyMarketFeedHandler(
 		});
 	}
 
+	// B4: 감시가·목표가 알림. 판정·상태 저장·푸시 예약 어느 것이 실패해도 피드는 성공(던지지 않는다).
+	// 푸시는 응답 뒤(waitUntil)에만 나간다. 오늘 알림 수는 현황판용 R-FEED-36 요약(al)에 넣는다.
+	const alertOutcome = await runFeedAlerts(repo, alertInput(false), push);
+	if (alertOutcome.stateSaved) affected.push({ table: 'app_settings', id: ALERT_STATE_KEY });
+	outcomeNotes[1] = buildQualityNote(args, plan.skipped, alertOutcome.meta.today_count);
+
 	return {
 		data: {
 			dry_run: false,
@@ -1633,7 +1683,8 @@ export async function submitDailyMarketFeedHandler(
 			rejected: [],
 			missing_dates: plan.missingDates,
 			warnings: plan.warnings,
-			quality: qualityView(args, plan.skipped)
+			quality: qualityView(args, plan.skipped),
+			...alertsView(alertOutcome)
 		},
 		affectedIds: affected,
 		// Summary + pointer only; the before-value memo is already on the :intent row.
@@ -1659,10 +1710,12 @@ export function registerFeedTools(reg: ToolRegistrationContext): void {
 			'선택 칸(안 보내도 동작): prices·indicators·corrections 항목의 quality(primary 기본 | fallback=다른 출처의 실제 값 | estimated=추정·전날 값 반복)와 src(출처 이름, 영문·숫자·_.:- 최대 32자), 피드 전체 notes(한 줄 문장 ≤5개, 각 ≤120자; 제어·서식·줄바꿈 문자와 한글 채움 문자, 공백만 있는 문장은 입력 검증 오류(-32602)로 거부. 이모지 ZWJ 조합·태그 깃발은 허용). ' +
 			'estimated 보유 종목 가격, 또는 달러 보유가 있을 때 estimated usdkrw(원화 환산에 쓰임)가 있으면 그날 자산 기록을 건너뛴다(snapshot.reason=estimated_price). 다른 지표의 estimated는 자산 기록과 무관. ' +
 			'값이 같아도 표시가 바뀌면 그 가격 행을 다시 쓴다(추정값이 실제 값으로 확인되면 표시 없이 다시 보내면 됨). ' +
-			'홈 현황판은 이 표시를 읽어 "대체값"·"추정값"으로 보여 준다(R-FEED-36 감사 요약). 응답 quality에 표시된 항목과 notes가 돌아온다.',
+			'홈 현황판은 이 표시를 읽어 "대체값"·"추정값"으로 보여 준다(R-FEED-36 감사 요약). 응답 quality에 표시된 항목과 notes가 돌아온다. ' +
+			'알림(B4): 성공한 피드 뒤 감시가 3% 이내·감시가 도달(보유·계획 종목, 관찰만 제외)과 공식 목표가 도달(보유 종목)을 계산해 응답 alerts[](text는 그대로 전달 가능한 한 줄)와 alerts_meta(today_count·skipped·push)로 돌려준다. ' +
+			'같은 알림은 하루 한 번(조건에 새로 들어올 때만), estimated 가격으로는 알리지 않고 skipped에 남기며, fallback 가격 알림에는 "대체값 기준"이 붙는다. dry_run은 미리 보기만(상태 저장·푸시 없음). 폰 푸시는 응답 뒤에 나가고 실패해도 피드는 성공.',
 		inputSchema: feedInputShape,
 		strictInput: true,
 		annotations: { idempotentHint: true, destructiveHint: false },
-		handler: submitDailyMarketFeedHandler
+		handler: (input) => submitDailyMarketFeedHandler(input, reg.push)
 	});
 }

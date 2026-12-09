@@ -1,3 +1,4 @@
+import type { PushDeps } from '$lib/server/alerts/feedAlerts';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import type { RepoClient } from '$lib/server/repo';
@@ -14,6 +15,8 @@ export type HandleMcpOptions = {
 	recorder: AuditRecorder;
 	meta?: ToolRequestMeta;
 	logError?: (message: string) => void;
+	/** B4: 피드 알림 웹 푸시(VAPID·waitUntil). 없으면 푸시 끔 */
+	push?: PushDeps;
 };
 
 /** stateless: 요청마다 서버·transport를 새로 만든다 (Workers isolate 간 상태 공유 없음) */
@@ -32,7 +35,8 @@ export async function handleMcp(
 		repo: options.repo ?? null,
 		recorder: options.recorder,
 		metaBase: options.meta ?? {},
-		logError: options.logError
+		logError: options.logError,
+		push: options.push
 	});
 	const transport = new WebStandardStreamableHTTPServerTransport({
 		sessionIdGenerator: undefined,

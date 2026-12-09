@@ -81,6 +81,8 @@ export function lineDetails(line: StatusLine): string[] {
 		else if (i.kind === 'incomplete') out.push('시작했지만 완료 표시가 없어요');
 		else out.push(`자산 기록은 실패했어요${rules}`);
 	}
+	// B4: 피드 뒤 감시가·목표가 알림 수(옛 요약은 표시 안 함)
+	if (typeof line.alerts === 'number') out.push(`오늘 알림 ${line.alerts}건`);
 	for (const n of line.notes) out.push(`메모: ${n}`);
 	if (!line.at && line.last) out.push(`마지막 도착 ${dateTimeText(line.last)}`);
 	return out;

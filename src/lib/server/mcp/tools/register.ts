@@ -1,3 +1,4 @@
+import type { PushDeps } from '$lib/server/alerts/feedAlerts';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import type { RepoClient } from '$lib/server/repo';
@@ -19,6 +20,8 @@ export type ToolRegistrationContext = {
 	recorder: AuditRecorder;
 	metaBase: ToolRequestMeta;
 	logError?: (message: string) => void;
+	/** B4 웹 푸시: VAPID 설정(없으면 null = 끔)·응답 뒤 처리(waitUntil). 피드 도구만 쓴다. */
+	push?: PushDeps;
 };
 
 export type ToolHandlerInput = {

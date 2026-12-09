@@ -77,6 +77,15 @@ describe('FE-09 설정 화면', () => {
 		);
 	});
 
+	it('B4 폰 알림 칸: 지연 로드되고, 서버 준비 전이면 준비 중', async () => {
+		const { container } = render(Page, {
+			data: makeData({ push: { ready: false, publicKey: null, reason: 'no_table' } })
+		});
+		await vi.waitFor(() =>
+			expect(text(container.querySelector('[data-testid="push-not-ready"]'))).toContain('준비 중')
+		);
+	});
+
 	it('테마 선택은 공통 themeState/localStorage 로직을 쓴다', () => {
 		const { container } = render(Page, { data: makeData() });
 		const seg = container.querySelector('[data-testid="theme-setting"]')!;

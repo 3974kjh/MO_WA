@@ -45,6 +45,9 @@ vi.mock('$lib/server/web/widgetKeyActions', () => ({
 	handleIssueWidgetKey,
 	handleDeleteWidgetKey
 }));
+vi.mock('$lib/server/web/pushSettings', () => ({
+	loadPushSettings: vi.fn(async () => ({ ready: false, publicKey: null, reason: 'no_keys' }))
+}));
 vi.mock('$lib/server/web/listError', () => ({
 	INFO_LOAD_ERROR: '정보를 불러오지 못했어요.',
 	publicListError: (_scope: string, err: unknown, fallback: string) => (err ? fallback : null)

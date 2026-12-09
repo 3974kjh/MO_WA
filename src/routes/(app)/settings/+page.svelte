@@ -230,6 +230,17 @@
 		</div>
 	</Card>
 
+	<!-- B4 폰 알림(웹 푸시): 설정 화면에서만 지연 로드 -->
+	<Card>
+		<h2 class="mw-h2">폰 알림</h2>
+		<p class="muted">
+			감시가 3% 이내·감시가 도달·목표가 도달을 이 기기로 알려 드려요. 같은 알림은 하루 한 번이에요.
+		</p>
+		{#await import('$lib/components/settings/PushAlerts.svelte') then { default: PushAlerts }}
+			<PushAlerts push={data.push} />
+		{/await}
+	</Card>
+
 	{#if issued}
 		{#if !keyHidden}
 			<div class="once" role="status" data-testid="issued-api-key">

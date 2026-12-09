@@ -10,15 +10,22 @@ import { handleDeleteWidgetKey, handleIssueWidgetKey } from '$lib/server/web/wid
 import { BOT_PROFILES, defaultScopesForProfile } from '$lib/server/mcp/botProfiles';
 import { requireUser } from '$lib/server/web/requireUser';
 import { INFO_LOAD_ERROR, publicListError } from '$lib/server/web/listError';
+import { loadPushSettings } from '$lib/server/web/pushSettings';
 
 export const load: PageServerLoad = async ({ locals }) => {
 	const user = requireUser(locals.user);
 	const repo = forUser(locals.supabase, user.id);
-	const [ruleIds, bots] = await Promise.all([countAuditRuleIds(repo), listBotClients(repo)]);
+	const [ruleIds, bots, push] = await Promise.all([
+		countAuditRuleIds(repo),
+		listBotClients(repo),
+		loadPushSettings(repo)
+	]);
 	return {
 		title: '설정',
 		ruleIdCounts: ruleIds.data,
 		botClients: bots.data,
+		// B4 폰 알림: 준비 상태와 공개키만(비밀값 없음)
+		push,
 		// 프로필별 기본 권한(읽기 전용 상수). 키 원문·해시는 load에 싣지 않는다.
 		profileScopes: Object.fromEntries(BOT_PROFILES.map((p) => [p, defaultScopesForProfile(p)])),
 		error:
