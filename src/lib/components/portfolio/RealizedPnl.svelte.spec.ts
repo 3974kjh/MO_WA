@@ -11,6 +11,8 @@ const payload = (over: Partial<RealizedPayload> = {}): RealizedPayload => ({
 	totalKrw: 250_000,
 	usd: { pnl: 130, n: 2 },
 	noFx: 1,
+	estFx: 0,
+	invalid: 0,
 	months: [
 		{ month: '2026-11', krw: -50_000, n: 1 },
 		{ month: '2026-12', krw: 300_000, n: 3 }
@@ -137,5 +139,65 @@ describe('RealizedPnl', () => {
 		const fetchFn = vi.fn(async () => new Response(JSON.stringify({ ok: true, part: 'bench' })));
 		const { container } = render(RealizedPnl, { fetchFn: fetchFn as unknown as typeof fetch });
 		await expect.poll(() => container.querySelector('[role="alert"]')).not.toBeNull();
+	});
+
+	it('B5 리뷰 Nit: $0.50 미만 달러 손익도 색 · 승률 줄 가운뎃점 공백 · 잘못된 매도 제외 n건', async () => {
+		const { container } = render(RealizedPnl, {
+			fetchFn: reply(
+				payload({
+					wins: 1,
+					counted: 2,
+					winRate: 0.5,
+					usd: { pnl: 0.3, n: 1 },
+					invalid: 2,
+					estFx: 1,
+					stocks: [
+						{
+							instrument_id: 'i2',
+							ticker: 'SGOV',
+							name: 'SGOV',
+							n: 1,
+							wins: 1,
+							krw: 0,
+							usd: -0.2,
+							usdN: 1,
+							noFx: 1
+						}
+					]
+				})
+			)
+		});
+		await expect.poll(() => container.querySelector('.head .big')).not.toBeNull();
+		const bigs = [...container.querySelectorAll('.head .big')];
+		expect(bigs[2].classList.contains('mw-up')).toBe(true);
+		expect(container.querySelector('.stocks .usd')?.classList.contains('mw-down')).toBe(true);
+		expect(container.querySelector('[data-testid="win-line"]')?.textContent).toBe(
+			'1승 1패 · 이익 매도 / 전체 2건'
+		);
+		const note = container.querySelector('p.note:last-of-type')?.textContent ?? '';
+		expect(note).toContain('가격·수량·통화가 맞지 않는 매도 2건은 제외했어요');
+		expect(note).toContain('그중 1건은 그날 환율이 추정값이었어요');
+	});
+
+	it('잘못된 매도만 있으면 빈 상태에서 제외 건수를 알린다', async () => {
+		const { container } = render(RealizedPnl, {
+			fetchFn: reply(
+				payload({
+					counted: 0,
+					missingAvg: 0,
+					wins: 0,
+					winRate: null,
+					totalKrw: 0,
+					months: [],
+					stocks: [],
+					usd: { pnl: 0, n: 0 },
+					noFx: 0,
+					invalid: 1
+				})
+			)
+		});
+		await expect
+			.poll(() => container.querySelector('[data-testid="realized-empty"]')?.textContent)
+			.toContain('맞지 않는 매도 1건은 제외했어요');
 	});
 });

@@ -20,6 +20,8 @@ function router() {
 						totalKrw: 0,
 						usd: { pnl: 0, n: 0 },
 						noFx: 0,
+						estFx: 0,
+						invalid: 0,
 						months: [],
 						stocks: []
 					}

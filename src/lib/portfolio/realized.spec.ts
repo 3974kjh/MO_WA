@@ -159,3 +159,46 @@ describe('summarizeRealized', () => {
 		expect(r).toMatchObject({ counted: 0, missingAvg: 1, winRate: null });
 	});
 });
+
+describe('B5 리뷰 M-1 · Nit — 추정 환율과 잘못된 매도', () => {
+	const usdSell = sell({
+		id: 'sg',
+		instrument_id: 'i-s',
+		ticker: 'SGOV',
+		name: 'SGOV',
+		currency: 'USD',
+		entry_date: '2026-12-09',
+		price: 101,
+		avg_price: 100,
+		qty: 10
+	});
+	const fx = new Map([['2026-12-09', 1330]]);
+	it('그날 환율이 추정값이면 값이 있어도 환산 불가(estFx로 센다)', () => {
+		expect(realizedTrade(usdSell, fx, new Set(['2026-12-09']))).toMatchObject({
+			pnl: 10,
+			krw: null,
+			krwState: 'no_fx'
+		});
+		const s = summarizeRealized([usdSell], fx, new Set(['2026-12-09']));
+		expect(s).toMatchObject({ totalKrw: 0, noFx: 1, estFx: 1, usd: { pnl: 10, n: 1 } });
+		expect(s.months).toEqual([]);
+	});
+	it('추정 표시가 없는 날은 그대로 환산(estFx 0)', () => {
+		const s = summarizeRealized([usdSell], fx, new Set(['2026-12-08']));
+		expect(s).toMatchObject({ totalKrw: 13_300, noFx: 0, estFx: 0 });
+	});
+	it('가격·수량·통화가 잘못된 매도는 invalid로 센다(평균 단가 없음과 따로)', () => {
+		const s = summarizeRealized(
+			[
+				sell({ id: 'ok' }),
+				sell({ id: 'p0', price: 0 }),
+				sell({ id: 'q', qty: null }),
+				sell({ id: 'c', currency: 'JPY' }),
+				sell({ id: 'na', avg_price: null })
+			],
+			noFx
+		);
+		expect(s).toMatchObject({ counted: 1, missingAvg: 1, invalid: 3 });
+		expect(s.trades.map((t) => t.id).sort()).toEqual(['na', 'ok']);
+	});
+});

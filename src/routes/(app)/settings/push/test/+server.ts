@@ -4,10 +4,10 @@ import type { RequestHandler } from './$types';
 import { requireUser } from '$lib/server/web/requireUser';
 import {
 	deletePushSubscriptionsByIds,
+	claimPushTestAt,
 	forUser,
 	getPushTestAt,
-	listPushSubscriptions,
-	savePushTestAt
+	listPushSubscriptions
 } from '$lib/server/repo';
 import { readVapidConfig } from '$lib/server/push/config';
 import { isAllowedPushEndpoint, parseEndpointBody } from '$lib/server/push/subscription';
@@ -53,16 +53,20 @@ export const POST: RequestHandler = async ({ request, locals, url }) => {
 	const sub = subs.data.find((s) => s.endpoint === endpoint);
 	if (!sub) return reply({ ok: false, reason: 'not_found' }, 404);
 	const now = Date.now();
-	if (last.data !== null && now - last.data < TEST_COOLDOWN_SEC * 1000) {
-		const wait = Math.max(1, Math.ceil((TEST_COOLDOWN_SEC * 1000 - (now - last.data)) / 1000));
-		return json(
+	const cooldown = (wait: number) =>
+		json(
 			{ ok: false, reason: 'cooldown', retry_after: wait },
 			{ status: 429, headers: { ...NO_STORE, 'retry-after': String(wait) } }
 		);
+	const lastT = last.data.t;
+	if (lastT !== null && now - lastT < TEST_COOLDOWN_SEC * 1000) {
+		return cooldown(Math.max(1, Math.ceil((TEST_COOLDOWN_SEC * 1000 - (now - lastT)) / 1000)));
 	}
-	// 보내기 전에 시각부터 남긴다. 못 남기면 보내지 않는다(쿨다운이 우회되지 않게)
-	const stamped = await savePushTestAt(repo, now);
+	// 보내기 전에 시각부터 차지한다(읽은 값과 같을 때만 바꾸는 조건부 쓰기, B5 리뷰 L-1).
+	// 병렬 요청은 1건만 차지하고 나머지는 방금 누가 보냈으므로 429. 못 남기면 보내지 않는다(쿨다운이 우회되지 않게)
+	const stamped = await claimPushTestAt(repo, last.data, now);
 	if (stamped.error) return reply({ ok: false, reason: 'error' }, 503);
+	if (!stamped.claimed) return cooldown(TEST_COOLDOWN_SEC);
 	const payload = JSON.stringify({
 		title: 'MO_WA 시험 알림',
 		body: '이 기기로 감시가·목표가 알림이 와요.',

@@ -193,7 +193,7 @@ function hasWarning(warnings: unknown, rule: string): boolean {
 }
 
 /** 실제로 쓴 성공 호출인지(R-FEED-30 요약이 dry_run=false). dry_run 성공은 도착이 아니다. */
-function isLiveOk(r: FeedAuditInput): boolean {
+export function isLiveOk(r: Pick<FeedAuditInput, 'result' | 'warnings'>): boolean {
 	if (r.result !== 'ok' || !Array.isArray(r.warnings)) return false;
 	return (r.warnings as AuditWarning[]).some(
 		(w) =>

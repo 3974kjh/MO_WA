@@ -114,13 +114,49 @@ export const saveAlertStateValue = (repo: RepoClient, value: Record<string, unkn
 
 /** 시험 알림 쿨다운 기록(app_settings 키 push_test_at, 값 {t: 밀리초}) — 사용자 세션으로 본인 행만 */
 export const PUSH_TEST_SETTING_KEY = 'push_test_at';
-export async function getPushTestAt(repo: RepoClient): Res<number | null> {
+/** 읽은 쿨다운 기록: t(밀리초, 없거나 깨졌으면 null)와 행 값 그대로(raw, 행이 없으면 null — 조건부 갱신의 비교값) */
+export type PushTestStamp = { t: number | null; raw: unknown };
+export async function getPushTestAt(repo: RepoClient): Res<PushTestStamp> {
 	const r = await getSettingValue(repo, PUSH_TEST_SETTING_KEY);
 	const t = (r.data as { t?: unknown } | null)?.t;
-	return { data: typeof t === 'number' && Number.isFinite(t) ? t : null, error: r.error };
+	return {
+		data: { t: typeof t === 'number' && Number.isFinite(t) ? t : null, raw: r.data },
+		error: r.error
+	};
 }
-export const savePushTestAt = (repo: RepoClient, t: number) =>
-	saveSettingValue(repo, PUSH_TEST_SETTING_KEY, { t });
+
+/**
+ * B5 리뷰 L-1(B4 이월): 시험 알림 쿨다운을 원자적으로 차지한다. DB 스키마·RPC 없이 기존 app_settings 한 행으로:
+ * - 행이 있으면 `update … where owner_id·key·value = 읽은 값`(비교 후 교체). 같은 값을 읽은 병렬 요청 중
+ *   Postgres 행 잠금 뒤 다시 확인한 조건을 통과하는 1건만 1행을 돌려받는다.
+ * - 행이 없으면 `insert … on conflict do nothing`. 먼저 넣은 1건만 1행을 돌려받는다.
+ * claimed=false면 다른 요청이 먼저 차지한 것(부르는 쪽은 429).
+ */
+export async function claimPushTestAt(
+	repo: RepoClient,
+	prev: PushTestStamp,
+	now: number
+): Promise<{ claimed: boolean; error: Error | null }> {
+	const value = { t: now };
+	if (prev.raw === null || prev.raw === undefined) {
+		const { data, error } = await fromRepo(repo, 'app_settings')
+			.upsert(
+				{ key: PUSH_TEST_SETTING_KEY, value: value as never },
+				{ onConflict: 'owner_id,key', ignoreDuplicates: true }
+			)
+			.select('key');
+		if (error) return { claimed: false, error: error as Error };
+		return { claimed: (data ?? []).length === 1, error: null };
+	}
+	let q = fromRepo(repo, 'app_settings')
+		.update({ value: value as never })
+		.eq('key', PUSH_TEST_SETTING_KEY)
+		.eq('value', JSON.stringify(prev.raw));
+	q = withOwnerFilter(q, requireOwnerId(repo));
+	const { data, error } = await q.select('key');
+	if (error) return { claimed: false, error: error as Error };
+	return { claimed: (data ?? []).length === 1, error: null };
+}
 
 /* ---------------------------------- 웹 푸시 구독 ---------------------------------- */
 

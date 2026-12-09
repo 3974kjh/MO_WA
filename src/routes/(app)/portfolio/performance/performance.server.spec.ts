@@ -4,6 +4,7 @@ const { repoFns } = vi.hoisted(() => ({
 	repoFns: {
 		listSellEntries: vi.fn(),
 		listUsdkrwOnDates: vi.fn(),
+		listEstimatedFxDates: vi.fn(),
 		listBenchRows: vi.fn()
 	}
 }));
@@ -45,6 +46,7 @@ beforeEach(() => {
 	vi.spyOn(console, 'error').mockImplementation(() => {});
 	repoFns.listSellEntries.mockResolvedValue({ data: [], error: null });
 	repoFns.listUsdkrwOnDates.mockResolvedValue({ data: new Map(), error: null });
+	repoFns.listEstimatedFxDates.mockResolvedValue({ data: new Set(), error: null });
 	repoFns.listBenchRows.mockResolvedValue({ data: [], error: null });
 });
 
@@ -101,5 +103,43 @@ describe('GET /portfolio/performance', () => {
 		expect(JSON.stringify(r.body)).not.toContain('secret');
 		repoFns.listBenchRows.mockRejectedValue(new Error('boom'));
 		expect((await call(ev('?part=bench'))).status).toBe(503);
+	});
+
+	it('B5 리뷰 M-1: 피드가 usdkrw를 추정으로 표시한 날의 달러 매도는 환산 불가', async () => {
+		repoFns.listSellEntries.mockResolvedValue({
+			data: [
+				sell({
+					id: 'sg',
+					ticker: 'SGOV',
+					currency: 'USD',
+					entry_date: '2026-12-09',
+					price: 101,
+					avg_price: 100,
+					qty: 10
+				})
+			],
+			error: null
+		});
+		repoFns.listUsdkrwOnDates.mockResolvedValue({
+			data: new Map([['2026-12-09', 1330]]),
+			error: null
+		});
+		repoFns.listEstimatedFxDates.mockResolvedValue({ data: new Set(['2026-12-09']), error: null });
+		const r = await call(ev('?part=realized'));
+		expect(repoFns.listEstimatedFxDates).toHaveBeenCalledWith({ ownerId: 'u-1' }, ['2026-12-09']);
+		expect(r.body.realized).toMatchObject({
+			totalKrw: 0,
+			noFx: 1,
+			estFx: 1,
+			usd: { pnl: 10, n: 1 }
+		});
+	});
+	it('B5 리뷰 M-1: 추정 여부를 못 읽으면 503(환산하지 않는 쪽으로 실패)', async () => {
+		repoFns.listSellEntries.mockResolvedValue({
+			data: [sell({ currency: 'USD', entry_date: '2026-12-09' })],
+			error: null
+		});
+		repoFns.listEstimatedFxDates.mockResolvedValue({ data: new Set(), error: new Error('x') });
+		expect((await call(ev('?part=realized'))).status).toBe(503);
 	});
 });

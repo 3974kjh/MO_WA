@@ -217,27 +217,50 @@
 	let priceOpen = $state(untrack(() => !!(v.price || v.qty)));
 
 	/* ---------- ④-2 매도 평균 단가(B5 실현손익의 원천) ---------- */
-	/** 지금 고른 통화와 맞는 보유 평균 단가(없으면 null) */
+	/** 지금 고른 종목·통화와 맞는 보유 평균 단가(없으면 null). 참고 자료가 아직 이전 종목 것이면 null */
 	let holdingAvg = $derived.by(() => {
-		const h = ref?.holding;
+		if (!ref || ref.instrument.id !== v.instrument_id) return null;
+		const h = ref.holding;
 		if (!h || h.status !== 'holding' || !(h.avg_price != null && h.avg_price > 0)) return null;
 		if (v.currency && h.currency !== v.currency) return null;
 		return h.avg_price;
 	});
+	/**
+	 * 화면이 넣은 평균 단가(문자열 그대로). B5 리뷰 M-2: 사용자가 손대지 않은 동안에는 종목·통화·구분이 바뀌면
+	 * 새 보유 평균 단가로 다시 넣거나 비운다. 사용자가 칸에 입력하면(avgTouched) 그 뒤로는 건드리지 않는다.
+	 */
+	let avgAuto = $state<string | null>(null);
 	let avgTouched = $state(false);
-	let avgNote = $state('');
 	const avgText = (n: number) => n.toLocaleString('ko-KR');
-	// 새 매도 일지는 보유 평균 단가를 기본값으로 넣는다(고치면 그 값을 쓴다). 기존 일지를 고칠 때는 저절로 넣지 않는다.
+	const avgLabel = (n: number) => (v.currency === 'USD' ? `$${avgText(n)}` : `${avgText(n)}원`);
+	let avgNote = $derived(
+		avgAuto !== null && v.avg_price === avgAuto
+			? `보유 평균 단가 ${avgLabel(Number(avgAuto))}을 넣었어요 · 바꿔도 돼요`
+			: ''
+	);
+	// 새 매도 일지는 보유 평균 단가를 기본값으로 넣는다. 기존 일지를 고칠 때는 [넣기]로 넣은 값만 따라 바뀐다.
 	$effect(() => {
-		if (item || kind !== 'sell' || avgTouched || v.avg_price !== '' || holdingAvg == null) return;
-		v.avg_price = String(holdingAvg);
-		avgNote = `보유 평균 단가 ${avgText(holdingAvg)}을 넣었어요 · 바꿔도 돼요`;
+		const want = kind === 'sell' ? holdingAvg : null;
+		const cur = v.avg_price;
+		untrack(() => {
+			if (avgTouched || (item && avgAuto === null)) return;
+			const isAuto = avgAuto !== null && cur === avgAuto;
+			if (!isAuto && cur !== '') return; // 처음부터 있던 값
+			if (want == null) {
+				if (isAuto) v.avg_price = '';
+				avgAuto = null;
+				return;
+			}
+			const next = String(want);
+			if (cur !== next) v.avg_price = next;
+			avgAuto = next;
+		});
 	});
 	function fillAvg() {
 		if (holdingAvg == null) return;
 		v.avg_price = String(holdingAvg);
-		avgTouched = true;
-		avgNote = `보유 평균 단가 ${avgText(holdingAvg)}을 넣었어요`;
+		avgAuto = v.avg_price;
+		avgTouched = false;
 	}
 
 	/* ---------- ⑥ 리포트 연결(추천 몇 개 중 하나) ---------- */
@@ -551,7 +574,7 @@
 									bind:value={v.avg_price}
 									oninput={() => {
 										avgTouched = true;
-										avgNote = '';
+										avgAuto = null;
 									}}
 									aria-invalid={issues.avg_price ? 'true' : undefined}
 									aria-describedby={described('avg_price')}
@@ -559,7 +582,7 @@
 							>
 							{#if holdingAvg != null && v.avg_price !== String(holdingAvg)}
 								<button type="button" class="avg-fill" onclick={fillAvg}
-									>보유 평균 단가 {avgText(holdingAvg)} 넣기</button
+									>보유 평균 단가 {avgLabel(holdingAvg)} 넣기</button
 								>
 							{/if}
 							{#if avgNote}<p class="noted" role="status">{avgNote}</p>{/if}

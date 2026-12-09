@@ -3,6 +3,8 @@
  * - 손익 = (매도가 − 평균 단가) × 수량. 세금·수수료는 넣지 않는다(정확한 값이 없음).
  * - 평균 단가가 없거나 값이 이상하면 그 매도는 계산에서 빼고 건수만 알린다(어림값을 쓰지 않는다).
  * - 달러 매도는 달러 손익을 그대로 보이고, 원화 환산은 **그 매도일에 확정된 usdkrw가 있을 때만** 한다. 없으면 환산 불가.
+ *   그날 피드가 usdkrw를 추정값으로 표시했으면(estFx) 값이 있어도 환산 불가(B5 리뷰 M-1, 추정 대체 없음).
+ * - 가격·수량·통화가 잘못된 매도는 계산에서 빼고 '제외' 건수(invalid)로 알린다(B5 리뷰 Nit).
  * - 승률 = 이익 매도(손익 > 0) 수 / 계산된 매도 수. 본전(0)은 이익으로 세지 않는다.
  */
 
@@ -18,8 +20,11 @@ export type SellInput = {
 	currency: string | null;
 };
 
-/** 그날(YYYY-MM-DD) 확정된 usdkrw. 없는 날은 키가 없다. */
+/** 그날(YYYY-MM-DD) 저장된 usdkrw. 없는 날은 키가 없다. */
 export type FxByDate = ReadonlyMap<string, number>;
+/** 피드 요약이 usdkrw를 추정값으로 표시한 날짜(값이 있어도 환산에 안 쓴다) */
+export type EstFxDates = ReadonlySet<string>;
+const NO_EST: EstFxDates = new Set();
 
 export type KrwState = 'krw' | 'converted' | 'no_fx' | 'no_avg';
 
@@ -70,8 +75,12 @@ export type RealizedSummary = {
 	totalKrw: number;
 	/** 달러 매도의 달러 손익 합과 건수 */
 	usd: { pnl: number; n: number };
-	/** 그날 usdkrw가 없어 원화로 못 바꾼 달러 매도 수 */
+	/** 그날 확정 usdkrw가 없어 원화로 못 바꾼 달러 매도 수(추정 환율인 날 포함) */
 	noFx: number;
+	/** noFx 중 그날 환율이 추정값이라 뺀 수 */
+	estFx: number;
+	/** 가격·수량·통화가 잘못돼 뺀 매도 수 */
+	invalid: number;
 	months: MonthBar[];
 	stocks: StockRow[];
 };
@@ -79,7 +88,11 @@ export type RealizedSummary = {
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const pos = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0;
 
-export function realizedTrade(s: SellInput, fx: FxByDate): RealizedTrade | null {
+export function realizedTrade(
+	s: SellInput,
+	fx: FxByDate,
+	estFx: EstFxDates = NO_EST
+): RealizedTrade | null {
 	const currency: 'KRW' | 'USD' | null =
 		s.currency === 'KRW' ? 'KRW' : s.currency === 'USD' ? 'USD' : null;
 	if (!currency) return null;
@@ -100,14 +113,18 @@ export function realizedTrade(s: SellInput, fx: FxByDate): RealizedTrade | null 
 	const pnl = r2((s.price - s.avg_price) * s.qty);
 	const pct = (s.price / s.avg_price - 1) * 100;
 	if (currency === 'KRW') return { ...base, avg: s.avg_price, pnl, pct, krw: pnl, krwState: 'krw' };
-	const rate = fx.get(s.entry_date);
+	const rate = estFx.has(s.entry_date) ? undefined : fx.get(s.entry_date);
 	if (!pos(rate)) return { ...base, avg: s.avg_price, pnl, pct, krw: null, krwState: 'no_fx' };
 	return { ...base, avg: s.avg_price, pnl, pct, krw: r2(pnl * rate), krwState: 'converted' };
 }
 
-export function summarizeRealized(sells: readonly SellInput[], fx: FxByDate): RealizedSummary {
-	const trades = sells
-		.map((s) => realizedTrade(s, fx))
+export function summarizeRealized(
+	sells: readonly SellInput[],
+	fx: FxByDate,
+	estFx: EstFxDates = NO_EST
+): RealizedSummary {
+	const all = sells.map((s) => realizedTrade(s, fx, estFx));
+	const trades = all
 		.filter((t): t is RealizedTrade => t !== null)
 		.sort((a, b) => (a.date === b.date ? (a.id < b.id ? -1 : 1) : a.date < b.date ? 1 : -1));
 	const counted = trades.filter((t) => t.pnl !== null);
@@ -155,6 +172,8 @@ export function summarizeRealized(sells: readonly SellInput[], fx: FxByDate): Re
 		totalKrw: r2(totalKrw),
 		usd: { pnl: r2(usdTrades.reduce((a, t) => a + (t.pnl ?? 0), 0)), n: usdTrades.length },
 		noFx: usdTrades.filter((t) => t.krwState === 'no_fx').length,
+		estFx: usdTrades.filter((t) => t.krwState === 'no_fx' && estFx.has(t.date)).length,
+		invalid: all.length - trades.length,
 		months: [...monthMap.values()].sort((a, b) => (a.month < b.month ? -1 : 1)),
 		stocks: [...stockMap.values()].sort(
 			(a, b) => Math.abs(b.krw) - Math.abs(a.krw) || (a.ticker < b.ticker ? -1 : 1)

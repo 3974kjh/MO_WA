@@ -15,6 +15,38 @@ const INST = [
 		market: 'KRX',
 		asset_type: 'stock',
 		archived: false
+	},
+	{
+		id: 'nv',
+		ticker: '035420',
+		name: 'NAVER',
+		market: 'KRX',
+		asset_type: 'stock',
+		archived: false
+	},
+	{
+		id: 'hx',
+		ticker: '000660',
+		name: 'SK하이닉스',
+		market: 'KRX',
+		asset_type: 'stock',
+		archived: false
+	},
+	{
+		id: 'gg',
+		ticker: 'GOOGL',
+		name: '알파벳',
+		market: 'NASDAQ',
+		asset_type: 'stock',
+		archived: false
+	},
+	{
+		id: 'nh',
+		ticker: '035720',
+		name: '카카오',
+		market: 'KRX',
+		asset_type: 'stock',
+		archived: false
 	}
 ];
 const REF = {
@@ -40,13 +72,33 @@ const REF = {
 	failed: []
 };
 
+/** B5 리뷰 M-2: 종목마다 다른 보유 평균 단가(카카오는 보유 없음) */
+const refFor = (id: string) => {
+	const meta: Record<string, [string, string, 'KRW' | 'USD', number | null]> = {
+		nv: ['035420', 'NAVER', 'KRW', 150_000],
+		hx: ['000660', 'SK하이닉스', 'KRW', 480_000],
+		gg: ['GOOGL', '알파벳', 'USD', 250],
+		nh: ['035720', '카카오', 'KRW', null]
+	};
+	const m = meta[id];
+	if (!m) return REF;
+	return {
+		...REF,
+		instrument: { id, ticker: m[0], name: m[1], currency: m[2] },
+		holding: m[3] == null ? null : { ...REF.holding, avg_price: m[3], currency: m[2] }
+	};
+};
+
 let posted: FormData | null = null;
 const realFetch = globalThis.fetch;
 beforeEach(() => {
 	posted = null;
 	globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 		const url = String(typeof input === 'string' || input instanceof URL ? input : input.url);
-		if (url.includes('/journal/ref')) return new Response(JSON.stringify(REF));
+		if (url.includes('/journal/ref')) {
+			const id = new URL(url, 'http://x').searchParams.get('i') ?? '';
+			return new Response(JSON.stringify(refFor(id)));
+		}
 		if (url.includes('/journal?/')) {
 			posted = init?.body as FormData;
 			return new Response(
@@ -152,7 +204,7 @@ describe('JournalForm 평균 단가(B5)', () => {
 	});
 
 	describe('새 매도 일지의 기본값', () => {
-		async function pickInstrument() {
+		async function pickInstrument(name = '삼성전자') {
 			const testid = 'journal-instrument';
 			(document.querySelector(`[data-testid="${testid}"]`) as HTMLButtonElement).click();
 			await vi.waitFor(() =>
@@ -162,7 +214,7 @@ describe('JournalForm 평균 단가(B5)', () => {
 			);
 			const opt = [
 				...document.querySelectorAll(`[data-testid="${testid}-sheet"] [role="radio"]`)
-			].find((o) => o.textContent?.includes('삼성전자')) as HTMLButtonElement;
+			].find((o) => o.textContent?.includes(name)) as HTMLButtonElement;
 			opt.click();
 			flushSync();
 			(document.querySelector('[data-testid="picker-apply"]') as HTMLButtonElement).click();
@@ -207,6 +259,71 @@ describe('JournalForm 평균 단가(B5)', () => {
 			await pickInstrument();
 			await new Promise((r) => setTimeout(r, 80));
 			expect(avgInput(container)!.value).toBe('');
+		});
+
+		it('B5 리뷰 M-2: 손대지 않은 기본값은 종목·통화를 바꾸면 다시 넣는다(035420 → 000660 → GOOGL)', async () => {
+			const { container } = render(JournalForm, props());
+			kindChip(container, 'sell').click();
+			flushSync();
+			const note = () => container.querySelector('[role="status"].noted')?.textContent ?? '';
+			await pickInstrument('NAVER');
+			await expect.poll(() => avgInput(container)!.value).toBe('150000');
+			expect(note()).toContain('150,000원');
+			await pickInstrument('SK하이닉스');
+			await expect.poll(() => avgInput(container)!.value).toBe('480000');
+			expect(note()).toContain('480,000원');
+			expect(note()).not.toContain('150,000');
+			// 달러 종목: 통화도 USD로 바뀌고 달러 평균 단가가 들어간다(원화 값이 남지 않는다)
+			await pickInstrument('알파벳');
+			await expect.poll(() => avgInput(container)!.value).toBe('250');
+			expect(note()).toContain('$250');
+			expect(note()).not.toContain('480,000');
+			expect(
+				container
+					.querySelector('[data-field="currency"] [data-value="USD"]')
+					?.getAttribute('aria-checked')
+			).toBe('true');
+		});
+
+		it('B5 리뷰 M-2: 보유가 없는 종목으로 바꾸면 기본값과 안내를 비운다', async () => {
+			const { container } = render(JournalForm, props());
+			kindChip(container, 'sell').click();
+			flushSync();
+			await pickInstrument('NAVER');
+			await expect.poll(() => avgInput(container)!.value).toBe('150000');
+			await pickInstrument('카카오');
+			await expect.poll(() => avgInput(container)!.value).toBe('');
+			expect(container.querySelector('[role="status"].noted')).toBeNull();
+			expect(container.querySelector('[data-rule="R-VAL-J09"]')).not.toBeNull();
+		});
+
+		it('B5 리뷰 M-2: 통화를 직접 달러로 바꾸면 원화 기본값을 비운다', async () => {
+			const { container } = render(JournalForm, props());
+			kindChip(container, 'sell').click();
+			flushSync();
+			await pickInstrument('NAVER');
+			await expect.poll(() => avgInput(container)!.value).toBe('150000');
+			container
+				.querySelector<HTMLButtonElement>('[data-field="currency"] [data-value="USD"]')!
+				.click();
+			flushSync();
+			await expect.poll(() => avgInput(container)!.value).toBe('');
+		});
+
+		it('B5 리뷰 M-2: 사용자가 고친 값은 종목을 바꿔도 그대로 둔다', async () => {
+			const { container } = render(JournalForm, props());
+			kindChip(container, 'sell').click();
+			flushSync();
+			await pickInstrument('NAVER');
+			await expect.poll(() => avgInput(container)!.value).toBe('150000');
+			const input = avgInput(container)!;
+			input.value = '149000';
+			input.dispatchEvent(new Event('input', { bubbles: true }));
+			flushSync();
+			expect(container.querySelector('[role="status"].noted')).toBeNull();
+			await pickInstrument('SK하이닉스');
+			await new Promise((r) => setTimeout(r, 80));
+			expect(avgInput(container)!.value).toBe('149000');
 		});
 	});
 });

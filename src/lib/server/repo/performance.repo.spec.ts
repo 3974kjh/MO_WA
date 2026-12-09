@@ -2,7 +2,15 @@
 import { createClient } from '@supabase/supabase-js';
 import { describe, expect, it } from 'vitest';
 import { forUser } from './client';
-import { listBenchRows, listSellEntries, listUsdkrwOnDates } from './performance.repo';
+import {
+	FX_DATES_PER_QUERY,
+	FX_NOTE_MAX_ROWS,
+	listBenchRows,
+	listEstimatedFxDates,
+	listSellEntries,
+	listUsdkrwOnDates,
+	noteWindows
+} from './performance.repo';
 
 const OWNER = '00000000-0000-4000-8000-0000000000aa';
 type Req = { method: string; table: string; params: URLSearchParams };
@@ -113,7 +121,7 @@ describe('listSellEntries', () => {
 });
 
 describe('listUsdkrwOnDates', () => {
-	it('날짜 범위로 한 번 읽고, 요청한 날짜 중 값이 있는 날만 맵에 넣는다', async () => {
+	it('매도가 있는 날짜만 in 목록으로 읽고(기간 전체를 자르지 않음), 값이 있는 날만 맵에 넣는다', async () => {
 		const { repo, requests } = stub({
 			market_indicators: [
 				{ as_of: '2026-12-03', value: '1410.5' },
@@ -126,13 +134,116 @@ describe('listUsdkrwOnDates', () => {
 		const q = requests[0]!;
 		expect(q.table).toBe('market_indicators');
 		expect(q.params.get('key')).toBe('eq.usdkrw');
-		expect(q.params.getAll('as_of').sort()).toEqual(['gte.2026-12-01', 'lte.2026-12-04']);
+		expect(q.params.get('as_of')).toBe('in.(2026-12-01,2026-12-03,2026-12-04)');
+		expect(q.params.get('limit')).toBe('3');
 		expect(owned(q)).toEqual(new Set([`eq.${OWNER}`]));
+	});
+	it('B5 리뷰 Nit: 날짜가 많으면 나눠 묻는다(긴 기간의 오래된 날짜도 빠지지 않음)', async () => {
+		const dates = Array.from({ length: 250 }, (_, i) =>
+			new Date(Date.UTC(2024, 0, 1) + i * 3 * 86_400_000).toISOString().slice(0, 10)
+		);
+		const { repo, requests } = stub({ market_indicators: [{ as_of: dates[0], value: 1300 }] });
+		const r = await listUsdkrwOnDates(repo, dates);
+		expect(requests).toHaveLength(Math.ceil(250 / FX_DATES_PER_QUERY));
+		expect(r.data.get(dates[0]!)).toBe(1300);
+		const asked = requests.flatMap((q) => q.params.get('as_of')!.slice(4, -1).split(','));
+		expect(new Set(asked)).toEqual(new Set(dates));
 	});
 	it('날짜가 없으면 읽지 않는다', async () => {
 		const { repo, requests } = stub({});
 		expect((await listUsdkrwOnDates(repo, [])).data.size).toBe(0);
 		expect(requests).toHaveLength(0);
+	});
+});
+
+const note = (feed_date: string, fb: Array<{ k: string; q: string }>, live = true) => [
+	{ rule: 'R-FEED-30', message: `dry_run=${live ? 'false' : 'true'} ...` },
+	{
+		rule: 'R-FEED-36',
+		message: JSON.stringify({ v: 1, feed_date, feed_id: 'f', prices: 1, inds: 1, fb, notes: [] })
+	}
+];
+
+describe('B5 리뷰 M-1 — listEstimatedFxDates', () => {
+	it('피드 요약이 usdkrw를 추정으로 표시한 날만 돌려준다(최신 요약 우선·dry_run 제외)', async () => {
+		const { repo, requests } = stub({
+			mcp_audit_log: [
+				// 12-09: 추정으로 보냄
+				{
+					created_at: '2026-12-09T09:00:00Z',
+					result: 'ok',
+					warnings: note('2026-12-09', [{ k: 'usdkrw', q: 'estimated' }])
+				},
+				// 12-08: 처음엔 추정, 다시 보내 확정 → 확정
+				{
+					created_at: '2026-12-08T12:00:00Z',
+					result: 'ok',
+					warnings: note('2026-12-08', [])
+				},
+				{
+					created_at: '2026-12-08T09:00:00Z',
+					result: 'ok',
+					warnings: note('2026-12-08', [{ k: 'usdkrw', q: 'estimated' }])
+				},
+				// 12-05: dry_run만 추정 → 무시
+				{
+					created_at: '2026-12-05T09:00:00Z',
+					result: 'ok',
+					warnings: note('2026-12-05', [{ k: 'usdkrw', q: 'estimated' }], false)
+				},
+				// 12-04: 다른 지표만 추정 → 확정
+				{
+					created_at: '2026-12-04T09:00:00Z',
+					result: 'ok',
+					warnings: note('2026-12-04', [{ k: 'kospi', q: 'estimated' }])
+				}
+			]
+		});
+		const r = await listEstimatedFxDates(repo, [
+			'2026-12-09',
+			'2026-12-08',
+			'2026-12-05',
+			'2026-12-04'
+		]);
+		expect(r.error).toBeNull();
+		expect([...r.data]).toEqual(['2026-12-09']);
+		const q = requests[0]!;
+		expect(q.method).toBe('GET');
+		expect(q.table).toBe('mcp_audit_log');
+		expect(q.params.get('tool')).toBe('eq.submit_daily_market_feed');
+		expect(q.params.get('result')).toBe('eq.ok');
+		expect(owned(q)).toEqual(new Set([`eq.${OWNER}`]));
+	});
+	it('읽기 실패·조회가 꽉 차면(잘렸을 수 있음) error', async () => {
+		expect(
+			(await listEstimatedFxDates(stub({ mcp_audit_log: { status: 500 } }).repo, ['2026-12-09']))
+				.error
+		).not.toBeNull();
+		const full = Array.from({ length: FX_NOTE_MAX_ROWS }, () => ({
+			created_at: '2026-12-09T09:00:00Z',
+			result: 'ok',
+			warnings: []
+		}));
+		expect(
+			(await listEstimatedFxDates(stub({ mcp_audit_log: full }).repo, ['2026-12-09'])).error
+		).not.toBeNull();
+	});
+	it('날짜가 없으면 읽지 않는다', async () => {
+		const { repo, requests } = stub({});
+		expect((await listEstimatedFxDates(repo, [])).data.size).toBe(0);
+		expect(requests).toHaveLength(0);
+	});
+	it('창: 매도일 하루 전부터 열흘 뒤까지, 겹치면 합치고 31일씩 자른다', () => {
+		const w = noteWindows(['2026-12-09', '2026-12-01', '2026-03-01']);
+		expect(w).toHaveLength(2);
+		expect(new Date(w[1]![0]).toISOString()).toBe('2026-11-29T15:00:00.000Z');
+		expect(new Date(w[1]![1]).toISOString()).toBe('2026-12-19T15:00:00.000Z');
+		const long = noteWindows(
+			Array.from({ length: 60 }, (_, i) =>
+				new Date(Date.UTC(2026, 0, 1) + i * 86_400_000).toISOString().slice(0, 10)
+			)
+		);
+		for (const [a, b] of long) expect(b - a).toBeLessThanOrEqual(31 * 86_400_000);
 	});
 });
 

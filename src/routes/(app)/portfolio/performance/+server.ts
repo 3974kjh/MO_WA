@@ -4,6 +4,7 @@ import { forUser } from '$lib/server/repo';
 import { requireUser } from '$lib/server/web/requireUser';
 import {
 	listBenchRows,
+	listEstimatedFxDates,
 	listSellEntries,
 	listUsdkrwOnDates
 } from '$lib/server/repo/performance.repo';
@@ -55,12 +56,16 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 		const usdDates = [
 			...new Set(sells.data.filter((s) => s.currency === 'USD').map((s) => s.entry_date))
 		];
-		const fx = await listUsdkrwOnDates(repo, usdDates);
-		if (fx.error) {
+		// B5 리뷰 M-1: 환율 값과 그날 추정 표시를 같이 읽는다. 추정 여부를 못 읽으면 환산하지 않는 쪽으로 실패(503)
+		const [fx, est] = await Promise.all([
+			listUsdkrwOnDates(repo, usdDates),
+			listEstimatedFxDates(repo, usdDates)
+		]);
+		if (fx.error || est.error) {
 			console.error('[performance] fx read failed');
 			return fail();
 		}
-		const { trades: _trades, ...rest } = summarizeRealized(sells.data, fx.data);
+		const { trades: _trades, ...rest } = summarizeRealized(sells.data, fx.data, est.data);
 		void _trades;
 		const realized: RealizedPayload = { ...rest, months: rest.months.slice(-MONTHS_MAX) };
 		return json({ ok: true, part, realized } satisfies PerformanceReply, { headers: HEADERS });

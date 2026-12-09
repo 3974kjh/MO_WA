@@ -8,7 +8,7 @@ const { repoFns, envState, sendPush } = vi.hoisted(() => ({
 		deletePushSubscriptionByEndpoint: vi.fn(),
 		deletePushSubscriptionsByIds: vi.fn(async () => ({ error: null })),
 		getPushTestAt: vi.fn(),
-		savePushTestAt: vi.fn()
+		claimPushTestAt: vi.fn()
 	},
 	envState: {} as Record<string, string | undefined>,
 	sendPush: vi.fn()
@@ -60,8 +60,8 @@ beforeEach(() => {
 	repoFns.listPushSubscriptions.mockResolvedValue({ data: [], missing: false, error: null });
 	repoFns.upsertPushSubscription.mockResolvedValue({ error: null, missing: false });
 	repoFns.deletePushSubscriptionByEndpoint.mockResolvedValue({ error: null, missing: false });
-	repoFns.getPushTestAt.mockResolvedValue({ data: null, error: null });
-	repoFns.savePushTestAt.mockResolvedValue({ error: null });
+	repoFns.getPushTestAt.mockResolvedValue({ data: { t: null, raw: null }, error: null });
+	repoFns.claimPushTestAt.mockResolvedValue({ claimed: true, error: null });
 });
 
 describe('POST /settings/push (구독 저장)', () => {
@@ -214,15 +214,17 @@ describe('B4 리뷰 L-1 — 시험 알림 쿨다운', () => {
 			ok: true
 		});
 	});
-	it('첫 호출은 보내고 시각을 남긴다', async () => {
+	it('첫 호출은 보내고 시각을 남긴다(읽은 값과 비교해 차지)', async () => {
 		const res = await TEST(ev('POST', { endpoint: EP }));
 		expect(res.status).toBe(200);
-		expect(repoFns.savePushTestAt).toHaveBeenCalledTimes(1);
-		expect(typeof repoFns.savePushTestAt.mock.calls[0]![1]).toBe('number');
+		expect(repoFns.claimPushTestAt).toHaveBeenCalledTimes(1);
+		expect(repoFns.claimPushTestAt.mock.calls[0]![1]).toEqual({ t: null, raw: null });
+		expect(typeof repoFns.claimPushTestAt.mock.calls[0]![2]).toBe('number');
 		expect(sendPush).toHaveBeenCalledTimes(1);
 	});
 	it('30초 안에 다시 부르면 429 + retry_after, 보내지도 시각을 덮어쓰지도 않는다', async () => {
-		repoFns.getPushTestAt.mockResolvedValue({ data: Date.now() - 5_000, error: null });
+		const t = Date.now() - 5_000;
+		repoFns.getPushTestAt.mockResolvedValue({ data: { t, raw: { t } }, error: null });
 		const res = await TEST(ev('POST', { endpoint: EP }));
 		expect(res.status).toBe(429);
 		const j = (await res.json()) as { reason: string; retry_after: number };
@@ -232,18 +234,56 @@ describe('B4 리뷰 L-1 — 시험 알림 쿨다운', () => {
 		expect(res.headers.get('retry-after')).toBe(String(j.retry_after));
 		expect(res.headers.get('cache-control')).toContain('no-store');
 		expect(sendPush).not.toHaveBeenCalled();
-		expect(repoFns.savePushTestAt).not.toHaveBeenCalled();
+		expect(repoFns.claimPushTestAt).not.toHaveBeenCalled();
 	});
 	it('30초가 지나면 다시 보낸다', async () => {
-		repoFns.getPushTestAt.mockResolvedValue({ data: Date.now() - 31_000, error: null });
+		const t = Date.now() - 31_000;
+		repoFns.getPushTestAt.mockResolvedValue({ data: { t, raw: { t } }, error: null });
 		expect((await TEST(ev('POST', { endpoint: EP }))).status).toBe(200);
 	});
 	it('시각을 못 읽거나 못 남기면 보내지 않는다(쿨다운 우회 방지)', async () => {
-		repoFns.getPushTestAt.mockResolvedValue({ data: null, error: new Error('x') });
+		repoFns.getPushTestAt.mockResolvedValue({
+			data: { t: null, raw: null },
+			error: new Error('x')
+		});
 		expect((await TEST(ev('POST', { endpoint: EP }))).status).toBe(503);
-		repoFns.getPushTestAt.mockResolvedValue({ data: null, error: null });
-		repoFns.savePushTestAt.mockResolvedValue({ error: new Error('x') });
+		repoFns.getPushTestAt.mockResolvedValue({ data: { t: null, raw: null }, error: null });
+		repoFns.claimPushTestAt.mockResolvedValue({ claimed: false, error: new Error('x') });
 		expect((await TEST(ev('POST', { endpoint: EP }))).status).toBe(503);
 		expect(sendPush).not.toHaveBeenCalled();
+	});
+	it('B5 리뷰 L-1: 다른 요청이 먼저 차지했으면(조건부 갱신 0행) 429, 보내지 않는다', async () => {
+		repoFns.claimPushTestAt.mockResolvedValue({ claimed: false, error: null });
+		const res = await TEST(ev('POST', { endpoint: EP }));
+		expect(res.status).toBe(429);
+		expect(res.headers.get('retry-after')).toBe('30');
+		expect(sendPush).not.toHaveBeenCalled();
+	});
+	it('B5 리뷰 L-1: 쿨다운이 끝난 직후 병렬 10회 → 1건만 보낸다(비교 후 교체 한 행)', async () => {
+		// app_settings 한 행 흉내: 읽기는 모두 같은 옛 값을 보고, 교체는 값이 읽은 것과 같을 때만 성공(행 잠금 뒤 재확인과 같은 결과)
+		const old = Date.now() - 31_000;
+		let row: unknown = { t: old };
+		const tick = () => new Promise((r) => setTimeout(r, Math.random() * 5));
+		repoFns.getPushTestAt.mockImplementation(async () => {
+			const raw = row;
+			await tick();
+			return { data: { t: (raw as { t: number }).t, raw }, error: null };
+		});
+		repoFns.claimPushTestAt.mockImplementation(
+			async (_repo: unknown, prev: { raw: unknown }, now: number) => {
+				await tick();
+				if (JSON.stringify(row) !== JSON.stringify(prev.raw))
+					return { claimed: false, error: null };
+				row = { t: now + Math.random() };
+				return { claimed: true, error: null };
+			}
+		);
+		const res = await Promise.all(
+			Array.from({ length: 10 }, () => TEST(ev('POST', { endpoint: EP })))
+		);
+		const codes = res.map((r) => r.status).sort();
+		expect(codes.filter((c) => c === 200)).toHaveLength(1);
+		expect(codes.filter((c) => c === 429)).toHaveLength(9);
+		expect(sendPush).toHaveBeenCalledTimes(1);
 	});
 });

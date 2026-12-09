@@ -30,6 +30,8 @@
 
 	const STOCK_ROWS_MAX = 20;
 	const dir = (v: number) => (Math.round(v) > 0 ? 'up' : Math.round(v) < 0 ? 'down' : 'flat');
+	/** 달러는 센트 단위로 본다($0.50 미만 손익도 부호와 같은 색, B5 리뷰 Nit) */
+	const dirUsd = (v: number) => dir(v * 100);
 	const won = (v: number) => {
 		const f = formatWon(v, { plus: true });
 		return f.text + f.unit;
@@ -39,6 +41,13 @@
 	let r = $derived(phase.s === 'done' ? phase.r : null);
 	let bars = $derived((r?.months ?? []).map((m) => ({ label: monthLabel(m.month), value: m.krw })));
 	let empty = $derived(!!r && r.counted === 0);
+	/** 승률 줄: "1승 1패 · 이익 매도 / 전체 2건"(가운뎃점 앞뒤 공백을 문자열로 고정, B5 리뷰 Nit) */
+	let winLine = $derived(
+		r
+			? `${r.wins}승 ${r.counted - r.wins}패` +
+					(r.counted > 0 ? ` · 이익 매도 / 전체 ${r.counted}건` : '')
+			: ''
+	);
 </script>
 
 <div class="rz" data-testid="realized-pnl">
@@ -53,7 +62,8 @@
 			<b>매도 일지가 쌓이면 보여요</b>
 			<span
 				>매도 일지에 평균 단가를 적어 두면 실현손익과 승률을 계산해요.{#if r.missingAvg > 0}
-					지금은 평균 단가가 없는 매도 {r.missingAvg}건이 있어요.{/if}</span
+					지금은 평균 단가가 없는 매도 {r.missingAvg}건이 있어요.{/if}{#if r.invalid > 0}
+					가격·수량·통화가 맞지 않는 매도 {r.invalid}건은 제외했어요.{/if}</span
 			>
 		</div>
 	{:else if r}
@@ -67,15 +77,12 @@
 			<div class="m">
 				<span class="lbl">승률</span>
 				<b class="big num">{r.winRate == null ? '—' : `${Math.round(r.winRate * 100)}%`}</b>
-				<span class="sub"
-					>{r.wins}승 {r.counted - r.wins}패{#if r.counted > 0}
-						· 이익 매도 / 전체 {r.counted}건{/if}</span
-				>
+				<span class="sub" data-testid="win-line">{winLine}</span>
 			</div>
 			{#if r.usd.n > 0}
 				<div class="m">
 					<span class="lbl">달러 매도 손익</span>
-					<b class="big num mw-{dir(r.usd.pnl)}">{usd(r.usd.pnl)}</b>
+					<b class="big num mw-{dirUsd(r.usd.pnl)}">{usd(r.usd.pnl)}</b>
 					<span class="sub">{r.usd.n}건{r.noFx > 0 ? ` · ${r.noFx}건은 원화 환산 불가` : ''}</span>
 				</div>
 			{/if}
@@ -117,7 +124,7 @@
 								<td class="r num">
 									{#if s.n - s.noFx > 0}<span class="mw-{dir(s.krw)}">{won(s.krw)}</span>{/if}
 									{#if s.usdN > 0}
-										<span class="usd mw-{dir(s.usd)}">달러 {usd(s.usd)}</span>
+										<span class="usd mw-{dirUsd(s.usd)}">달러 {usd(s.usd)}</span>
 										{#if s.noFx > 0}<span class="nofx">환산 불가 {s.noFx}건</span>{/if}
 									{/if}
 								</td>
@@ -135,6 +142,8 @@
 			매도 일지의 평균 단가 기준이에요. 세금·수수료는 빼지 않았어요.
 			{#if r.missingAvg > 0}평균 단가가 없는 매도 {r.missingAvg}건은 계산에서 뺐어요.{/if}
 			{#if r.noFx > 0}달러 매도 중 그날 확정 환율이 없는 {r.noFx}건은 원화 합계에 넣지 않았어요.{/if}
+			{#if r.estFx > 0}(그중 {r.estFx}건은 그날 환율이 추정값이었어요.){/if}
+			{#if r.invalid > 0}가격·수량·통화가 맞지 않는 매도 {r.invalid}건은 제외했어요.{/if}
 		</p>
 	{/if}
 </div>
