@@ -17,6 +17,7 @@
 	import { page } from '$app/state';
 	import { onMount, untrack } from 'svelte';
 	import { lazyImport, notifyChunkFailed } from '$lib/lazyImport';
+	import LoadingShimmer from '$lib/components/ui/LoadingShimmer.svelte';
 	import { idleImport } from '$lib/lazy';
 	import { MediaQuery } from 'svelte/reactivity';
 	import Banner from '$lib/components/ui/Banner.svelte';
@@ -633,6 +634,13 @@
 				wide={formWide}
 			/>
 		{/key}
+	{:else if formOpen}
+		<!-- L-2: 폼 청크가 오기 전에 빈 시트로 보이지 않게 폼 모양 뼈대를 보인다(저장은 그동안 막힘) -->
+		<div class="form-skel" data-testid="journal-form-skeleton">
+			<LoadingShimmer height="56px" label="일지 화면 불러오는 중" />
+			<LoadingShimmer height="56px" label="일지 화면 불러오는 중" />
+			<LoadingShimmer height="120px" label="일지 화면 불러오는 중" />
+		</div>
 	{/if}
 	{#snippet footer()}
 		<!-- 취소·저장은 공통 셸 꼬리(본문만 스크롤, 꼬리 고정). 저장은 form 속성으로 본문의 폼을 보낸다. -->
@@ -643,6 +651,7 @@
 			type="submit"
 			form={FORM_ID}
 			class="btn-primary-m btn preset-filled-brand"
+			disabled={!FormView}
 			aria-disabled={formBusy ? 'true' : undefined}>{formItem ? '수정 저장' : '저장'}</button
 		>
 	{/snippet}
@@ -675,6 +684,12 @@
 </Sheet>
 
 <style>
+	.form-skel {
+		display: flex;
+		flex-direction: column;
+		gap: 16px;
+		padding: 4px 0;
+	}
 	.toolbar {
 		display: flex;
 		flex-direction: column;

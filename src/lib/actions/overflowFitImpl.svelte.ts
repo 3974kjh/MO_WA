@@ -15,6 +15,9 @@ import {
 	type FitResult
 } from '$lib/components/ui/overflowChips';
 import type { PanelProps } from '$lib/components/ui/OverflowPanel.svelte';
+import { lazyImport, notifyChunkFailed } from '$lib/lazyImport';
+
+const panelChunk = lazyImport(() => import('$lib/components/ui/OverflowPanel.svelte'));
 
 export interface FitOpts {
 	/** 칩 줄: 항목(첫 항목 = 기본값). 없으면 태그 줄 */
@@ -194,10 +197,16 @@ export function overflowFit(node: HTMLElement, initial: FitOpts) {
 	async function toggle() {
 		if (ps.open) return close();
 		ps.mode = matchMedia('(min-width: 640px)').matches ? 'pop' : 'sheet';
-		Panel ??= (await import('$lib/components/ui/OverflowPanel.svelte')).default;
+		try {
+			// 누른 사람이 기다리는 일이라 사용자 호출로 로드한다: 옛 배포(404)면 한 번 새로고침, 아니면 안내
+			Panel ??= (await panelChunk.load()).default;
+		} catch {
+			notifyChunkFailed('목록을 불러오지 못했어요');
+			return;
+		}
 		setOpen(true);
 	}
-	const loadPanel = () => void import('$lib/components/ui/OverflowPanel.svelte');
+	const loadPanel = () => void panelChunk.load({ silent: true }).catch(() => {});
 	if (!tagMode) {
 		more.addEventListener('click', toggle);
 		more.addEventListener('pointerenter', loadPanel);

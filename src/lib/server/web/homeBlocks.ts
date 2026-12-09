@@ -11,6 +11,7 @@ import {
 import {
 	countHomeQueue,
 	forUser,
+	getPortfolioTrendPointOn,
 	isAssetTrendRecordingOn,
 	listPortfolioTrend,
 	recordPortfolioTrendPoint,
@@ -37,6 +38,7 @@ import {
 } from '$lib/dashboard/home';
 import {
 	kstToday,
+	SNAPSHOT_SOURCE_FEED,
 	snapshotToRecord,
 	withToday,
 	type HomeTrendBlock,
@@ -187,6 +189,7 @@ export async function loadSeriesBlock(repo: RepoClient): Promise<HomeSeriesBlock
 /**
  * t500 전체 자산 추이. portfolio_snapshots에 실제로 남은 날만 싣는다(추정·채우기 없음).
  * valuationP가 있고 기록 스위치가 켜져 있으면, 모든 보유 종목 평가금액이 계산될 때만 오늘(KST) 1행을 기록한다.
+ * 단, 시세 피드(B1)가 오늘 행을 이미 남겼으면 쓰지 않는다 — 이 홈 기록은 피드가 안 온 날의 백업이다.
  * 기록 실패는 서버 로그에만 남기고 읽은 기록은 그대로 보인다. [다시 시도] 경로는 valuationP 없이 읽기만.
  */
 export async function loadTrendBlock(
@@ -210,6 +213,10 @@ export async function loadTrendBlock(
 		const today = kstToday();
 		const row = snapshotToRecord(valuation.data, today, points);
 		if (row) {
+			// B1: 시세 피드가 이미 오늘 행을 남겼으면 그 값이 우선이다(홈 기록은 피드가 안 온 날의 백업).
+			const feedRow = await getPortfolioTrendPointOn(repo, today);
+			if (feedRow.data?.source === SNAPSHOT_SOURCE_FEED)
+				return { points, recording, trendError: null };
 			const res = await recordPortfolioTrendPoint(repo, row);
 			if (res.error) publicListError('home.trend.record', res.error, INFO_LOAD_ERROR);
 			else points = withToday(points, { as_of: row.as_of, total: row.total_value });

@@ -5,6 +5,7 @@ type AnyFn = (...args: unknown[]) => Promise<unknown>;
 const repo = vi.hoisted(() => ({
 	forUser: vi.fn(() => ({})),
 	listPortfolioTrend: vi.fn<AnyFn>(),
+	getPortfolioTrendPointOn: vi.fn<AnyFn>(),
 	isAssetTrendRecordingOn: vi.fn<AnyFn>(),
 	recordPortfolioTrendPoint: vi.fn<AnyFn>()
 }));
@@ -31,6 +32,7 @@ beforeEach(() => {
 		error: null
 	});
 	repo.recordPortfolioTrendPoint.mockResolvedValue({ error: null });
+	repo.getPortfolioTrendPointOn.mockResolvedValue({ data: null, error: null });
 });
 
 describe('loadTrendBlock', () => {
@@ -53,6 +55,27 @@ describe('loadTrendBlock', () => {
 		expect(row.as_of).toBe(kstToday());
 		expect(b.points.at(-1)).toEqual({ as_of: kstToday(), total: 5_000_000 });
 		expect(b.recording).toBe(true);
+	});
+
+	it('B1: leaves today alone when the market feed already recorded it', async () => {
+		repo.isAssetTrendRecordingOn.mockResolvedValue(true);
+		repo.getPortfolioTrendPointOn.mockResolvedValue({
+			data: { total: 4_999_000, source: 'mcp_feed' },
+			error: null
+		});
+		const b = await loadTrendBlock(R, Promise.resolve(complete));
+		expect(repo.recordPortfolioTrendPoint).not.toHaveBeenCalled();
+		expect(b.points).toEqual([{ as_of: '2026-12-01', total: 4_000_000 }]);
+	});
+
+	it('B1: still writes when today only has a home-view row (backup path)', async () => {
+		repo.isAssetTrendRecordingOn.mockResolvedValue(true);
+		repo.getPortfolioTrendPointOn.mockResolvedValue({
+			data: { total: 1, source: 'web_home_view' },
+			error: null
+		});
+		await loadTrendBlock(R, Promise.resolve(complete));
+		expect(repo.recordPortfolioTrendPoint).toHaveBeenCalledTimes(1);
 	});
 
 	it('does not write a partial total', async () => {

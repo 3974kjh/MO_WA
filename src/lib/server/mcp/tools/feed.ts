@@ -36,6 +36,7 @@ import {
 	previousTradingDay,
 	type MarketCalendarId
 } from '../marketCalendar';
+import { recordFeedSnapshot, type FeedSnapshotOutcome } from '$lib/server/web/portfolioSnapshot';
 import { filterToolsByScopes } from '../scopes';
 import type { McpAffectedId, McpRuleIssue } from '../types';
 import { dbErrorToMcpToolError, unwrapDb } from './db-error';
@@ -146,7 +147,8 @@ export const FEED_RULES = {
 	auditIntent: 'R-FEED-31',
 	auditFailed: 'R-FEED-32',
 	partialWrite: 'R-FEED-33',
-	conflict: 'R-FEED-34'
+	conflict: 'R-FEED-34',
+	snapshotFailed: 'R-FEED-35'
 } as const;
 
 /* ----------------------------------------------------------------------------------------- */
@@ -1307,6 +1309,26 @@ function writeFailure(
 	return out;
 }
 
+/**
+ * 추정값(전날 값 반복 등)으로 보내진 종목의 instrument id 집합.
+ * 지금 피드 계약에는 대체값·추정값을 구분하는 칸이 없어 항상 비어 있다(모든 값은 기록 대상).
+ * 계약에 표시 칸(예: 항목별 quality)이 생기면 여기서만 채우면 자산 기록이 그 종목을 가진 날을 건너뛴다.
+ */
+export function estimatedFeedInstrumentIds(
+	args: { prices?: ReadonlyArray<{ ticker: string }> },
+	instruments: readonly InstrumentRow[]
+): ReadonlySet<string> {
+	void args;
+	void instruments;
+	return new Set<string>();
+}
+
+const snapshotView = (s: FeedSnapshotOutcome) => ({
+	as_of: s.as_of,
+	recorded: s.recorded,
+	reason: s.reason
+});
+
 export async function submitDailyMarketFeedHandler(
 	input: ToolHandlerInput
 ): Promise<ToolHandlerOutcome> {
@@ -1519,11 +1541,27 @@ export async function submitDailyMarketFeedHandler(
 		);
 	}
 
+	// B1: 피드가 끝난 뒤 그날(feed_date) 총 평가금액 1행을 남긴다. 실패해도 위 피드 쓰기는 그대로 성공이다.
+	const snapshot = await recordFeedSnapshot(repo, {
+		asOf: args.feed_date,
+		feedId: args.feed_id,
+		estimatedInstrumentIds: estimatedFeedInstrumentIds(args, feedInstruments)
+	});
+	if (snapshot.recorded)
+		affected.push({ table: 'portfolio_snapshots', id: `KRW:${snapshot.as_of}` });
+	if (snapshot.reason === 'error') {
+		outcomeNotes.push({
+			rule: FEED_RULES.snapshotFailed,
+			message: `portfolio snapshot for ${snapshot.as_of} was not recorded (feed itself succeeded); the home page records it as a backup`
+		});
+	}
+
 	return {
 		data: {
 			dry_run: false,
 			feed_id: args.feed_id,
 			feed_date: args.feed_date,
+			snapshot: snapshotView(snapshot),
 			inserted: inserts,
 			updated: updates,
 			unchanged: plan.unchanged,

@@ -74,10 +74,13 @@
 		max-height: 40px;
 		overflow: hidden;
 	}
-	/* 저널 GET 폼: JS 전에도 끝까지 닿게 가로 밀기(스크롤바 숨김) */
-	.oc[data-fallback='scroll'] .oc-row {
+	/* 저널 GET 폼: JS 전에도 끝까지 닿게 가로 밀기(스크롤바 숨김).
+	   L-1: 폭 측정 청크가 끝내 안 오면(data-fit-failed, 액션이 붙임) 같은 모양으로 모든 칩에 닿게 한다 */
+	.oc[data-fallback='scroll'] .oc-row,
+	.oc :global(.oc-row[data-fit-failed]) {
 		flex-wrap: nowrap;
 		overflow-x: auto;
+		max-height: none;
 		scrollbar-width: none;
 	}
 </style>

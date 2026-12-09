@@ -51,3 +51,31 @@ export async function recordPortfolioTrendPoint(
 	const res = await upsertPortfolioSnapshot(repo, { ...row, currency: 'KRW' });
 	return { error: res.error };
 }
+
+/** 한 날짜의 기록 1행(합계와 출처). 없거나 못 읽으면 null(쓰는 쪽은 "없음"으로 보고 진행하되 upsert라 안전). */
+export async function getPortfolioTrendPointOn(
+	repo: RepoClient,
+	asOf: string
+): Promise<{ data: { total: number; source: string | null } | null; error: Error | null }> {
+	const ownerId = requireOwnerId(repo);
+	let q = fromRepo(repo, 'portfolio_snapshots')
+		.select('total_value, extra')
+		.eq('currency', 'KRW')
+		.eq('as_of', asOf)
+		.limit(1);
+	q = withOwnerFilter(q, ownerId);
+	const { data, error } = await q.maybeSingle();
+	if (error) return { data: null, error: error as Error };
+	if (!data) return { data: null, error: null };
+	const row = data as { total_value: unknown; extra: unknown };
+	const total = row.total_value == null ? NaN : Number(row.total_value);
+	const extra =
+		row.extra && typeof row.extra === 'object' ? (row.extra as Record<string, unknown>) : {};
+	return {
+		data: {
+			total: Number.isFinite(total) ? total : 0,
+			source: typeof extra.source === 'string' ? extra.source : null
+		},
+		error: null
+	};
+}

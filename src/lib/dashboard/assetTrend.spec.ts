@@ -8,6 +8,7 @@ import {
 	periodStart,
 	sliceTrend,
 	snapshotToRecord,
+	holdingsFingerprint,
 	toTrendPoints,
 	trendStats,
 	withToday,
@@ -114,6 +115,32 @@ describe('assetTrend', () => {
 	it('snapshotToRecord skips an unchanged same-day value', () => {
 		expect(snapshotToRecord(val(), '2026-12-06', pts([['2026-12-06', 1_234_567.89]]))).toBeNull();
 		expect(snapshotToRecord(val(), '2026-12-06', pts([['2026-12-06', 1_000]]))).not.toBeNull();
+	});
+
+	it('B1: meta sets source and feed_id; default stays the home view', () => {
+		expect(snapshotToRecord(val(), '2026-12-09', [])!.extra).toMatchObject({
+			source: 'web_home_view'
+		});
+		const feed = snapshotToRecord(val(), '2026-12-09', [], {
+			source: 'mcp_feed',
+			feed_id: 'fm-20261209-1'
+		})!;
+		expect(feed.extra).toMatchObject({ source: 'mcp_feed', feed_id: 'fm-20261209-1' });
+	});
+
+	it('B1: holdingsFingerprint is order-independent, changes with quantity, and needs id+qty', () => {
+		const a = [
+			{ id: 'p1', qty: 3, valueKrw: 1, latestAsOf: null },
+			{ id: 'p2', qty: 5, valueKrw: 1, latestAsOf: null }
+		];
+		const fp = holdingsFingerprint(a)!;
+		expect(fp).toMatch(/^[0-9a-f]{8}$/);
+		expect(holdingsFingerprint([...a].reverse())).toBe(fp);
+		expect(holdingsFingerprint([{ ...a[0]!, qty: 4 }, a[1]!])).not.toBe(fp);
+		expect(holdingsFingerprint([{ valueKrw: 1, latestAsOf: null }])).toBeNull();
+		expect(holdingsFingerprint([])).toBeNull();
+		// ids never appear in the stored value
+		expect(fp).not.toContain('p1');
 	});
 
 	it('withToday replaces the same day', () => {

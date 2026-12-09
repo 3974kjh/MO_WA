@@ -110,8 +110,42 @@ export type ValuationLike = {
 	totalKrw: number | null;
 	usdkrw: number | null;
 	usdkrwAsOf: string | null;
-	positions: ReadonlyArray<{ valueKrw: number | null; latestAsOf: string | null }>;
+	positions: ReadonlyArray<{
+		valueKrw: number | null;
+		latestAsOf: string | null;
+		/** 보유 지문용(없으면 지문을 남기지 않는다) */
+		id?: string;
+		qty?: number;
+	}>;
 };
+
+/** 기록의 출처 표시(portfolio_snapshots.extra.source). */
+export const SNAPSHOT_SOURCE_HOME = 'web_home_view';
+export const SNAPSHOT_SOURCE_FEED = 'mcp_feed';
+
+export type SnapshotMeta = { source: string; feed_id?: string };
+
+/**
+ * 보유 구성 지문: 보유 행 id와 수량을 정렬해 FNV-1a 32비트로 줄인 8자리 16진수.
+ * 매수·매도로 수량이 바뀐 날을 수익률 비교에서 가려내는 용도(원본 값은 남기지 않는다).
+ * id·수량이 하나라도 없으면 null.
+ */
+export function holdingsFingerprint(positions: ValuationLike['positions']): string | null {
+	if (positions.length === 0) return null;
+	const parts: string[] = [];
+	for (const p of positions) {
+		if (typeof p.id !== 'string' || typeof p.qty !== 'number' || !Number.isFinite(p.qty))
+			return null;
+		parts.push(`${p.id}:${p.qty}`);
+	}
+	parts.sort();
+	let h = 0x811c9dc5;
+	for (const ch of parts.join('|')) {
+		h ^= ch.charCodeAt(0);
+		h = Math.imul(h, 0x01000193) >>> 0;
+	}
+	return h.toString(16).padStart(8, '0');
+}
 
 /**
  * 오늘 기록할 값. 보유 종목이 하나 이상이고 **모든** 보유 종목의 원화 평가금액이 계산될 때만(가격·환율 빠짐 없음).
@@ -120,7 +154,8 @@ export type ValuationLike = {
 export function snapshotToRecord(
 	v: ValuationLike | null | undefined,
 	today: string,
-	existing: readonly TrendPoint[]
+	existing: readonly TrendPoint[],
+	meta: SnapshotMeta = { source: SNAPSHOT_SOURCE_HOME }
 ): { as_of: string; total_value: number; extra: Record<string, unknown> } | null {
 	if (!v || v.totalKrw == null || !Number.isFinite(v.totalKrw) || v.totalKrw <= 0) return null;
 	if (v.positions.length === 0) return null;
@@ -136,8 +171,10 @@ export function snapshotToRecord(
 		as_of: today,
 		total_value: total,
 		extra: {
-			source: 'web_home_view',
+			source: meta.source,
+			...(meta.feed_id ? { feed_id: meta.feed_id } : {}),
 			holdings: v.positions.length,
+			holdings_fp: holdingsFingerprint(v.positions),
 			price_as_of_min: asOfs[0] ?? null,
 			price_as_of_max: asOfs[asOfs.length - 1] ?? null,
 			usdkrw: v.usdkrw,

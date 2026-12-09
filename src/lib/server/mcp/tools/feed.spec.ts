@@ -14,6 +14,7 @@ import { runAuditedToolCall } from '../tool-gate';
 import type { McpContext, McpToolResult } from '../types';
 import {
 	clip,
+	estimatedFeedInstrumentIds,
 	feedClock,
 	FEED_RULES,
 	FEED_SOURCE,
@@ -82,7 +83,10 @@ class FakeDb {
 	tables: Record<string, Row[]> = {
 		instruments: [],
 		price_snapshots: [],
-		market_indicators: []
+		market_indicators: [],
+		positions: [],
+		app_settings: [],
+		portfolio_snapshots: []
 	};
 	writes: Array<{ op: string; table: string; payload: unknown }> = [];
 	/** Test hook: runs before each write; may mutate rows (concurrent writer) or return an error. */
@@ -269,7 +273,7 @@ class Query {
 	private onConflict: string[] = [];
 	private orderBy: { col: string; asc: boolean } | null = null;
 	private limitN: number | null = null;
-	private single: 'one' | 'maybe' | null = null;
+	private singleMode: 'one' | 'maybe' | null = null;
 
 	constructor(
 		private db: FakeDb,
@@ -340,7 +344,11 @@ class Query {
 		return this;
 	}
 	maybeSingle() {
-		this.single = 'maybe';
+		this.singleMode = 'maybe';
+		return this;
+	}
+	single() {
+		this.singleMode = 'one';
 		return this;
 	}
 	then<T>(
@@ -378,7 +386,7 @@ class Query {
 				out.sort((a, b) => (String(a[col]) < String(b[col]) ? -1 : 1) * (asc ? 1 : -1));
 			}
 			if (this.limitN !== null) out = out.slice(0, this.limitN);
-			if (this.single) return { data: out[0] ?? null, error: null };
+			if (this.singleMode) return { data: out[0] ?? null, error: null };
 			return { data: out, error: null };
 		}
 		const hooked = this.db.hook?.(this.table, this.mode);
@@ -415,11 +423,18 @@ class Query {
 			return { data: targets.map((r) => ({ id: r.id })), error: null };
 		}
 		// upsert
+		let last: Row | null = null;
 		for (const p of list) {
 			const existing = this.rows().find((r) => this.onConflict.every((c) => r[c] === p[c]));
-			if (existing) Object.assign(existing, p);
-			else this.rows().push({ id: this.db.nextId(), ...p });
+			if (existing) {
+				Object.assign(existing, p);
+				last = existing;
+			} else {
+				last = { id: this.db.nextId(), ...p };
+				this.rows().push(last);
+			}
 		}
+		if (this.singleMode && last) return { data: structuredClone(last), error: null };
 		return { data: null, error: null };
 	}
 }
@@ -2140,5 +2155,160 @@ describe('warmup gate removed — live writes do not depend on key age', () => {
 			metaBase: {}
 		});
 		expect(description).not.toMatch(/R-FEED-40|R-FEED-41|첫 5거래일/);
+	});
+});
+
+/* ------------------------------------------------------------------------------------------ */
+/* B1 — 피드가 끝난 뒤 그날 총 평가금액 1행 기록                                                  */
+/* ------------------------------------------------------------------------------------------ */
+
+describe('submit_daily_market_feed — portfolio snapshot (B1)', () => {
+	const position = (owner: string, ticker: string, qty: number, currency: 'KRW' | 'USD') => ({
+		id: `pos-${owner.slice(-2)}-${ticker}`,
+		owner_id: owner,
+		instrument_id: instId(owner, ticker),
+		status: 'holding',
+		currency,
+		qty,
+		avg_price: 1,
+		approval_version: 1,
+		trigger_price: null,
+		trigger_direction: 'below',
+		watch_only: false,
+		archived_at: null
+	});
+	function holdings() {
+		db.tables.positions!.push(
+			position(OWNER_A, '035420', 10, 'KRW'),
+			position(OWNER_A, 'GOOGL', 2, 'USD'),
+			// 다른 소유자의 보유는 A의 기록에 섞이면 안 된다
+			position(OWNER_B, '035420', 9999, 'KRW')
+		);
+	}
+	function switchOn(owner = OWNER_A) {
+		db.tables.app_settings!.push({ owner_id: owner, key: 'asset_trend_recording', value: true });
+	}
+	const snaps = () => db.tables.portfolio_snapshots!;
+	const expectedTotal = Math.round((163400 * 10 + 273.1 * 2 * 1337.9) * 100) / 100;
+
+	it('records one row for feed_date with the same total the home page would compute', async () => {
+		holdings();
+		switchOn();
+		const h = harness();
+		const out = ok(await h.call('submit_daily_market_feed', validPayload()));
+		expect(out.snapshot).toEqual({ as_of: '2026-11-30', recorded: true, reason: 'recorded' });
+		expect(snaps()).toHaveLength(1);
+		const row = snaps()[0]!;
+		expect(row).toMatchObject({ owner_id: OWNER_A, as_of: '2026-11-30', currency: 'KRW' });
+		expect(Number(row.total_value)).toBeCloseTo(expectedTotal, 2);
+		expect(row.extra).toMatchObject({
+			source: 'mcp_feed',
+			feed_id: 'fm-20261130-1',
+			holdings: 2
+		});
+		expect(String((row.extra as Row).holdings_fp)).toMatch(/^[0-9a-f]{8}$/);
+		// 감사 기록에 영향 받은 표로 남는다
+		const audit = h.sink.rows.find((r) => r.tool === 'submit_daily_market_feed');
+		expect(JSON.stringify(audit?.affected_ids ?? audit)).toContain('portfolio_snapshots');
+		// 피드 자체는 그대로
+		expect(out.inserted).toHaveLength(13);
+	});
+
+	it('does nothing when the recording switch is off (default)', async () => {
+		holdings();
+		const out = ok(await feed(validPayload()));
+		expect(out.snapshot).toEqual({ as_of: '2026-11-30', recorded: false, reason: 'switch_off' });
+		expect(snaps()).toHaveLength(0);
+		expect(db.writes.some((w) => w.table === 'portfolio_snapshots')).toBe(false);
+	});
+
+	it('dry_run never writes a snapshot', async () => {
+		holdings();
+		switchOn();
+		const out = ok(await feed(validPayload({ dry_run: true })));
+		expect(out.snapshot).toBeUndefined();
+		expect(snaps()).toHaveLength(0);
+		expect(db.writes).toEqual([]);
+	});
+
+	it('same feed_id again keeps a single row and reports unchanged', async () => {
+		holdings();
+		switchOn();
+		await feed(validPayload());
+		const again = ok(await feed(validPayload()));
+		expect(again.snapshot).toEqual({ as_of: '2026-11-30', recorded: false, reason: 'unchanged' });
+		expect(snaps()).toHaveLength(1);
+	});
+
+	it('replaces a same-day home-view row (feed value wins) without adding a second row', async () => {
+		holdings();
+		switchOn();
+		snaps().push({
+			id: 1,
+			owner_id: OWNER_A,
+			as_of: '2026-11-30',
+			currency: 'KRW',
+			total_value: 1,
+			extra: { source: 'web_home_view' }
+		});
+		const out = ok(await feed(validPayload()));
+		expect(out.snapshot).toMatchObject({ recorded: true });
+		expect(snaps()).toHaveLength(1);
+		expect((snaps()[0]!.extra as Row).source).toBe('mcp_feed');
+		expect(Number(snaps()[0]!.total_value)).toBeCloseTo(expectedTotal, 2);
+	});
+
+	it('skips (no partial total) when a holding has no price', async () => {
+		holdings();
+		switchOn();
+		db.tables.positions!.push({
+			...position(OWNER_A, '035420', 1, 'KRW'),
+			id: 'pos-noprice',
+			instrument_id: 'no-such-priced-instrument'
+		});
+		const out = ok(await feed(validPayload()));
+		expect(out.inserted).toHaveLength(13);
+		expect(out.snapshot).toMatchObject({ recorded: false, reason: 'no_valuation' });
+		expect(snaps()).toHaveLength(0);
+	});
+
+	it('does not label old data as a past day when newer prices already exist', async () => {
+		holdings();
+		switchOn();
+		db.tables.price_snapshots!.push({
+			id: db.nextId(),
+			owner_id: OWNER_A,
+			instrument_id: instId(OWNER_A, '035420'),
+			as_of: '2026-12-01',
+			close: 1,
+			change_pct: 0,
+			currency: 'KRW',
+			source: 'x',
+			extra: {},
+			foreign_net_buy: null,
+			inst_net_buy: null,
+			source_bot_id: null
+		});
+		const out = ok(await feed(validPayload()));
+		expect(out.snapshot).toMatchObject({ recorded: false, reason: 'later_prices_exist' });
+		expect(snaps()).toHaveLength(0);
+	});
+
+	it('a failing snapshot write never fails the feed; the audit row carries R-FEED-35', async () => {
+		holdings();
+		switchOn();
+		db.hook = (table) =>
+			table === 'portfolio_snapshots' ? { code: '42501', message: 'rls says no' } : undefined;
+		const h = harness();
+		const out = ok(await h.call('submit_daily_market_feed', validPayload()));
+		expect(out.inserted).toHaveLength(13);
+		expect(out.snapshot).toEqual({ as_of: '2026-11-30', recorded: false, reason: 'error' });
+		expect(priceRow(OWNER_A, '035420', '2026-11-30')).toBeTruthy();
+		expect(JSON.stringify(h.sink.rows)).toContain(FEED_RULES.snapshotFailed);
+		expect(JSON.stringify(out)).not.toContain('rls says no');
+	});
+
+	it('estimated-price hook: no estimated instruments today, so nothing is skipped', () => {
+		expect(estimatedFeedInstrumentIds({ prices: [] }, []).size).toBe(0);
 	});
 });

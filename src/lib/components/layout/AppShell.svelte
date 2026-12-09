@@ -8,6 +8,7 @@
 	 */
 	import { onMount, type Component, type Snippet } from 'svelte';
 	import { idleImport } from '$lib/lazy';
+	import { setupPullRefresh } from '$lib/actions/pullRefresh';
 	import { lazyImport, notifyChunkFailed } from '$lib/lazyImport';
 	import { resolve } from '$app/paths';
 	import Ellipsis from '@lucide/svelte/icons/ellipsis';
@@ -70,7 +71,11 @@
 		}
 		moreOpen = true;
 	}
-	onMount(() => idleImport(() => ensureMore(true)));
+	onMount(() => {
+		idleImport(() => ensureMore(true));
+		// 설치형 앱에서만 당겨서 새로고침(본체는 유휴 때 따로 받는다)
+		return setupPullRefresh();
+	});
 
 	const hrefOf = (n: NavEntry) => (n.href ? resolve(n.href) : undefined);
 	const badgeOf = (n: NavEntry) => (n.pendingBadge ? pendingCount : 0);
