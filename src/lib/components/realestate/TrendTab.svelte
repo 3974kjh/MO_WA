@@ -10,7 +10,6 @@
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import ErrorState from '$lib/components/ui/ErrorState.svelte';
 	import type { ChipGroup } from '$lib/components/ui/ContextChip.svelte';
-	import TabLoading from '$lib/components/ui/TabLoading.svelte';
 	import { upDownClass } from '$lib/format/updown';
 	import { createTabNav, isPlainClick } from '$lib/nav/tabNav.svelte';
 	/** t482: 변동률은 오르면 빨강·내리면 파랑·보합 회색(매수우위지수는 방향 값이 아니라 색 없음) */
@@ -47,17 +46,17 @@
 	} = $props();
 
 	const base = resolve('/(app)/realestate');
-	/** t484: 고르면 버튼은 바로 바뀌고 표 자리는 진행 표시 → 도착하면 그림(이미 본 조합은 캐시로 바로) */
+	/** t484: 고르면 버튼은 바로 바뀌고, 표는 도착하면 한 번만 바뀐다(t527: 기다리는 동안 로딩 표시는 NavStage 카드 하나, 캐시 먼저 그리기 없음) */
 	let pq = $state<TrendQuery | null>(null);
 	const nav = createTabNav<TrendModel | null>({
 		key: () => trendHref(base, query),
 		data: () => trend,
 		id: 'trend',
-		// t514: 시세 동향 조합은 부모 탭(얕은 이동일 수 있음) 안이라 받은 주소를 믿을 수 없어 예전처럼 캐시 먼저 + 다시 받기
+		// t514: 시세 동향 조합은 부모 탭(얕은 이동일 수 있음) 안이라 받은 주소를 믿을 수 없어 늘 서버에서 받는다(캐시 안 씀)
 		freshMs: 0
 	});
 	let aq = $derived(nav.pending || nav.failed ? (pq ?? query) : query);
-	let vtrend = $derived(nav.pending ? nav.cachedView : trend);
+	let vtrend = $derived(trend);
 	const href = (o: Partial<TrendQuery>) => trendHref(base, { ...aq, ...o });
 	function pick(e: MouseEvent, o: Partial<TrendQuery>) {
 		if (!isPlainClick(e)) return;
@@ -156,8 +155,6 @@
 				onretry={() => nav.retry()}
 			/>
 		</Card>
-	{:else if nav.loading}
-		<TabLoading label="시세 동향 불러오는 중" />
 	{:else if error}
 		<Card>
 			<ErrorState

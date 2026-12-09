@@ -28,7 +28,6 @@
 	import MapTab from '$lib/components/realestate/MapTab.svelte';
 	import TrendTab from '$lib/components/realestate/TrendTab.svelte';
 	import WatchTab from '$lib/components/realestate/WatchTab.svelte';
-	import TabLoading from '$lib/components/ui/TabLoading.svelte';
 	import { createTabNav, isPlainClick } from '$lib/nav/tabNav.svelte';
 	import { slideIndicator } from '$lib/actions/slideIndicator';
 	import { formatKstShort } from '$lib/format/datetime';
@@ -196,8 +195,6 @@
 				onretry={() => nav.retry()}
 			/>
 		</Card>
-	{:else if nav.loading}
-		<TabLoading label="{RE_TABS.find((t) => t.id === nav.pending)?.label ?? ''} 불러오는 중" />
 	{:else}
 		{#key vt}
 			<!-- t488: 지도 탭은 페이드만(이동 transform 없음) — 모바일 지도는 position:fixed라 조상에 transform이 걸리면

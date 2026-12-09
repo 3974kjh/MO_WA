@@ -645,21 +645,20 @@ describe('매매일지 필터·보기 즉시 반응 (사용자 제보 2026-11-29
 		await vi.waitFor(() => expect(text(trig).trim()).toBe(pickText));
 	});
 
-	it('300ms가 넘으면 결과 건수 줄에 진행 표시(자리는 미리 잡혀 있음), 끝나면 사라진다', async () => {
+	it('300ms가 넘으면 aria-busy만 켠다 — 눈에 보이는 진행 표시(스피너·목록 자리 로딩)는 없다(t527: NavStage 카드 하나)', async () => {
 		const calls = holdGoto();
 		const { container } = render(Page, { data: makeData() });
 		const count = container.querySelector('[data-testid="journal-count"]')!;
-		const spin = count.querySelector('.spin')!;
-		expect(spin).toBeTruthy();
+		expect(count.querySelector('.spin')).toBeNull();
 		expect(count.getAttribute('aria-busy')).toBeNull();
 		chip(container, '점검').click();
 		flushSync();
 		expect(count.getAttribute('aria-busy')).toBeNull();
 		await vi.waitFor(() => expect(count.getAttribute('aria-busy')).toBe('true'), { timeout: 1000 });
-		expect(spin.classList.contains('on')).toBe(true);
+		expect(count.querySelector('.spin')).toBeNull();
+		expect(container.querySelector('[data-testid="tab-loading"]')).toBeNull(); // 목록 자리 로딩 없음(이전 목록 그대로)
 		calls[0].resolve();
 		await vi.waitFor(() => expect(count.getAttribute('aria-busy')).toBeNull());
-		expect(spin.classList.contains('on')).toBe(false);
 	});
 
 	it('이동이 실패하면 선택 표시는 서버 값으로 돌아간다', async () => {

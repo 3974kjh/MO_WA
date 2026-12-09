@@ -11,7 +11,10 @@
  * 늦게 올 때뿐이다. 서버 load 안의 실제 중간 단계는 클라이언트만으로는 알 수 없다(제안: 스트리밍 load).
  * 짧은 이동(SHOW_DELAY_MS 안에 끝남)은 아무것도 보이지 않는다(깜빡임 방지).
  *
- * t506 오버레이: 이동이 OVERLAY_DELAY_MS(0.4초)를 넘기면 카드(퍼센트) 대신 본문 영역 오버레이(아이콘 + 막대 4개)로 바뀐다.
+ * t527 한 번에 하나만: 이동 종류(NavKind)가 표시를 정한다. 두 표시가 차례로 겹쳐 뜨지 않는다.
+ *  - 'menu'    : 다른 메뉴로 이동. SHOW_DELAY_MS 뒤 곧바로 오버레이(카드를 거치지 않는다).
+ *  - 'in-menu' : 같은 메뉴 안(탭·항목·쿼리·상세). SHOW_DELAY_MS 뒤 카드. 오래 걸려도 오버레이로 바뀌지 않는다.
+ * t506 오버레이: 본문 영역 오버레이(아이콘 + 막대 4개). 카드는 퍼센트.
  * 오버레이의 진행은 퍼센트가 아니라 실제 단계 4개다: ① 이동 시작 ② 화면 코드 도착 ③ 데이터 응답 ④ 화면 구성 완료.
  * ②는 코드 청크 응답을 관측한 때(관측이 없으면 ③과 함께 채운다). 막대는 줄어들지 않는다.
  * 한 번 뜨면 완료 연출(pop)은 뜬 지 OVERLAY_MIN_BEFORE_POP_MS 뒤에야 시작해 깜빡이지 않는다.
@@ -20,7 +23,6 @@
 export const SHOW_DELAY_MS = 180;
 export const FINISH_HOLD_MS = 250;
 export const TICK_MS = 60;
-export const OVERLAY_DELAY_MS = 400;
 export const OVERLAY_MIN_BEFORE_POP_MS = 300;
 export const OVERLAY_POP_MS = 220;
 export const OVERLAY_FADE_MS = 180;
@@ -34,6 +36,8 @@ export const RECV_TAU_MS = 600;
 export const STEP1_AT = 22;
 export const STEP2_AT = 70;
 
+/** 이동 종류: 메뉴 간(오버레이만) / 같은 메뉴 안(카드만) */
+export type NavKind = 'menu' | 'in-menu';
 export type NavPhase = 'idle' | 'request' | 'received' | 'done';
 export type NavStep = 0 | 1 | 2;
 /** 오버레이 단계 수(막대 개수) */
@@ -83,7 +87,7 @@ export interface NavProgressOptions {
 }
 
 export interface NavProgress {
-	begin(key: string): void;
+	begin(key: string, kind?: NavKind): void;
 	received(): void;
 	finish(): void;
 	/** 목적지 화면 코드(청크)를 받았다는 신호 */
@@ -100,6 +104,8 @@ export function createNavProgress({
 	let state: NavProgressState = IDLE_STATE;
 	let code = false;
 	let overlayAt = -1;
+	/** 이번 이동이 오버레이를 쓰는지(메뉴 간, 또는 이미 오버레이가 떠 있어 이어 쓰는 경우) */
+	let useOverlay = true;
 	let startAt = 0;
 	let receivedAt = 0;
 	let tickTimer: ReturnType<typeof setTimeout> | null = null;
@@ -144,6 +150,7 @@ export function createNavProgress({
 	}
 	function compute(): NavProgressState {
 		const t = now();
+		const shown = t - startAt >= SHOW_DELAY_MS;
 		const raw =
 			state.phase === 'received'
 				? approach(RECV_FLOOR, RECV_CAP, RECV_TAU_MS, t - receivedAt)
@@ -153,8 +160,8 @@ export function createNavProgress({
 		return withOverlay(
 			{
 				...state,
-				visible: state.visible || t - startAt >= SHOW_DELAY_MS,
-				overlay: state.overlay || t - startAt >= OVERLAY_DELAY_MS,
+				visible: state.visible || shown,
+				overlay: state.overlay || (useOverlay && shown),
 				percent,
 				step: stepForPercent(percent)
 			},
@@ -172,10 +179,14 @@ export function createNavProgress({
 		get state() {
 			return state;
 		},
-		begin(key) {
+		begin(key, kind = 'menu') {
 			// 연속 클릭: 이미 보이는 중이면 패널은 유지한 채 새 목적지로 다시 시작한다.
+			// 오버레이가 떠 있으면 같은 메뉴 안 이동이어도 오버레이를 이어 쓴다(표시가 바뀌며 겹치지 않게).
+			// 카드가 떠 있다가 메뉴 간 이동이 시작되면 이미 기다린 뒤라 바로 오버레이로 바꾼다.
 			const keepVisible = state.visible;
 			const keepOverlay = state.overlay;
+			useOverlay = kind === 'menu' || keepOverlay;
+			const overlay = keepOverlay || (useOverlay && keepVisible);
 			clearTimers();
 			startAt = now();
 			code = false;
@@ -187,8 +198,8 @@ export function createNavProgress({
 				percent: REQ_FLOOR,
 				step: 0,
 				key,
-				overlay: keepOverlay,
-				bars: keepOverlay ? 1 : 0,
+				overlay,
+				bars: overlay ? 1 : 0,
 				leaving: false
 			});
 			tickTimer = setTimeout(tick, TICK_MS);

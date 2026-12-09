@@ -50,11 +50,13 @@ function setup(timeoutMs?: number, freshMs = 0) {
 }
 
 describe('createTabNav', () => {
-	it('누르면 활성 키가 바로 바뀌고 진행 표시 → 도착하면 끝, 다시 오면 캐시로 바로', async () => {
+	it('누르면 활성 키가 바로 바뀌고 그리는 쪽은 이전 그대로 → 도착하면 한 번만 바뀐다(t527), 다시 오면 지난 캐시는 쓰지 않고 새로 받는다', async () => {
 		const { st, nav, stop } = setup();
 		const p = nav.go('/x?tab=b', 'b');
 		expect(nav.activeKey).toBe('b');
-		expect(nav.loading).toBe(true);
+		// t527: 기다리는 동안 그리는 쪽은 이전 화면 그대로(패널 안 진행 표시·캐시 먼저 그리기 없음)
+		expect(nav.viewKey).toBe('a');
+		expect(nav.view).toBe('A자료');
 		st.key = 'b';
 		st.data = 'B자료';
 		flushSync();
@@ -62,10 +64,12 @@ describe('createTabNav', () => {
 		await p;
 		expect(nav.pending).toBeNull();
 		expect(nav.activeKey).toBe('b');
-		// 이미 본 a로: 캐시 → 진행 표시 없음 + 캐시 자료
+		// 이미 본 a로(freshMs 0이라 신선하지 않음): 지난 캐시를 먼저 그리지 않는다 — 지금 자료(b) 그대로, goto로 새로 받는다
 		void nav.go('/x?tab=a', 'a');
-		expect(nav.loading).toBe(false);
-		expect(nav.cachedView).toBe('A자료');
+		expect(nav.activeKey).toBe('a');
+		expect(nav.viewKey).toBe('b');
+		expect(nav.view).toBe('B자료');
+		expect(pendingGotos).toHaveLength(2);
 		stop();
 	});
 
@@ -91,7 +95,6 @@ describe('createTabNav', () => {
 		const p = nav.go('/x?tab=b', 'b');
 		vi.advanceTimersByTime(1001);
 		expect(nav.failed).toBe('b');
-		expect(nav.loading).toBe(false);
 		pendingGotos[0].reject(new Error('net'));
 		await p;
 		expect(nav.failed).toBe('b');
@@ -101,7 +104,7 @@ describe('createTabNav', () => {
 	it('PPMB-50 깨진 JSON(처리되지 않은 SyntaxError 거부)이면 타임아웃 없이 바로 failed', () => {
 		const { nav, stop } = setup(60_000);
 		void nav.go('/x?tab=b', 'b');
-		expect(nav.loading).toBe(true);
+		expect(nav.pending).toBe('b');
 		// 다른 종류의 거부는 무시
 		window.dispatchEvent(
 			new PromiseRejectionEvent('unhandledrejection', {
@@ -117,7 +120,7 @@ describe('createTabNav', () => {
 			})
 		);
 		expect(nav.failed).toBe('b');
-		expect(nav.loading).toBe(false);
+		expect(nav.pending).toBeNull();
 		stop();
 	});
 
@@ -141,7 +144,6 @@ describe('createTabNav', () => {
 			expect(pendingGotos).toHaveLength(0);
 			expect(shallow).toEqual([{ kind: 'push', href: '/x?tab=a', state: { mwTab: { tab: 'a' } } }]);
 			flushSync();
-			expect(nav.loading).toBe(false);
 			expect(nav.viewKey).toBe('a');
 			expect(nav.activeKey).toBe('a');
 			expect(nav.view).toBe('A자료');
@@ -169,8 +171,8 @@ describe('createTabNav', () => {
 			void nav.go('/x?tab=a', 'a');
 			expect(shallow).toHaveLength(0);
 			expect(pendingGotos).toHaveLength(1);
-			expect(nav.loading).toBe(false); // 캐시를 먼저 보여 주고 받는다
-			expect(nav.cachedView).toBe('A자료');
+			expect(nav.viewKey).toBe('b'); // 지난 캐시(A)를 먼저 그리지 않는다 — 지금 자료 그대로, 받아서 한 번만 바뀐다
+			expect(nav.view).toBe('B자료2');
 			stop();
 		});
 		it('얕게 보던 중 지금 자료가 새로 고쳐지면(다시 시도·폼) 보이는 탭 주소를 실제로 받는다', async () => {
@@ -183,7 +185,7 @@ describe('createTabNav', () => {
 			expect(pendingGotos).toHaveLength(1);
 			stop();
 		});
-		it('freshMs 0(또는 지난 캐시)이면 예전처럼 캐시 먼저 + goto', async () => {
+		it('freshMs 0(또는 지난 캐시)이면 goto로 새로 받는다(캐시 먼저 그리기 없음)', async () => {
 			const { nav, stop } = await toB(0);
 			void nav.go('/x?tab=a', 'a');
 			expect(shallow).toHaveLength(0);

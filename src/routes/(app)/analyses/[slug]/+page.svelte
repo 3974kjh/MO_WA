@@ -15,7 +15,6 @@
 	import { withDetailMode, type DetailMode } from '$lib/routing/listQuery';
 	import { createTabNav } from '$lib/nav/tabNav.svelte';
 	import ErrorState from '$lib/components/ui/ErrorState.svelte';
-	import TabLoading from '$lib/components/ui/TabLoading.svelte';
 
 	let { data }: { data: PageData } = $props();
 	let r = $derived(data.report);
@@ -41,7 +40,9 @@
 		replaceState: true
 	});
 	let viewMode = $derived(modeNav.activeKey.split('|')[1] as DetailMode);
-	let vbody = $derived((modeNav.cachedView ?? data).body);
+	// t527: 그리는 쪽(shown)은 도착한 자료(또는 얕게 보는 캐시)만 따른다 — 기다리는 동안 이전 화면이 그대로고, 로딩 표시는 NavStage 카드 하나
+	let shown = $derived(modeNav.viewKey.split('|')[1] as DetailMode);
+	let vbody = $derived(modeNav.view.body);
 	// t487: 요약/상세 버튼이 사라지면 위에 뜨는 컨텍스트 칩(같은 setMode) — 목차는 오른쪽 위(겹치면 칩 아래로, t510)
 	let modeEl = $state<HTMLDivElement>();
 	let chipGroups = $derived<ChipGroup[]>([
@@ -64,7 +65,7 @@
 
 <svelte:head><title>{r.title} · MO_WA</title></svelte:head>
 
-<article class="detail" data-testid="analysis-detail" data-mode={modeNav.viewKey.split('|')[1]}>
+<article class="detail" data-testid="analysis-detail" data-mode={shown}>
 	<header class="head">
 		<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- load가 만든 /stocks 경로 -->
 		<a class="back" href={data.backHref} data-testid="analysis-back">{data.backLabel}</a>
@@ -100,23 +101,21 @@
 	{:else}
 		<p class="muted text-sm">요약이 아직 없어요.</p>
 	{/if}
-	{#if viewMode === 'detail'}
-		{#if modeNav.failed}
-			<ErrorState
-				title="상세 본문을 불러오지 못했어요"
-				desc="네트워크 상태를 확인하고 다시 시도해 주세요."
-				onretry={() => modeNav.retry()}
-			/>
-		{:else if modeNav.loading}
-			<TabLoading label="상세 본문 불러오는 중" />
-		{:else if vbody}
+	{#if modeNav.failed && viewMode === 'detail'}
+		<ErrorState
+			title="상세 본문을 불러오지 못했어요"
+			desc="네트워크 상태를 확인하고 다시 시도해 주세요."
+			onretry={() => modeNav.retry()}
+		/>
+	{:else if shown === 'detail'}
+		{#if vbody}
 			<div class="mw-panel-in"><ReportView report={vbody} mode="detail" visual /></div>
 		{:else}
 			<p class="muted text-sm" data-testid="detail-pending">상세 본문은 준비 중이에요.</p>
 		{/if}
 	{/if}
 	<footer class="muted num text-sm">v{r.version} · 투자 권유 아님</footer>
-	{#if viewMode === 'detail' && vbody && !modeNav.loading && !modeNav.failed}
+	{#if shown === 'detail' && vbody && !modeNav.failed}
 		<!-- 떠 있는 목차는 맨 끝(바닥 여백이 꼬리말 아래에 생긴다) -->
 		<ReportToc items={vbody.toc} />
 	{/if}

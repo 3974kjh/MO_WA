@@ -1,13 +1,15 @@
 /**
- * t484 탭 먼저 바꾸기: 주소(쿼리) 기반 탭을 누르면 활성 표시·패널이 바로 바뀌고, 서버 load가 끝날 때까지 패널에
- * 원형 진행 표시(TabLoading)를 둔다. 서버 load·인증·권한은 그대로(이 모듈은 화면 쪽 상태만).
+ * t484 탭 먼저 바꾸기: 주소(쿼리) 기반 탭을 누르면 활성 표시(activeKey)가 바로 바뀌고, 서버 load가 끝날 때까지 이 모듈은
+ * 상태(pending·failed)만 둔다.
+ * t527: 같은 메뉴 안 이동의 로딩 표시는 NavStage의 카드 하나뿐이다(0.18초 넘길 때만). 패널 안 진행 표시(TabLoading)는 없다.
+ *   그리는 쪽(view·viewKey)은 pending을 따르지 않는다 — 기다리는 동안 이전 화면이 그대로 있다가 도착하면 한 번만 바뀐다.
+ *   예전에는 지난 캐시를 먼저 그린 뒤 goto가 다시 받아 한 번 더 그렸다(load-then-refresh). 이제 지난 캐시는 쓰지 않고 새로 받는다.
  * - pending: 지금 가려는 탭 키(가장 마지막으로 누른 것). 빠르게 연타하면 앞 요청은 토큰이 달라 결과를 덮어쓰지 않는다
  *   (SvelteKit도 앞 내비게이션을 취소한다).
- * - cache: 이미 받은 탭 자료(키 = 쿼리 문자열). 다시 돌아오면 진행 표시 없이 그 자료를 먼저 보여 주고, 도착하면 새 자료로 바꾼다.
+ * - cache: 이미 받은 탭 자료(키 = 쿼리 문자열). 신선하면(freshMs 안) 서버에 묻지 않고 바로 바꾼다.
  * - failed: goto가 실패(네트워크 등)한 탭 키 → 패널 안 오류 + 다시 시도.
  * t514: 이미 받은 탭이 신선하면(freshMs 안, 그 뒤 같은 탭 자료가 새로 고쳐지지 않았으면) 서버에 다시 묻지 않는다.
  *   주소만 얕게 바꾸고(pushState/replaceState, page.state.mwTab[id] = 키) 캐시 자료를 그린다 → 요청 0번, 다시 그리기 0번.
- *   예전에는 캐시를 먼저 그린 뒤 goto가 다시 받아 한 번 더 그렸다(이중 표시). 신선하지 않으면 예전처럼 캐시 먼저 + goto.
  *   뒤로·앞으로는 SvelteKit이 page.state를 되살려 같은 규칙으로 그린다. 같은 탭 자료가 새로 고쳐지면(invalidate·폼 처리)
  *   다른 탭 캐시는 모두 신선하지 않음으로 본다(바뀐 자료를 옛 캐시로 보이지 않게).
  */
@@ -22,19 +24,15 @@ export interface TabNav<T> {
 	readonly failed: string | null;
 	/** 화면이 활성으로 보일 탭 키(실패 > 진행 중 > 현재) */
 	readonly activeKey: string;
-	/** 진행 중인 탭의 캐시 자료(없으면 null → 진행 표시) */
-	readonly cachedView: T | null;
 	/**
 	 * 이 탭이 신선한 캐시라 누르면 서버에 묻지 않는지. 탭 링크의 마우스 올림 미리 받기(preload)를 끄는 데 쓴다
 	 * (미리 받기도 요청이다 — 어차피 쓰지 않을 요청을 만들지 않는다)
 	 */
 	fresh(key: string): boolean;
-	/** 패널이 그릴 탭 키(진행 중 > 얕은 이동 > 현재). 실패 키는 넣지 않는다 */
+	/** 패널이 그릴 탭 키(얕은 이동 > 현재). 진행 중·실패 키는 넣지 않는다 */
 	readonly viewKey: string;
-	/** 패널이 그릴 자료(진행 중·얕은 이동 탭의 캐시, 없으면 지금 자료) */
+	/** 패널이 그릴 자료(얕은 이동 탭의 캐시, 없으면 지금 자료) */
 	readonly view: T;
-	/** 패널에 진행 표시를 둘지(진행 중 + 캐시 없음) */
-	readonly loading: boolean;
 	go(href: string, key: string): Promise<void>;
 	retry(): Promise<void>;
 }
@@ -178,24 +176,17 @@ export function createTabNav<T>(opts: {
 		get activeKey() {
 			return failed ?? pending ?? shallowKey() ?? opts.key();
 		},
-		get cachedView() {
-			const k = pending ?? shallowKey();
-			return k ? (cache.get(k)?.data ?? null) : null;
-		},
 		fresh(key: string) {
 			void ver;
 			return isFresh(cache.get(key));
 		},
 		get viewKey() {
-			return pending ?? shallowKey() ?? opts.key();
+			return shallowKey() ?? opts.key();
 		},
 		get view() {
-			const k = pending ?? shallowKey();
+			const k = shallowKey();
 			const e = k ? cache.get(k) : undefined;
 			return e ? e.data : opts.data();
-		},
-		get loading() {
-			return pending !== null && !cache.has(pending);
 		},
 		go,
 		// 다시 시도: 멈춘 클라이언트 이동이 남아 있을 수 있어(같은 주소 요청을 다시 물고 기다림) 그 탭 주소로 새로 연다

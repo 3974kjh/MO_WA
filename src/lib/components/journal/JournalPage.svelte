@@ -1,7 +1,6 @@
 <script lang="ts">
 	import JournalNav from './JournalNav.svelte';
 	import ContextChip, { type ChipGroup } from '$lib/components/ui/ContextChip.svelte';
-	import TabLoading from '$lib/components/ui/TabLoading.svelte';
 	/**
 	 * FE-06 매매일지 화면(`/journal`과 `/journal/[id]`가 같은 컴포넌트를 쓴다).
 	 *
@@ -119,7 +118,7 @@
 	let pending = $state<Partial<JournalQuery> | null>(null);
 	let navFailed = $state<{ next: Partial<JournalQuery>; replace: boolean } | null>(null);
 	let shown = $derived<JournalQuery>({ ...data.query, ...pending });
-	/** 목록을 다시 받는 중이고 BUSY_AFTER_MS를 넘겼다(결과 건수 줄에 진행 표시) */
+	/** 목록을 다시 받는 중이고 BUSY_AFTER_MS를 넘겼다(보조기술 알림·쪽 이동 막기만. t527: 눈에 보이는 로딩 표시는 NavStage 카드 하나) */
 	let slow = $state(false);
 	let seq = 0;
 	let slowTimer: ReturnType<typeof setTimeout> | undefined;
@@ -451,8 +450,7 @@
 		data-testid="journal-count"
 		aria-busy={slow ? 'true' : undefined}
 	>
-		<span>{countText}</span><span class="spin" class:on={slow} aria-hidden="true"
-		></span>{#if slow}<span class="sr-only">목록을 불러오는 중</span>{/if}
+		<span>{countText}</span>{#if slow}<span class="sr-only">목록을 불러오는 중</span>{/if}
 	</p>
 </div>
 
@@ -470,9 +468,6 @@
 				desc="네트워크 상태를 확인하고 다시 시도해 주세요."
 				onretry={() => navFailed && navigate(navFailed.next, navFailed.replace)}
 			/>
-		{:else if slow}
-			<!-- t484: 필터·종목을 바꾸면 버튼은 바로 바뀌고, 새 목록이 올 때까지 이 칸에 진행 표시 -->
-			<TabLoading label="일지 목록 불러오는 중" />
 		{:else if data.error}
 			<ErrorState desc="잠시 후 다시 시도해 주세요." />
 		{:else if items.length === 0}
@@ -717,25 +712,6 @@
 		display: flex;
 		min-width: 0;
 		max-width: 14rem;
-	}
-	/* 진행 표시: 자리는 늘 잡아 두고(visibility) 켜질 때만 돈다 → 줄 높이·폭이 밀리지 않는다 */
-	.spin {
-		flex: none;
-		width: 14px;
-		height: 14px;
-		border: 2px solid var(--color-line-strong);
-		border-top-color: var(--color-accent);
-		border-radius: 50%;
-		visibility: hidden;
-	}
-	.spin.on {
-		visibility: visible;
-		animation: mw-spin 0.8s linear infinite;
-	}
-	@media (prefers-reduced-motion: reduce) {
-		.spin.on {
-			animation-duration: 2.4s;
-		}
 	}
 	.aux {
 		margin-bottom: 12px;
