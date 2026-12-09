@@ -86,27 +86,41 @@ export async function listOfficialTargets(
 	return { data: out, error: null };
 }
 
-export async function getAlertStateValue(repo: RepoClient): Res<unknown> {
-	let q = fromRepo(repo, 'app_settings')
-		.select('value')
-		.eq('key', ALERT_STATE_SETTING_KEY)
-		.limit(1);
+async function getSettingValue(repo: RepoClient, key: string): Res<unknown> {
+	let q = fromRepo(repo, 'app_settings').select('value').eq('key', key).limit(1);
 	q = withOwnerFilter(q, requireOwnerId(repo));
 	const { data, error } = await q.maybeSingle();
 	if (error) return { data: null, error: error as Error };
 	return { data: (data as { value: unknown } | null)?.value ?? null, error: null };
 }
 
-export async function saveAlertStateValue(
+async function saveSettingValue(
 	repo: RepoClient,
-	value: Record<string, unknown>
+	key: string,
+	value: unknown
 ): Promise<{ error: Error | null }> {
 	const { error } = await fromRepo(repo, 'app_settings').upsert(
-		{ key: ALERT_STATE_SETTING_KEY, value: value as never },
+		{ key, value: value as never },
 		{ onConflict: 'owner_id,key' }
 	);
 	return { error: (error as Error | null) ?? null };
 }
+
+export const getAlertStateValue = (repo: RepoClient) =>
+	getSettingValue(repo, ALERT_STATE_SETTING_KEY);
+
+export const saveAlertStateValue = (repo: RepoClient, value: Record<string, unknown>) =>
+	saveSettingValue(repo, ALERT_STATE_SETTING_KEY, value);
+
+/** 시험 알림 쿨다운 기록(app_settings 키 push_test_at, 값 {t: 밀리초}) — 사용자 세션으로 본인 행만 */
+export const PUSH_TEST_SETTING_KEY = 'push_test_at';
+export async function getPushTestAt(repo: RepoClient): Res<number | null> {
+	const r = await getSettingValue(repo, PUSH_TEST_SETTING_KEY);
+	const t = (r.data as { t?: unknown } | null)?.t;
+	return { data: typeof t === 'number' && Number.isFinite(t) ? t : null, error: r.error };
+}
+export const savePushTestAt = (repo: RepoClient, t: number) =>
+	saveSettingValue(repo, PUSH_TEST_SETTING_KEY, { t });
 
 /* ---------------------------------- 웹 푸시 구독 ---------------------------------- */
 

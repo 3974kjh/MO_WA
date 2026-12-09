@@ -22,6 +22,7 @@ import {
 import {
 	ruleJ02,
 	ruleJ08,
+	ruleJ09,
 	runRules,
 	shouldHoldJournalForDbChecks,
 	type ValidationIssue,
@@ -304,6 +305,16 @@ type Merged = {
 	currency: string | null;
 };
 
+/** J09: a sell without avg_price only WARNs (saved anyway); realized P&L leaves it out. */
+function checkSellAvgPrice(
+	c: IssueCollector,
+	kind: unknown,
+	avgPrice: number | null | undefined,
+	mode: ValidationMode
+): void {
+	c.rules([ruleJ09], { kind: String(kind), avg_price: avgPrice ?? null }, mode);
+}
+
 /** J02 (strict ERROR / migration WARN) + the DB CHECKs J03/J05 that migration mode never loosens. */
 function checkTradeShape(c: IssueCollector, merged: Merged, mode: ValidationMode): void {
 	const input = {
@@ -434,6 +445,7 @@ export async function addJournalEntryHandler(input: ToolHandlerInput): Promise<T
 		},
 		mode
 	);
+	checkSellAvgPrice(c, cols.kind ?? args.kind, cols.avg_price as number | null | undefined, mode);
 	c.throwIfErrors();
 
 	let existedBefore = false;
@@ -535,6 +547,16 @@ export async function updateJournalEntryHandler(
 	runTagRule(c, tags, instruments, mode);
 
 	if (tradeTouched) checkTradeShape(c, merged, mode);
+	if (tradeTouched || touched.has('avg_price')) {
+		checkSellAvgPrice(
+			c,
+			merged.kind,
+			'avg_price' in cols
+				? (cols.avg_price as number | null)
+				: ((row as JournalEntryRow & { avg_price?: number | null }).avg_price ?? null),
+			mode
+		);
+	}
 	c.throwIfErrors();
 
 	if (Object.keys(cols).length === 0) {
@@ -595,7 +617,9 @@ const entryFields = {
 		.describe('저장되지 않음. 종목 코드가 섞여 있으면 R-VAL-J08 WARN만 반환'),
 	price: optionalNumber.describe('체결가/관측 종가 (>0, currency 필요)'),
 	qty: optionalNumber.describe('수량 (>0)'),
-	avg_price: optionalNumber,
+	avg_price: optionalNumber.describe(
+		'매도(sell)면 매도 시점 평균 단가 권장(>0) — 없으면 R-VAL-J09 WARN(저장은 됨, 웹 실현손익·승률에서 빠짐)'
+	),
 	breakeven: optionalNumber,
 	currency: z.enum(CURRENCIES).nullable().optional(),
 	source_url: z.string().nullable().optional(),
@@ -608,7 +632,7 @@ function registerAddJournalEntry(reg: ToolRegistrationContext): void {
 		name: 'add_journal_entry',
 		title: 'Add journal entry',
 		description:
-			'매매일지/메모를 추가한다. kind=buy|sell은 instrument(또는 ticker), price, qty, currency 필수. client_ref가 같으면 재시도로 간주해 created:false로 기존 행을 돌려준다(내용이 다르면 CONFLICT). buy/sell 기록은 포지션을 바꾸지 않는다 — 수량/평단 변경은 propose_position_change로 제안해야 한다(R-PERM-02 WARN).',
+			'매매일지/메모를 추가한다. kind=buy|sell은 instrument(또는 ticker), price, qty, currency 필수. client_ref가 같으면 재시도로 간주해 created:false로 기존 행을 돌려준다(내용이 다르면 CONFLICT). buy/sell 기록은 포지션을 바꾸지 않는다 — 수량/평단 변경은 propose_position_change로 제안해야 한다(R-PERM-02 WARN). kind=sell이면 avg_price(매도 시점 평균 단가)도 함께 보낸다 — 없으면 R-VAL-J09 WARN이 오고(저장은 됨) 웹 실현손익·승률에서 빠진다.',
 		inputSchema: {
 			entry_date: z.string().describe('YYYY-MM-DD'),
 			kind: z.enum(KINDS),
@@ -627,7 +651,7 @@ function registerUpdateJournalEntry(reg: ToolRegistrationContext): void {
 		name: 'update_journal_entry',
 		title: 'Update journal entry',
 		description:
-			'자신(봇)이 작성한 일지를 수정한다. patch에 바꿀 필드만 담는다. 다른 봇/사용자 소유는 R-PERM-01로 거부. client_ref는 변경할 수 없다.',
+			'자신(봇)이 작성한 일지를 수정한다. patch에 바꿀 필드만 담는다. 다른 봇/사용자 소유는 R-PERM-01로 거부. client_ref는 변경할 수 없다. 매도(sell) 일지에 avg_price가 없으면 R-VAL-J09 WARN(저장은 됨).',
 		inputSchema: {
 			id: z.string().describe('journal entry uuid'),
 			patch: z

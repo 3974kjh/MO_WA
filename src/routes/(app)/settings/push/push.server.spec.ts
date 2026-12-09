@@ -6,7 +6,9 @@ const { repoFns, envState, sendPush } = vi.hoisted(() => ({
 		listPushSubscriptions: vi.fn(),
 		upsertPushSubscription: vi.fn(),
 		deletePushSubscriptionByEndpoint: vi.fn(),
-		deletePushSubscriptionsByIds: vi.fn(async () => ({ error: null }))
+		deletePushSubscriptionsByIds: vi.fn(async () => ({ error: null })),
+		getPushTestAt: vi.fn(),
+		savePushTestAt: vi.fn()
 	},
 	envState: {} as Record<string, string | undefined>,
 	sendPush: vi.fn()
@@ -58,6 +60,8 @@ beforeEach(() => {
 	repoFns.listPushSubscriptions.mockResolvedValue({ data: [], missing: false, error: null });
 	repoFns.upsertPushSubscription.mockResolvedValue({ error: null, missing: false });
 	repoFns.deletePushSubscriptionByEndpoint.mockResolvedValue({ error: null, missing: false });
+	repoFns.getPushTestAt.mockResolvedValue({ data: null, error: null });
+	repoFns.savePushTestAt.mockResolvedValue({ error: null });
 });
 
 describe('POST /settings/push (구독 저장)', () => {
@@ -108,6 +112,27 @@ describe('POST /settings/push (구독 저장)', () => {
 			error: null
 		});
 		expect(await status(POST(ev('POST', sub)))).toBe(200);
+	});
+});
+
+describe('B4 리뷰 Nit-1 — 거절 응답에도 no-store', () => {
+	const noStore = async (p: Response | Promise<Response>) => {
+		const r = await p;
+		expect(r.headers.get('cache-control')).toContain('no-store');
+		return r.status;
+	};
+	it('403·413·400(깨진 JSON·본문 큼)·400(잘못된 구독)', async () => {
+		expect(await noStore(POST(ev('POST', sub, { origin: 'https://evil.example' })))).toBe(403);
+		expect(await noStore(POST(ev('POST', 'x'.repeat(5000))))).toBe(413);
+		expect(await noStore(POST(ev('POST', '{oops')))).toBe(400);
+		expect(await noStore(POST(ev('POST', { endpoint: EP })))).toBe(400);
+		expect(await noStore(DELETE(ev('DELETE', { endpoint: EP }, { origin: 'https://x.dev' })))).toBe(
+			403
+		);
+		expect(await noStore(DELETE(ev('DELETE', '{oops')))).toBe(400);
+		expect(await noStore(TEST(ev('POST', { endpoint: EP }, { origin: null })))).toBe(403);
+		expect(await noStore(TEST(ev('POST', '{oops')))).toBe(400);
+		expect(await noStore(TEST(ev('POST', 'x'.repeat(3000))))).toBe(413);
 	});
 });
 
@@ -165,5 +190,60 @@ describe('POST /settings/push/test (시험 알림)', () => {
 		});
 		expect((await TEST(ev('POST', { endpoint: EP }))).status).toBe(200);
 		expect(await status(TEST(ev('POST', { endpoint: EP }, { origin: 'https://x.dev' })))).toBe(403);
+	});
+});
+
+describe('B4 리뷰 L-1 — 시험 알림 쿨다운', () => {
+	const KEYS = {
+		VAPID_PUBLIC_KEY: P256,
+		VAPID_PRIVATE_KEY: 'A'.repeat(43),
+		VAPID_SUBJECT: 'https://mo-wa.pages.dev'
+	};
+	beforeEach(() => {
+		Object.assign(envState, KEYS);
+		repoFns.listPushSubscriptions.mockResolvedValue({
+			data: [{ id: 's1', endpoint: EP, p256dh: P256, auth: AUTH }],
+			missing: false,
+			error: null
+		});
+		sendPush.mockResolvedValue({
+			id: 's1',
+			host: 'fcm.googleapis.com',
+			status: 201,
+			gone: false,
+			ok: true
+		});
+	});
+	it('첫 호출은 보내고 시각을 남긴다', async () => {
+		const res = await TEST(ev('POST', { endpoint: EP }));
+		expect(res.status).toBe(200);
+		expect(repoFns.savePushTestAt).toHaveBeenCalledTimes(1);
+		expect(typeof repoFns.savePushTestAt.mock.calls[0]![1]).toBe('number');
+		expect(sendPush).toHaveBeenCalledTimes(1);
+	});
+	it('30초 안에 다시 부르면 429 + retry_after, 보내지도 시각을 덮어쓰지도 않는다', async () => {
+		repoFns.getPushTestAt.mockResolvedValue({ data: Date.now() - 5_000, error: null });
+		const res = await TEST(ev('POST', { endpoint: EP }));
+		expect(res.status).toBe(429);
+		const j = (await res.json()) as { reason: string; retry_after: number };
+		expect(j.reason).toBe('cooldown');
+		expect(j.retry_after).toBeGreaterThan(20);
+		expect(j.retry_after).toBeLessThanOrEqual(30);
+		expect(res.headers.get('retry-after')).toBe(String(j.retry_after));
+		expect(res.headers.get('cache-control')).toContain('no-store');
+		expect(sendPush).not.toHaveBeenCalled();
+		expect(repoFns.savePushTestAt).not.toHaveBeenCalled();
+	});
+	it('30초가 지나면 다시 보낸다', async () => {
+		repoFns.getPushTestAt.mockResolvedValue({ data: Date.now() - 31_000, error: null });
+		expect((await TEST(ev('POST', { endpoint: EP }))).status).toBe(200);
+	});
+	it('시각을 못 읽거나 못 남기면 보내지 않는다(쿨다운 우회 방지)', async () => {
+		repoFns.getPushTestAt.mockResolvedValue({ data: null, error: new Error('x') });
+		expect((await TEST(ev('POST', { endpoint: EP }))).status).toBe(503);
+		repoFns.getPushTestAt.mockResolvedValue({ data: null, error: null });
+		repoFns.savePushTestAt.mockResolvedValue({ error: new Error('x') });
+		expect((await TEST(ev('POST', { endpoint: EP }))).status).toBe(503);
+		expect(sendPush).not.toHaveBeenCalled();
 	});
 });

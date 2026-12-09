@@ -1548,3 +1548,55 @@ describe('FE-07 변경 요청 렌더', () => {
 		expect(document.querySelector('[data-testid="override-edit"]')).toBeNull();
 	});
 });
+
+describe('B5 성과 카드(실현손익·코스피 비교)', () => {
+	const perfCalls = () =>
+		fetchSpy.mock.calls.filter((c) =>
+			String((c as [string])[0]).startsWith('/portfolio/performance')
+		);
+
+	it('처음엔 접혀 있고 아무것도 읽지 않는다. 열면 실현손익을 읽고, 접어도 다시 읽지 않는다', async () => {
+		fetchSpy.mockImplementation(
+			async () =>
+				new Response(
+					JSON.stringify({
+						ok: true,
+						part: 'realized',
+						realized: {
+							counted: 0,
+							missingAvg: 0,
+							wins: 0,
+							winRate: null,
+							totalKrw: 0,
+							usd: { pnl: 0, n: 0 },
+							noFx: 0,
+							months: [],
+							stocks: []
+						}
+					})
+				)
+		);
+		const { container } = render(Page, { data: base as never });
+		const toggle = container.querySelector('[data-testid="perf-toggle"]') as HTMLButtonElement;
+		expect(toggle.getAttribute('aria-expanded')).toBe('false');
+		expect(container.querySelector('#perf-body .perf-inner')?.hasAttribute('inert')).toBe(true);
+		expect(perfCalls()).toHaveLength(0);
+		toggle.click();
+		flushSync();
+		expect(toggle.getAttribute('aria-expanded')).toBe('true');
+		await vi.waitFor(() =>
+			expect(container.querySelector('[data-testid="realized-empty"]')?.textContent).toContain(
+				'매도 일지가 쌓이면 보여요'
+			)
+		);
+		expect(perfCalls()).toHaveLength(1);
+		expect(String((perfCalls()[0] as [string])[0])).toBe('/portfolio/performance?part=realized');
+		toggle.click();
+		flushSync();
+		expect(toggle.getAttribute('aria-expanded')).toBe('false');
+		toggle.click();
+		flushSync();
+		await new Promise((r) => setTimeout(r, 30));
+		expect(perfCalls()).toHaveLength(1);
+	});
+});

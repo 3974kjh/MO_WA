@@ -1668,7 +1668,13 @@ export async function submitDailyMarketFeedHandler(
 	// 푸시는 응답 뒤(waitUntil)에만 나간다. 오늘 알림 수는 현황판용 R-FEED-36 요약(al)에 넣는다.
 	const alertOutcome = await runFeedAlerts(repo, alertInput(false), push);
 	if (alertOutcome.stateSaved) affected.push({ table: 'app_settings', id: ALERT_STATE_KEY });
-	outcomeNotes[1] = buildQualityNote(args, plan.skipped, alertOutcome.meta.today_count);
+	// 판정·상태 저장이 실패했으면 al을 남기지 않는다(현황판에 '오늘 알림 0건'이 거짓으로 보이지 않게, B4 리뷰 Nit-4)
+	const alertsKnown = !alertOutcome.meta.error && alertOutcome.meta.state !== 'error';
+	outcomeNotes[1] = buildQualityNote(
+		args,
+		plan.skipped,
+		alertsKnown ? alertOutcome.meta.today_count : undefined
+	);
 
 	return {
 		data: {

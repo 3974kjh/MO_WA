@@ -127,4 +127,32 @@ describe('PushAlerts', () => {
 		expect(sub.unsubscribe).toHaveBeenCalled();
 		expect(m.removeSubscription).toHaveBeenCalledWith(sub.endpoint);
 	});
+
+	it('B4 리뷰 L-1: 시험 알림을 보내는 동안 버튼이 막히고, 쿨다운(429)이면 기다릴 시간을 알려 준다', async () => {
+		m.env.permission = 'granted';
+		m.current = fakeSub();
+		m.saveSubscription.mockResolvedValue({ ok: true });
+		let release!: (v: unknown) => void;
+		m.sendTestPush
+			.mockImplementationOnce(() => new Promise((r) => (release = r)))
+			.mockResolvedValueOnce({ ok: false, reason: 'cooldown', status: 429, retry_after: 17 });
+		render(PushAlerts, { push: ready });
+		await expect.element(page.getByTestId('push-on')).toBeVisible();
+		await page.getByRole('button', { name: '시험 알림 보내기' }).click();
+		const busy = page.getByRole('button', { name: '보내는 중…' });
+		await expect.element(busy).toBeDisabled();
+		release({ ok: true });
+		await expect
+			.element(page.getByTestId('push-message'))
+			.toHaveTextContent('시험 알림을 보냈어요');
+		await page.getByRole('button', { name: '시험 알림 보내기' }).click();
+		await expect.element(page.getByTestId('push-message')).toHaveTextContent('17초 후');
+		expect(m.sendTestPush).toHaveBeenCalledTimes(2);
+	});
+
+	it('B4 리뷰 Nit-3: 카드 안 설명문과 안내 문단 사이에 간격이 있다(0px 아님)', async () => {
+		render(PushAlerts, { push: ready });
+		const el = (await page.getByTestId('push-alerts').element()) as HTMLElement;
+		expect(parseFloat(getComputedStyle(el).marginTop)).toBeGreaterThanOrEqual(8);
+	});
 });

@@ -9,6 +9,7 @@ import {
 	buildPushRequest,
 	encryptPayload,
 	sendPush,
+	PUSH_TIMEOUT_MS,
 	vapidJwt,
 	type VapidConfig
 } from './webpush';
@@ -224,6 +225,49 @@ describe('VAPID (RFC 8292)', () => {
 			[0, false, false]
 		]);
 		expect(got.every((g) => g.host === 'push.example.net' && g.id === 's1')).toBe(true);
+	});
+});
+
+describe('B4 리뷰 L-2 — 리다이렉트 안 따라감 · 시간 제한 · 삭제는 404/410만', () => {
+	const sub = {
+		id: 's1',
+		endpoint: 'https://push.example.net/p/1',
+		p256dh: V.uaPublic,
+		auth: V.auth
+	};
+	it('요청은 redirect=manual + AbortSignal(기본 5초)', async () => {
+		const vapid = await makeVapid();
+		const r = await buildPushRequest(sub, 'x', vapid);
+		expect(r.init.redirect).toBe('manual');
+		expect(r.init.signal).toBeInstanceOf(AbortSignal);
+		expect(PUSH_TIMEOUT_MS).toBe(5000);
+		expect((r.init.signal as AbortSignal).aborted).toBe(false);
+	});
+	it('timeoutMs가 지나면 fetch가 중단되고 status 0 실패(던지지 않음, 지우지 않음)', async () => {
+		const vapid = await makeVapid();
+		const f = ((_u: string, init: RequestInit) =>
+			new Promise((_res, rej) => {
+				init.signal!.addEventListener('abort', () => rej(new Error('aborted')));
+			})) as unknown as typeof fetch;
+		const r = await sendPush(sub, 'x', vapid, f, { timeoutMs: 20 });
+		expect(r).toMatchObject({ status: 0, ok: false, gone: false });
+	});
+	it.each([0, 301, 302, 307, 308, 400, 401, 403, 413, 429, 500, 502, 503])(
+		'상태 %i는 실패이고 구독을 지우지 않는다(gone=false)',
+		async (status) => {
+			const vapid = await makeVapid();
+			const f = vi.fn(async () =>
+				status === 0 ? Promise.reject(new Error('net')) : new Response(null, { status })
+			);
+			const r = await sendPush(sub, 'x', vapid, f as unknown as typeof fetch);
+			expect(r.ok).toBe(false);
+			expect(r.gone).toBe(false);
+		}
+	);
+	it.each([404, 410])('상태 %i만 gone=true', async (status) => {
+		const vapid = await makeVapid();
+		const f = vi.fn(async () => new Response(null, { status }));
+		expect((await sendPush(sub, 'x', vapid, f as unknown as typeof fetch)).gone).toBe(true);
 	});
 });
 

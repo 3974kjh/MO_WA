@@ -216,6 +216,30 @@
 	});
 	let priceOpen = $state(untrack(() => !!(v.price || v.qty)));
 
+	/* ---------- ④-2 매도 평균 단가(B5 실현손익의 원천) ---------- */
+	/** 지금 고른 통화와 맞는 보유 평균 단가(없으면 null) */
+	let holdingAvg = $derived.by(() => {
+		const h = ref?.holding;
+		if (!h || h.status !== 'holding' || !(h.avg_price != null && h.avg_price > 0)) return null;
+		if (v.currency && h.currency !== v.currency) return null;
+		return h.avg_price;
+	});
+	let avgTouched = $state(false);
+	let avgNote = $state('');
+	const avgText = (n: number) => n.toLocaleString('ko-KR');
+	// 새 매도 일지는 보유 평균 단가를 기본값으로 넣는다(고치면 그 값을 쓴다). 기존 일지를 고칠 때는 저절로 넣지 않는다.
+	$effect(() => {
+		if (item || kind !== 'sell' || avgTouched || v.avg_price !== '' || holdingAvg == null) return;
+		v.avg_price = String(holdingAvg);
+		avgNote = `보유 평균 단가 ${avgText(holdingAvg)}을 넣었어요 · 바꿔도 돼요`;
+	});
+	function fillAvg() {
+		if (holdingAvg == null) return;
+		v.avg_price = String(holdingAvg);
+		avgTouched = true;
+		avgNote = `보유 평균 단가 ${avgText(holdingAvg)}을 넣었어요`;
+	}
+
 	/* ---------- ⑥ 리포트 연결(추천 몇 개 중 하나) ---------- */
 	const REPORT_KIND: Record<string, string> = {
 		equity_analysis: '기업분석',
@@ -516,6 +540,31 @@
 							/>{@render err('qty')}</label
 						>
 					</div>
+					{#if kind === 'sell'}
+						<div class="avgbox mw-panel-in">
+							<label class="field" data-field="avg_price"
+								><span class="lt">평균 단가<span class="opt">선택</span></span><input
+									class="num input"
+									name="avg_price"
+									inputmode="decimal"
+									placeholder="팔 때의 내 평균 단가"
+									bind:value={v.avg_price}
+									oninput={() => {
+										avgTouched = true;
+										avgNote = '';
+									}}
+									aria-invalid={issues.avg_price ? 'true' : undefined}
+									aria-describedby={described('avg_price')}
+								/>{@render err('avg_price')}</label
+							>
+							{#if holdingAvg != null && v.avg_price !== String(holdingAvg)}
+								<button type="button" class="avg-fill" onclick={fillAvg}
+									>보유 평균 단가 {avgText(holdingAvg)} 넣기</button
+								>
+							{/if}
+							{#if avgNote}<p class="noted" role="status">{avgNote}</p>{/if}
+						</div>
+					{/if}
 					<div class="field">
 						<span id="{uid}-cur">통화</span>
 						{@render radios(
@@ -855,6 +904,29 @@
 		display: inline-flex;
 		align-items: baseline;
 		gap: 6px;
+	}
+	.avgbox {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 6px;
+	}
+	.avgbox .field {
+		align-self: stretch;
+	}
+	.avg-fill {
+		min-height: 32px;
+		padding: 0 10px;
+		border: 1px solid var(--color-line-strong);
+		border-radius: var(--radius-sm);
+		background: var(--color-surface);
+		color: var(--color-text);
+		font-size: var(--text-sm);
+		font-weight: 600;
+		cursor: pointer;
+	}
+	.avg-fill:hover {
+		background: var(--color-surface-2);
 	}
 	.row2 {
 		display: grid;

@@ -1,30 +1,40 @@
-import { error, json } from '@sveltejs/kit';
+import { json } from '@sveltejs/kit';
 import { env } from '$env/dynamic/private';
 import type { RequestHandler } from './$types';
 import { requireUser } from '$lib/server/web/requireUser';
-import { deletePushSubscriptionsByIds, forUser, listPushSubscriptions } from '$lib/server/repo';
+import {
+	deletePushSubscriptionsByIds,
+	forUser,
+	getPushTestAt,
+	listPushSubscriptions,
+	savePushTestAt
+} from '$lib/server/repo';
 import { readVapidConfig } from '$lib/server/push/config';
 import { isAllowedPushEndpoint, parseEndpointBody } from '$lib/server/push/subscription';
 import { sendPush } from '$lib/server/push/webpush';
 
 /**
  * B4 실기기 확인용 '시험 알림 보내기': 지금 이 기기(본문 endpoint, 내 구독일 때만)에 알림 1건.
- * 키·표가 없으면 503 not_ready. 404·410이면 구독을 지우고 gone. 응답에는 상태 코드만.
+ * 키·표가 없으면 503 not_ready. 30초 쿨다운(429 + retry_after). 404·410이면 구독을 지우고 gone. 응답에는 상태 코드만.
  */
 const NO_STORE = { 'cache-control': 'private, no-store' };
 const reply = (body: Record<string, unknown>, status = 200) =>
 	json(body, { status, headers: NO_STORE });
 
+/** 시험 알림 최소 간격(초). 연타·탈취된 세션이 푸시 서비스에 폭주로 보이지 않게(B4 리뷰 L-1) */
+const TEST_COOLDOWN_SEC = 30;
+
 export const POST: RequestHandler = async ({ request, locals, url }) => {
 	const user = requireUser(locals.user);
-	if (request.headers.get('origin') !== url.origin) error(403, 'Forbidden');
+	if (request.headers.get('origin') !== url.origin)
+		return reply({ ok: false, reason: 'forbidden' }, 403);
 	const text = await request.text();
-	if (text.length > 2048) error(413, 'Too large');
+	if (text.length > 2048) return reply({ ok: false, reason: 'too_large' }, 413);
 	let body: unknown;
 	try {
 		body = JSON.parse(text);
 	} catch {
-		error(400, 'Bad request');
+		return reply({ ok: false, reason: 'bad_json' }, 400);
 	}
 	const endpoint = parseEndpointBody(body);
 	if (!endpoint || !isAllowedPushEndpoint(endpoint))
@@ -36,11 +46,23 @@ export const POST: RequestHandler = async ({ request, locals, url }) => {
 	});
 	if (!vapid) return reply({ ok: false, reason: 'not_ready' }, 503);
 	const repo = forUser(locals.supabase, user.id);
-	const subs = await listPushSubscriptions(repo);
+	// 서로 독립인 읽기는 한 번에
+	const [subs, last] = await Promise.all([listPushSubscriptions(repo), getPushTestAt(repo)]);
 	if (subs.missing) return reply({ ok: false, reason: 'not_ready' }, 503);
-	if (subs.error) return reply({ ok: false, reason: 'error' }, 503);
+	if (subs.error || last.error) return reply({ ok: false, reason: 'error' }, 503);
 	const sub = subs.data.find((s) => s.endpoint === endpoint);
 	if (!sub) return reply({ ok: false, reason: 'not_found' }, 404);
+	const now = Date.now();
+	if (last.data !== null && now - last.data < TEST_COOLDOWN_SEC * 1000) {
+		const wait = Math.max(1, Math.ceil((TEST_COOLDOWN_SEC * 1000 - (now - last.data)) / 1000));
+		return json(
+			{ ok: false, reason: 'cooldown', retry_after: wait },
+			{ status: 429, headers: { ...NO_STORE, 'retry-after': String(wait) } }
+		);
+	}
+	// 보내기 전에 시각부터 남긴다. 못 남기면 보내지 않는다(쿨다운이 우회되지 않게)
+	const stamped = await savePushTestAt(repo, now);
+	if (stamped.error) return reply({ ok: false, reason: 'error' }, 503);
 	const payload = JSON.stringify({
 		title: 'MO_WA 시험 알림',
 		body: '이 기기로 감시가·목표가 알림이 와요.',

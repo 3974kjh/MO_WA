@@ -39,7 +39,7 @@
 	const lineChunk = lazyImport(() => import('$lib/components/charts/LineChart.svelte'));
 	const tmChunk = lazyImport(() => import('$lib/components/charts/TreemapChart.svelte'));
 	// t500 전체 자산 추이: 그래프 청크는 기록이 있을 때만 불러온다
-	const trendChunk = lazyImport(() => import('$lib/components/dashboard/AssetTrendChart.svelte'));
+	const trendChunk = lazyImport(() => import('$lib/components/dashboard/AssetTrendCompare.svelte'));
 	const loadTrend = () => trendChunk.load();
 	let trendLoad = $state(loadTrend);
 	const retryTrendChunk = () => (trendLoad = () => trendChunk.load());

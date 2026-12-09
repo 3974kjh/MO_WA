@@ -19,6 +19,7 @@ export {
 	domainRules,
 	ruleJ02,
 	ruleJ08,
+	ruleJ09,
 	ruleM03,
 	ruleP09,
 	ruleR04,

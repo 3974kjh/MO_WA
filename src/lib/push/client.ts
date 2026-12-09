@@ -55,7 +55,12 @@ export function sameServerKey(sub: PushSubscription, publicKey: string): boolean
 	return a.length === b.length && a.every((v, i) => v === b[i]);
 }
 
-export type PushApiResult = { ok: boolean; reason?: string; status?: number };
+export type PushApiResult = {
+	ok: boolean;
+	reason?: string;
+	status?: number;
+	retry_after?: number;
+};
 
 async function call(
 	method: 'POST' | 'DELETE',
@@ -70,7 +75,12 @@ async function call(
 			credentials: 'same-origin'
 		});
 		const j = (await res.json().catch(() => ({}))) as PushApiResult;
-		return { ok: res.ok && j.ok !== false, reason: j.reason, status: res.status };
+		return {
+			ok: res.ok && j.ok !== false,
+			reason: j.reason,
+			status: res.status,
+			retry_after: typeof j.retry_after === 'number' ? j.retry_after : undefined
+		};
 	} catch {
 		return { ok: false, reason: 'network' };
 	}

@@ -88,7 +88,14 @@ async function checkedValues(
 		}
 	}
 	if (extra.length > 0) return { repo, failure: failIssues(extra, result.warnings) };
-	return { repo, values: result.values, warnings: result.warnings };
+	// B5: 평균 단가 칸이 없는 폼(배포 직전에 열어 둔 옛 화면)은 저장된 평균 단가를 지우지 않는다 — 열을 건드리지 않는다.
+	const { avg_price: _avg, ...withoutAvg } = result.values;
+	void _avg;
+	const values: Omit<JournalFormValues, 'avg_price'> &
+		Partial<Pick<JournalFormValues, 'avg_price'>> = form.has('avg_price')
+		? result.values
+		: withoutAvg;
+	return { repo, values, warnings: result.warnings };
 }
 
 function clientRefOf(form: FormData): string | null | 'invalid' {
@@ -98,7 +105,7 @@ function clientRefOf(form: FormData): string | null | 'invalid' {
 	return [...ref].length > CLIENT_REF_MAX ? 'invalid' : ref;
 }
 
-function okBody(id: string, values: JournalFormValues, warnings: FormIssue[]) {
+function okBody(id: string, values: Pick<JournalFormValues, 'kind'>, warnings: FormIssue[]) {
 	return { ok: true as const, id, trade: isTradeKind(values.kind), warnings };
 }
 

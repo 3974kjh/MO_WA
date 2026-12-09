@@ -1,4 +1,4 @@
-import { error, json } from '@sveltejs/kit';
+import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { requireUser } from '$lib/server/web/requireUser';
 import {
@@ -24,24 +24,31 @@ function sameOrigin(request: Request, url: URL): boolean {
 	return o !== null && o === url.origin;
 }
 
-async function readJson(request: Request): Promise<unknown> {
-	if (Number(request.headers.get('content-length') ?? 0) > MAX_BODY) error(413, 'Too large');
-	const t = await request.text();
-	if (t.length > MAX_BODY) error(413, 'Too large');
-	try {
-		return JSON.parse(t) as unknown;
-	} catch {
-		error(400, 'Bad request');
-	}
-}
-
 const reply = (body: Record<string, unknown>, status = 200) =>
 	json(body, { status, headers: NO_STORE });
 
+/** 본문 읽기. 실패는 던지지 않고 응답(no-store 포함)으로 돌려준다(B4 리뷰 Nit-1: error()는 캐시 헤더가 없다) */
+async function readJson(
+	request: Request
+): Promise<{ ok: true; body: unknown } | { ok: false; res: Response }> {
+	if (Number(request.headers.get('content-length') ?? 0) > MAX_BODY)
+		return { ok: false, res: reply({ ok: false, reason: 'too_large' }, 413) };
+	const t = await request.text();
+	if (t.length > MAX_BODY)
+		return { ok: false, res: reply({ ok: false, reason: 'too_large' }, 413) };
+	try {
+		return { ok: true, body: JSON.parse(t) as unknown };
+	} catch {
+		return { ok: false, res: reply({ ok: false, reason: 'bad_json' }, 400) };
+	}
+}
+
 export const POST: RequestHandler = async ({ request, locals, url }) => {
 	const user = requireUser(locals.user);
-	if (!sameOrigin(request, url)) error(403, 'Forbidden');
-	const sub = parseSubscriptionBody(await readJson(request));
+	if (!sameOrigin(request, url)) return reply({ ok: false, reason: 'forbidden' }, 403);
+	const read = await readJson(request);
+	if (!read.ok) return read.res;
+	const sub = parseSubscriptionBody(read.body);
 	if (!sub) return reply({ ok: false, reason: 'invalid' }, 400);
 	const repo = forUser(locals.supabase, user.id);
 	const existing = await listPushSubscriptions(repo);
@@ -67,8 +74,10 @@ export const POST: RequestHandler = async ({ request, locals, url }) => {
 
 export const DELETE: RequestHandler = async ({ request, locals, url }) => {
 	const user = requireUser(locals.user);
-	if (!sameOrigin(request, url)) error(403, 'Forbidden');
-	const endpoint = parseEndpointBody(await readJson(request));
+	if (!sameOrigin(request, url)) return reply({ ok: false, reason: 'forbidden' }, 403);
+	const read = await readJson(request);
+	if (!read.ok) return read.res;
+	const endpoint = parseEndpointBody(read.body);
 	if (!endpoint) return reply({ ok: false, reason: 'invalid' }, 400);
 	const repo = forUser(locals.supabase, user.id);
 	const d = await deletePushSubscriptionByEndpoint(repo, endpoint);

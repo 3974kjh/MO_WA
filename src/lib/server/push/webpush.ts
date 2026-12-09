@@ -168,6 +168,9 @@ export type PushSubscriptionRecord = {
 	auth: string;
 };
 
+/** 푸시 서비스 한 번 호출의 제한 시간 */
+export const PUSH_TIMEOUT_MS = 5000;
+
 export type PushRequest = { url: string; init: RequestInit };
 
 /** 푸시 서비스에 보낼 요청 하나(암호화·서명 포함). */
@@ -175,7 +178,12 @@ export async function buildPushRequest(
 	sub: PushSubscriptionRecord,
 	payload: string,
 	vapid: VapidConfig,
-	opts: EncryptOptions & { ttl?: number; urgency?: 'normal' | 'high'; topic?: string } = {}
+	opts: EncryptOptions & {
+		ttl?: number;
+		urgency?: 'normal' | 'high';
+		topic?: string;
+		timeoutMs?: number;
+	} = {}
 ): Promise<PushRequest> {
 	const url = new URL(sub.endpoint);
 	if (url.protocol !== 'https:') throw new Error('push endpoint must be https');
@@ -190,7 +198,17 @@ export async function buildPushRequest(
 	};
 	// Topic: 같은 주제의 아직 안 간 알림은 새 것으로 바뀐다(≤32자 base64url)
 	if (opts.topic) headers.topic = opts.topic.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32);
-	return { url: url.toString(), init: { method: 'POST', headers, body: buf(body) } };
+	// B4 리뷰 L-2: 리다이렉트를 따라가지 않는다(허용 목록 밖으로 암호문·VAPID JWT가 나가지 않게, 3xx는 실패) + 5초 제한(B4 Nit-5)
+	return {
+		url: url.toString(),
+		init: {
+			method: 'POST',
+			headers,
+			body: buf(body),
+			redirect: 'manual',
+			signal: AbortSignal.timeout(opts.timeoutMs ?? PUSH_TIMEOUT_MS)
+		}
+	};
 }
 
 export type PushSendResult = {
@@ -208,7 +226,7 @@ export async function sendPush(
 	payload: string,
 	vapid: VapidConfig,
 	fetchFn: typeof fetch = fetch,
-	opts: { ttl?: number; urgency?: 'normal' | 'high'; topic?: string } = {}
+	opts: { ttl?: number; urgency?: 'normal' | 'high'; topic?: string; timeoutMs?: number } = {}
 ): Promise<PushSendResult> {
 	let host = '';
 	try {

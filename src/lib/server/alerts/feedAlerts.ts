@@ -28,7 +28,7 @@ import {
 
 export type PushPlan =
 	| { status: 'dry_run' | 'none' }
-	| { status: 'off'; reason: 'no_keys' }
+	| { status: 'off'; reason: 'no_keys' | 'state_not_saved' }
 	| { status: 'queued' };
 
 export type FeedAlertsMeta = {
@@ -132,14 +132,14 @@ export async function runFeedAlerts(
 		};
 	};
 	try {
-		const pos = await listAlertPositions(repo);
+		// 서로 독립인 두 읽기는 한 번에(B4 리뷰 Nit). 목표가는 보유 종목 id가 필요해서 그 뒤
+		const [pos, st] = await Promise.all([listAlertPositions(repo), getAlertStateValue(repo)]);
 		if (pos.error) return fail('positions', pos.error);
 		const holdingIds = [
 			...new Set(pos.data.filter((p) => p.status === 'holding').map((p) => p.instrument_id))
 		];
 		const targets = await listOfficialTargets(repo, holdingIds);
 		if (targets.error) return fail('targets', targets.error);
-		const st = await getAlertStateValue(repo);
 		if (st.error) return fail('state_read', st.error);
 
 		const ev = evaluateAlerts({
@@ -172,6 +172,8 @@ export async function runFeedAlerts(
 		let plan: PushPlan;
 		if (input.dryRun) plan = { status: 'dry_run' };
 		else if (ev.alerts.length === 0) plan = { status: 'none' };
+		// 상태를 못 저장했으면 보내지 않는다(다음 피드에서 같은 알림이 한 번 더 가는 것을 막는다, B4 리뷰 Nit-7)
+		else if (state === 'error') plan = { status: 'off', reason: 'state_not_saved' };
 		else if (!push.vapid) plan = { status: 'off', reason: 'no_keys' };
 		else {
 			const vapid = push.vapid;

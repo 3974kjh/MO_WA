@@ -34,6 +34,7 @@ export type JournalField =
 	| 'tickers'
 	| 'price'
 	| 'qty'
+	| 'avg_price'
 	| 'currency'
 	| 'memo_md'
 	| 'source_url'
@@ -51,6 +52,8 @@ export type JournalFormInput = {
 	tickers: string[];
 	price: string;
 	qty: string;
+	/** 매도 시점 평균 단가(선택). 매도에서 비어 있으면 실현손익·승률에서 빠진다 */
+	avg_price: string;
 	currency: string;
 	memo_md: string;
 	source_url: string;
@@ -67,6 +70,7 @@ export type JournalFormValues = {
 	tickers: string[];
 	price: number | null;
 	qty: number | null;
+	avg_price: number | null;
 	currency: JournalCurrency | null;
 	memo_md: string | null;
 	source_url: string | null;
@@ -106,6 +110,7 @@ export function emptyJournalForm(today: string): JournalFormInput {
 		tickers: [],
 		price: '',
 		qty: '',
+		avg_price: '',
 		currency: '',
 		memo_md: '',
 		source_url: '',
@@ -123,6 +128,7 @@ export function journalFormFromItem(item: {
 	tickers: string[];
 	price: number | null;
 	qty: number | null;
+	avg_price?: number | null;
 	currency: string | null;
 	memo_md: string | null;
 	source_url: string | null;
@@ -138,6 +144,7 @@ export function journalFormFromItem(item: {
 		tickers: item.tickers.filter((t) => t !== item.instrument_ticker),
 		price: item.price == null ? '' : String(item.price),
 		qty: item.qty == null ? '' : String(item.qty),
+		avg_price: item.avg_price == null ? '' : String(item.avg_price),
 		currency: item.currency ?? '',
 		memo_md: item.memo_md ?? '',
 		source_url: item.source_url ?? '',
@@ -153,6 +160,7 @@ const TEXT_FIELDS = [
 	'instrument_id',
 	'price',
 	'qty',
+	'avg_price',
 	'currency',
 	'memo_md',
 	'source_url',
@@ -251,6 +259,17 @@ export function validateJournalForm(
 		);
 	}
 
+	// 평균 단가(선택). 있으면 양수여야 한다. 매도에서 비어 있으면 저장은 되지만 실현손익·승률에서 빠진다(R-VAL-J09, 봇 규칙과 같은 번호).
+	const avgPrice = parseNumber(input.avg_price);
+	if (avgPrice !== null && !(Number.isFinite(avgPrice) && avgPrice > 0))
+		err('avg_price', 'R-VAL-J05', '평균 단가는 0보다 큰 숫자로 입력해 주세요.');
+	else if (kind === 'sell' && avgPrice === null)
+		warnings.push({
+			field: 'avg_price',
+			rule: 'R-VAL-J09',
+			message: '평균 단가가 없으면 실현손익·승률에서 빠져요.'
+		});
+
 	const currencyRaw = input.currency.trim();
 	let currency: JournalCurrency | null = null;
 	if (currencyRaw) {
@@ -304,6 +323,7 @@ export function validateJournalForm(
 			tickers,
 			price,
 			qty,
+			avg_price: avgPrice,
 			currency,
 			memo_md: input.memo_md.trim() === '' ? null : input.memo_md,
 			source_url: source || null,

@@ -36,6 +36,17 @@
 	const tmChunk = lazyImport(() => import('$lib/components/charts/TreemapChart.svelte'));
 	const loadBar = () => barChunk.load();
 	const loadTm = () => tmChunk.load();
+	// B5 성과(실현손익·코스피 비교): 첫 번들·첫 응답에 넣지 않는 지연 청크, 열릴 때 데이터를 읽는다
+	const perfChunk = lazyImport(
+		() => import('$lib/components/portfolio/PortfolioPerformance.svelte')
+	);
+	const loadPerf = () => perfChunk.load();
+	let perfOpen = $state(false);
+	let perfSeen = $state(false);
+	function togglePerf() {
+		perfOpen = !perfOpen;
+		if (perfOpen) perfSeen = true;
+	}
 	import TriggerGauge from '$lib/components/dashboard/TriggerGauge.svelte';
 	import { holdingSummary, positionLabel, weightItems } from '$lib/dashboard/home';
 	import { DIRECTION_BADGE, distanceLabel, triggerState } from '$lib/dashboard/trigger';
@@ -776,6 +787,33 @@
 			{/if}
 		</Card>
 
+		<Card class="c-12" title="성과" sub="매도 일지 기준 실현손익 · 내 수익률과 코스피 비교">
+			<button
+				type="button"
+				class="perf-toggle"
+				aria-expanded={perfOpen}
+				aria-controls="perf-body"
+				data-testid="perf-toggle"
+				onclick={togglePerf}
+			>
+				<span>{perfOpen ? '접기' : '실현손익·코스피 비교 보기'}</span>
+				<svg
+					class="perf-chev"
+					class:open={perfOpen}
+					viewBox="0 0 16 16"
+					width="14"
+					height="14"
+					aria-hidden="true"
+					><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" /></svg
+				>
+			</button>
+			<div id="perf-body" class="perf-body" class:open={perfOpen}>
+				<div class="perf-inner" inert={!perfOpen}>
+					{#if perfSeen}<div class="perf-pad"><LazyChart load={loadPerf} height={260} /></div>{/if}
+				</div>
+			</div>
+		</Card>
+
 		<section class="c-12 queue" id="queue" aria-labelledby="queue-title">
 			<div class="q-top">
 				<div>
@@ -1284,5 +1322,43 @@
 	.sheet-note {
 		font-size: var(--text-sm);
 		color: var(--color-muted);
+	}
+	.perf-toggle {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		min-height: 40px;
+		padding: 0 12px;
+		border: 1px solid var(--color-line-strong);
+		border-radius: var(--radius-sm);
+		background: var(--color-surface);
+		color: var(--color-text);
+		font-size: var(--text-sm);
+		font-weight: 600;
+		cursor: pointer;
+	}
+	.perf-toggle:hover {
+		background: var(--color-surface-2);
+	}
+	.perf-chev {
+		transition: transform var(--mw-dur-2, 0.2s) var(--mw-ease-out, ease-out);
+	}
+	.perf-chev.open {
+		transform: rotate(180deg);
+	}
+	.perf-body {
+		display: grid;
+		grid-template-rows: 0fr;
+		transition: grid-template-rows var(--mw-dur-2, 0.2s) var(--mw-ease-out, ease-out);
+	}
+	.perf-body.open {
+		grid-template-rows: 1fr;
+	}
+	.perf-inner {
+		overflow: hidden;
+		min-height: 0;
+	}
+	.perf-pad {
+		padding-top: 14px;
 	}
 </style>

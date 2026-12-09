@@ -101,7 +101,7 @@ Registered tools: **44** (must match `ALL_MCP_TOOL_NAMES`).
 - **Required scope:** `journal:write`
 - **Annotations:** destructiveHint=false, idempotentHint=true
 
-매매일지/메모를 추가한다. kind=buy|sell은 instrument(또는 ticker), price, qty, currency 필수. client_ref가 같으면 재시도로 간주해 created:false로 기존 행을 돌려준다(내용이 다르면 CONFLICT). buy/sell 기록은 포지션을 바꾸지 않는다 — 수량/평단 변경은 propose_position_change로 제안해야 한다(R-PERM-02 WARN).
+매매일지/메모를 추가한다. kind=buy|sell은 instrument(또는 ticker), price, qty, currency 필수. client_ref가 같으면 재시도로 간주해 created:false로 기존 행을 돌려준다(내용이 다르면 CONFLICT). buy/sell 기록은 포지션을 바꾸지 않는다 — 수량/평단 변경은 propose_position_change로 제안해야 한다(R-PERM-02 WARN). kind=sell이면 avg_price(매도 시점 평균 단가)도 함께 보낸다 — 없으면 R-VAL-J09 WARN이 오고(저장은 됨) 웹 실현손익·승률에서 빠진다.
 
 #### Input JSON Schema
 
@@ -180,6 +180,7 @@ Registered tools: **44** (must match `ALL_MCP_TOOL_NAMES`).
       ]
     },
     "avg_price": {
+      "description": "매도(sell)면 매도 시점 평균 단가 권장(>0) — 없으면 R-VAL-J09 WARN(저장은 됨, 웹 실현손익·승률에서 빠짐)",
       "type": [
         "number",
         "null"
@@ -2032,7 +2033,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
 - **Required scope:** `journal:write`
 - **Annotations:** destructiveHint=false, idempotentHint=true
 
-자신(봇)이 작성한 일지를 수정한다. patch에 바꿀 필드만 담는다. 다른 봇/사용자 소유는 R-PERM-01로 거부. client_ref는 변경할 수 없다.
+자신(봇)이 작성한 일지를 수정한다. patch에 바꿀 필드만 담는다. 다른 봇/사용자 소유는 R-PERM-01로 거부. client_ref는 변경할 수 없다. 매도(sell) 일지에 avg_price가 없으면 R-VAL-J09 WARN(저장은 됨).
 
 #### Input JSON Schema
 
@@ -2112,6 +2113,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
           ]
         },
         "avg_price": {
+          "description": "매도(sell)면 매도 시점 평균 단가 권장(>0) — 없으면 R-VAL-J09 WARN(저장은 됨, 웹 실현손익·승률에서 빠짐)",
           "type": [
             "number",
             "null"

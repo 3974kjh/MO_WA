@@ -3,6 +3,7 @@ import type { ValidationIssue } from './types';
 import {
 	ruleJ02,
 	ruleJ08,
+	ruleJ09,
 	ruleM03,
 	ruleP09,
 	ruleR04,
@@ -192,6 +193,20 @@ describe('domain validation rules', () => {
 			first(ruleJ08, { tags: ['GOOGL'], knownTickers: ['GOOGL'] })?.level
 		).toBe('WARN');
 		expect(first(ruleJ08, { tags: ['GOOGL'], knownTickers: [] })).toBeNull();
+	});
+
+	it('R-VAL-J09 (sell without avg_price is a WARN in both modes)', () => {
+		for (const mode of ['strict', 'migration'] as const) {
+			const r = runRules([ruleJ09], { kind: 'sell', avg_price: null }, mode);
+			expect(r.warnings.map((w) => w.id)).toEqual(['R-VAL-J09']);
+			expect(r.errors).toEqual([]);
+		}
+		expect(first(ruleJ09, { kind: 'sell' })?.level).toBe('WARN');
+		expect(first(ruleJ09, { kind: 'sell', avg_price: 0 })?.level).toBe('WARN');
+		expect(first(ruleJ09, { kind: 'sell', avg_price: Number.NaN })?.level).toBe('WARN');
+		expect(first(ruleJ09, { kind: 'sell', avg_price: 65000 })).toBeNull();
+		expect(first(ruleJ09, { kind: 'buy', avg_price: null })).toBeNull();
+		expect(first(ruleJ09, { kind: 'thought' })).toBeNull();
 	});
 
 	it('R-VAL-J02', () => {

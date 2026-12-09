@@ -61,6 +61,8 @@ export type JournalItem = {
 	instrument_asset_type: InstrumentOption['asset_type'] | null;
 	price: number | null;
 	qty: number | null;
+	/** 매도 시점 평균 단가(매도 일지) */
+	avg_price: number | null;
 	breakeven: number | null;
 	currency: JournalCurrency | null;
 	memo_md: string | null;
@@ -127,6 +129,7 @@ export function toJournalItem(
 		instrument_asset_type: inst?.asset_type ?? null,
 		price: num(raw.price),
 		qty: num(raw.qty),
+		avg_price: num(raw.avg_price),
 		breakeven: num(raw.breakeven),
 		currency,
 		memo_md: typeof raw.memo_md === 'string' ? raw.memo_md : null,

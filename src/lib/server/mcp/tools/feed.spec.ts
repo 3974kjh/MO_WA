@@ -2932,6 +2932,96 @@ describe('B4 — price alerts after a successful feed', () => {
 		await expect(Promise.all(jobs)).resolves.toBeDefined();
 		expect(db.tables.push_subscriptions).toHaveLength(1);
 	});
+
+	it('B4 리뷰 Nit-4: 판정·상태 저장이 실패하면 현황판 요약에 al을 남기지 않는다(성공 때는 남김)', async () => {
+		db.tables.positions!.push(pos(OWNER_A, '108490'));
+		db.hook = (table, op) =>
+			table === 'app_settings' && op === 'upsert'
+				? { code: '57014', message: 'timeout' }
+				: undefined;
+		const h = harness();
+		const out = alertsOf(await h.call('submit_daily_market_feed', validPayload()));
+		expect(out.alerts_meta.state).toBe('error');
+		const q = JSON.parse(h.sink.rows.at(-1)!.warnings.find((w) => w.rule === 'R-FEED-36')!.message);
+		expect(q).not.toHaveProperty('al');
+
+		seed();
+		db.tables.positions!.push(pos(OWNER_A, '108490'));
+		delete db.tables.positions; // 읽기 실패(meta.error)
+		const h2 = harness();
+		const out2 = alertsOf(await h2.call('submit_daily_market_feed', validPayload()));
+		expect(out2.alerts_meta.error).toBe('positions');
+		const q2 = JSON.parse(
+			h2.sink.rows.at(-1)!.warnings.find((w) => w.rule === 'R-FEED-36')!.message
+		);
+		expect(q2).not.toHaveProperty('al');
+	});
+
+	it('B4 리뷰 Nit-7: 상태 저장이 실패하면 푸시를 보내지 않는다', async () => {
+		db.tables.positions!.push(pos(OWNER_A, '108490'));
+		db.tables.push_subscriptions!.push(subRow(OWNER_A, 's-live'));
+		db.hook = (table, op) =>
+			table === 'app_settings' && op === 'upsert'
+				? { code: '57014', message: 'timeout' }
+				: undefined;
+		const jobs: Promise<unknown>[] = [];
+		const fetchFn = vi.fn();
+		const h = harness(undefined, undefined, {
+			push: {
+				vapid: await makeVapid(),
+				waitUntil: (p) => jobs.push(p),
+				fetch: fetchFn as unknown as typeof fetch
+			}
+		});
+		const out = alertsOf(await h.call('submit_daily_market_feed', validPayload()));
+		expect(out.inserted).toHaveLength(13);
+		expect(out.alerts).toHaveLength(1); // 봇에게는 알림 목록이 간다
+		expect(out.alerts_meta.push).toEqual({ status: 'off', reason: 'state_not_saved' });
+		expect(jobs).toHaveLength(0);
+		expect(fetchFn).not.toHaveBeenCalled();
+	});
+
+	it('B4 리뷰: 구독 행은 404/410일 때만 지운다(0·3xx·4xx·5xx는 남김)', async () => {
+		db.tables.positions!.push(pos(OWNER_A, '108490'));
+		const codes: Record<string, number> = {
+			's-404': 404,
+			's-410': 410,
+			's-301': 301,
+			's-307': 307,
+			's-400': 400,
+			's-401': 401,
+			's-403': 403,
+			's-429': 429,
+			's-500': 500,
+			's-503': 503,
+			's-net': 0,
+			's-201': 201
+		};
+		for (const id of Object.keys(codes)) db.tables.push_subscriptions!.push(subRow(OWNER_A, id));
+		db.tables.push_subscriptions!.push(subRow(OWNER_B, 's-404'));
+		const jobs: Promise<unknown>[] = [];
+		const fetchFn = (async (url: string) => {
+			const code = codes[url.split('/').at(-1)!]!;
+			if (code === 0) throw new Error('network');
+			return new Response(null, { status: code });
+		}) as unknown as typeof fetch;
+		const h = harness(undefined, undefined, {
+			push: { vapid: await makeVapid(), waitUntil: (p) => jobs.push(p), fetch: fetchFn }
+		});
+		ok(await h.call('submit_daily_market_feed', validPayload()));
+		await Promise.all(jobs);
+		const left = db.tables.push_subscriptions!.map(
+			(r) => `${String(r.owner_id).slice(-2)}:${r.id}`
+		);
+		expect(left.sort()).toEqual(
+			[
+				...Object.keys(codes)
+					.filter((k) => k !== 's-404' && k !== 's-410')
+					.map((k) => `aa:${k}`),
+				'bb:s-404' // 다른 소유자의 행은 그대로
+			].sort()
+		);
+	});
 });
 
 describe('B3 리뷰 L-R1-2 — 이체 선택자는 FE0F만 허용', () => {
@@ -2949,5 +3039,28 @@ describe('B3 리뷰 L-R1-2 — 이체 선택자는 FE0F만 허용', () => {
 	it('피드 입력 검증에서도 거부(-32602)', async () => {
 		const res = await feed(validPayload({ dry_run: true, notes: ['메모\uFE01'] }));
 		expect(res.isError).toBe(true);
+	});
+});
+
+describe('B4 리뷰 L-3 — U+FE0F는 이모지·키캡 기본 글자 바로 뒤에 한 번만', () => {
+	it.each([
+		['글자 뒤', 'a\uFE0F'],
+		['한글 뒤(글자마다 1비트)', '가\uFE0F나\uFE0F다'],
+		['연속 FE0F', 'a\uFE0F\uFE0F\uFE0F'],
+		['이모지 뒤 연속', '\u{1F4C9}\uFE0F\uFE0F'],
+		['맨 앞', '\uFE0F가'],
+		['공백 뒤', '메모 \uFE0F'],
+		['ZWJ 뒤', '\u{1F468}\u200D\uFE0F\u{1F469}']
+	])('거부: %s', (_n, s) => {
+		expect(hasForbiddenNoteChar(s)).toBe(true);
+	});
+	it.each([
+		['빨강 하트', '\u2764\uFE0F'],
+		['키캡 1', '1\uFE0F\u20E3'],
+		['키캡 #', '#\uFE0F\u20E3'],
+		['깃발+무지개 ZWJ', '\u{1F3F3}\uFE0F\u200D\u{1F308}'],
+		['이모지 여러 개 각각 한 번', '\u2764\uFE0F \u2764\uFE0F']
+	])('허용: %s', (_n, s) => {
+		expect(hasForbiddenNoteChar(s)).toBe(false);
 	});
 });

@@ -122,15 +122,23 @@
 		}
 	}
 
+	let testing = $state(false);
 	async function test() {
-		if (!endpoint) return;
+		if (!endpoint || testing) return;
 		message = null;
-		const r = await sendTestPush(endpoint);
-		message = r.ok
-			? '시험 알림을 보냈어요. 몇 초 안에 알림이 와야 해요.'
-			: r.reason === 'not_ready'
-				? '알림 준비가 아직 끝나지 않았어요.'
-				: '시험 알림을 보내지 못했어요.';
+		testing = true;
+		try {
+			const r = await sendTestPush(endpoint);
+			message = r.ok
+				? '시험 알림을 보냈어요. 몇 초 안에 알림이 와야 해요.'
+				: r.reason === 'cooldown'
+					? `시험 알림은 잠시 뒤에 다시 보낼 수 있어요(${r.retry_after ?? 30}초 후).`
+					: r.reason === 'not_ready'
+						? '알림 준비가 아직 끝나지 않았어요.'
+						: '시험 알림을 보내지 못했어요.';
+		} finally {
+			testing = false;
+		}
 	}
 </script>
 
@@ -160,7 +168,9 @@
 		<div class="acts">
 			{#if phase === 'on'}
 				<span class="state" data-testid="push-on">이 기기에서 받는 중</span>
-				<Button variant="ghost" compact onclick={test}>시험 알림 보내기</Button>
+				<Button variant="ghost" compact disabled={testing} onclick={test}
+					>{testing ? '보내는 중…' : '시험 알림 보내기'}</Button
+				>
 				<Button variant="ghost" compact onclick={turnOff}>알림 끄기</Button>
 			{:else}
 				<Button compact disabled={phase === 'busy'} onclick={turnOn}>
@@ -178,6 +188,8 @@
 	.push {
 		display: grid;
 		gap: 10px;
+		/* 위 설명문과 붙어 한 문단처럼 읽히지 않게(B4 리뷰 Nit-3) */
+		margin-top: 10px;
 	}
 	.muted,
 	.msg {

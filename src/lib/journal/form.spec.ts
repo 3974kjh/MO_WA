@@ -45,6 +45,59 @@ describe('FE-06 일지 폼 검사', () => {
 		expect(r.warnings).toEqual([]);
 	});
 
+	describe('B5 평균 단가', () => {
+		const sellBase = { kind: 'sell', instrument_id: 'a', price: '1200', qty: '3', currency: 'KRW' };
+		it('매도 + 평균 단가: 숫자로 저장, 경고 없음', () => {
+			const r = validateJournalForm(base({ ...sellBase, avg_price: '1,000.5' }), inst);
+			expect(r.ok && r.values.avg_price).toBe(1000.5);
+			expect(r.warnings).toEqual([]);
+		});
+		it('매도 + 평균 단가 없음: 통과하되 R-VAL-J09 경고(입력 칸 필드)', () => {
+			const r = validateJournalForm(base(sellBase), inst);
+			expect(r.ok && r.values.avg_price).toBeNull();
+			expect(r.warnings).toEqual([
+				expect.objectContaining({ field: 'avg_price', rule: 'R-VAL-J09' })
+			]);
+		});
+		it.each(['0', '-1', 'x', '1e3'])('평균 단가 %s는 오류(R-VAL-J05)', (bad) => {
+			expect(fields(validateJournalForm(base({ ...sellBase, avg_price: bad }), inst))).toEqual([
+				'avg_price:R-VAL-J05'
+			]);
+		});
+		it('매수·메모·계획은 비어 있어도 경고 없음, 값이 있으면 그대로 둔다(수정 때 지워지지 않게)', () => {
+			for (const kind of ['buy', 'thought', 'plan']) {
+				const r = validateJournalForm(
+					base({ ...sellBase, kind, avg_price: kind === 'buy' ? '' : '50' }),
+					inst
+				);
+				expect(r.warnings.filter((w) => w.rule === 'R-VAL-J09')).toEqual([]);
+				if (kind !== 'buy') expect(r.ok && r.values.avg_price).toBe(50);
+			}
+		});
+		it('기존 행 → 폼 → FormData 왕복에서 평균 단가를 잃지 않는다', () => {
+			const form = journalFormFromItem({
+				entry_date: '2026-11-02',
+				kind: 'sell',
+				state: 'done',
+				title: 't',
+				instrument_id: 'a',
+				tickers: ['000111'],
+				price: 1200,
+				qty: 3,
+				avg_price: 1000.5,
+				currency: 'KRW',
+				memo_md: null,
+				source_url: null,
+				report_id: null
+			});
+			expect(form.avg_price).toBe('1000.5');
+			const fd = new FormData();
+			for (const [k, val] of Object.entries(form)) if (k !== 'tickers') fd.set(k, String(val));
+			expect(journalFormFromFormData(fd).avg_price).toBe('1000.5');
+			expect(emptyJournalForm('2026-11-02').avg_price).toBe('');
+		});
+	});
+
 	it.each(['thought', 'review', 'plan'])('%s는 종목·가격 없이 통과', (kind) => {
 		const r = validateJournalForm(base({ kind }), inst);
 		expect(r.ok).toBe(true);

@@ -174,3 +174,80 @@ describe('FE-06 ?/update', () => {
 		expect(patch).not.toHaveProperty('source_bot_id');
 	});
 });
+
+describe('B5 평균 단가(avg_price)', () => {
+	const sell = (over: Record<string, string> = {}) =>
+		fd({
+			kind: 'sell',
+			state: 'done',
+			instrument_id: 'a',
+			price: '1200',
+			qty: '3',
+			currency: 'KRW',
+			...over
+		});
+	const savedRow = (call: 'createJournalEntry' | 'updateJournalEntry') => {
+		const args = repoMock[call].mock.calls.at(-1) as unknown[];
+		return args[args.length - 1] as Record<string, unknown>;
+	};
+
+	it('매도 + 평균 단가: 숫자로 저장하고 경고 없음', async () => {
+		const r = await handleJournalCreate(sb, 'u1', sell({ avg_price: '1,000.5' }));
+		expect(r).toMatchObject({ ok: true, trade: true, warnings: [] });
+		expect(savedRow('createJournalEntry')).toMatchObject({ kind: 'sell', avg_price: 1000.5 });
+	});
+
+	it('매도 + 평균 단가 비어 있음: 저장은 되고 R-VAL-J09 경고(막지 않음), 값은 null', async () => {
+		const r = (await handleJournalCreate(sb, 'u1', sell({ avg_price: '' }))) as {
+			ok: boolean;
+			warnings: { rule: string; field: string }[];
+		};
+		expect(r.ok).toBe(true);
+		expect(r.warnings).toEqual([
+			expect.objectContaining({ rule: 'R-VAL-J09', field: 'avg_price' })
+		]);
+		expect(savedRow('createJournalEntry')).toMatchObject({ avg_price: null });
+	});
+
+	it.each([['0'], ['-3'], ['abc']])('평균 단가 %s는 400(R-VAL-J05), 저장 안 함', async (bad) => {
+		const r = (await handleJournalCreate(sb, 'u1', sell({ avg_price: bad }))) as unknown as Fail;
+		expect(r.status).toBe(400);
+		expect(r.data.ruleIds).toEqual(['R-VAL-J05']);
+		expect(r.data.issues?.map((i) => i.field)).toEqual(['avg_price']);
+		expect(repoMock.createJournalEntry).not.toHaveBeenCalled();
+	});
+
+	it('매수·메모는 평균 단가가 비어도 경고가 없다', async () => {
+		const buy = await handleJournalCreate(
+			sb,
+			'u1',
+			fd({ kind: 'buy', instrument_id: 'a', price: '1', qty: '1', currency: 'KRW', avg_price: '' })
+		);
+		expect(buy).toMatchObject({ ok: true, warnings: [] });
+		expect(await handleJournalCreate(sb, 'u1', fd({ avg_price: '' }))).toMatchObject({
+			ok: true,
+			warnings: []
+		});
+	});
+
+	it('수정: 평균 단가 칸이 있으면 그 값으로 바꾸고, 비우면 null', async () => {
+		repoMock.getJournalEntryForWeb.mockResolvedValue({
+			data: { id: ID, instrument_id: 'a' },
+			error: null
+		} as never);
+		await handleJournalUpdate(sb, 'u1', sell({ id: ID, avg_price: '900' }));
+		expect(savedRow('updateJournalEntry')).toMatchObject({ avg_price: 900 });
+		await handleJournalUpdate(sb, 'u1', sell({ id: ID, avg_price: '' }));
+		expect(savedRow('updateJournalEntry')).toMatchObject({ avg_price: null });
+	});
+
+	it('수정: 평균 단가 칸이 아예 없는 요청(옛 화면)은 저장된 값을 건드리지 않는다', async () => {
+		repoMock.getJournalEntryForWeb.mockResolvedValue({
+			data: { id: ID, instrument_id: 'a' },
+			error: null
+		} as never);
+		await handleJournalUpdate(sb, 'u1', sell({ id: ID }));
+		expect(savedRow('updateJournalEntry')).not.toHaveProperty('avg_price');
+		expect(savedRow('updateJournalEntry')).toMatchObject({ kind: 'sell', price: 1200 });
+	});
+});

@@ -77,6 +77,12 @@ const TAG_FLAGS = new Set(
 export function hasForbiddenNoteChar(s: string): boolean {
 	const cps = Array.from(s);
 	if (cps.some(isBannedVariationSelector)) return true;
+	// B4 리뷰 L-3: U+FE0F(VS16)는 이모지 또는 키캡 기본 글자(0-9 # *) 바로 뒤에 한 번만. 아무 글자 뒤·연속 FE0F는 숨은 비트 통로라 거부
+	for (let i = 0; i < cps.length; i++) {
+		if (cps[i] !== '\uFE0F') continue;
+		const prev = i > 0 ? cps[i - 1]! : '';
+		if (!prev || !(PICT.test(prev) || /^[0-9#*]$/.test(prev))) return true;
+	}
 	if (!NOTE_FORBIDDEN.test(s)) return false;
 	for (let i = 0; i < cps.length; i++) {
 		const c = cps[i]!;

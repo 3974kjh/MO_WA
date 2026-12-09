@@ -299,6 +299,36 @@ export const ruleJ08: ValidationRule<J08Input> = {
 };
 
 /**
+ * R-VAL-J09 — a sell journal should carry avg_price (average cost at sale time).
+ * B5 realized P&L = (price − avg_price) × qty; without avg_price the sell is left out of the web's
+ * realized P&L and win rate. WARN only (never blocks saving), in strict and migration mode alike.
+ */
+export type J09Input = {
+	kind: string;
+	avg_price?: number | null;
+};
+
+export const ruleJ09: ValidationRule<J09Input> = {
+	id: 'R-VAL-J09',
+	level: 'WARN',
+	check(input) {
+		if (input.kind !== 'sell') return null;
+		if (
+			typeof input.avg_price === 'number' &&
+			Number.isFinite(input.avg_price) &&
+			input.avg_price > 0
+		) {
+			return null;
+		}
+		return issue(
+			'R-VAL-J09',
+			'WARN',
+			'sell journal has no avg_price: it is left out of realized P&L and win rate. Pass avg_price (your average cost per unit at the time of the sale).'
+		);
+	}
+};
+
+/**
  * R-VAL-J02 — buy/sell require instrument_id, price, qty, currency.
  * L5: instrument is required only for buy/sell (Q-16); never for plan/thought/review.
  * strict → ERROR; migration → WARN (importer). DB CHECKs J03/J05 are not loosened:
@@ -363,6 +393,7 @@ export const domainRules = {
 	'R-VAL-R14': ruleR14,
 	'R-VAL-R15': ruleR15,
 	'R-VAL-J08': ruleJ08,
+	'R-VAL-J09': ruleJ09,
 	'R-VAL-J02': ruleJ02
 } as const;
 

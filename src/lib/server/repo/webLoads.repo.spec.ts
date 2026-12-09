@@ -241,7 +241,7 @@ describe('FE-06 L-2 listJournalPage: 명시 컬럼', () => {
 		const page = requests.find((r) => r.table === 'journal_entries' && r.method === 'GET');
 		if (!page) throw new Error('journal_entries GET 요청이 없다');
 		expect(page.params.get('select')).toBe(
-			'id,entry_date,kind,state,title,tickers,instrument_id,price,qty,breakeven,currency,memo_md,source_url,report_id,source_bot_id'
+			'id,entry_date,kind,state,title,tickers,instrument_id,price,qty,avg_price,breakeven,currency,memo_md,source_url,report_id,source_bot_id'
 		);
 		expect(page.params.get('select')).not.toContain('*');
 		expect(page.params.get('select')).not.toContain('search_tsv');

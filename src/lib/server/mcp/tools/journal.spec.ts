@@ -263,9 +263,62 @@ describe('add_journal_entry', () => {
 				buyArgs({ kind: 'sell', ticker: undefined, instrument_id: INSTR_ID })
 			)
 		);
-		expect(out.warnings?.map((w) => w.rule)).toEqual(['R-PERM-02']);
+		expect(out.warnings?.map((w) => w.rule)).toEqual(['R-VAL-J09', 'R-PERM-02']);
 		expect(db.created[0].tickers).toEqual(['005930']);
 		expect(db.positionWrites).toEqual([]);
+	});
+
+	describe('R-VAL-J09 (B5: sell without avg_price)', () => {
+		const sellArgs = (o: Row = {}) =>
+			buyArgs({ kind: 'sell', ticker: undefined, instrument_id: INSTR_ID, ...o });
+
+		it('sell without avg_price: WARN only, row is saved, ruleIds and audit carry it', async () => {
+			const h = await harness();
+			const result = await h.call('add_journal_entry', sellArgs());
+			const out = dataOf(result);
+			expect(out).toMatchObject({ id: 'je-1', created: true });
+			expect(out.warnings?.map((w) => w.rule)).toContain('R-VAL-J09');
+			expect(out.warnings?.find((w) => w.rule === 'R-VAL-J09')?.message).toMatch(/avg_price/);
+			expect(db.created).toHaveLength(1);
+			expect(h.sink.rows[0].warnings?.map((w) => w.rule)).toContain('R-VAL-J09');
+		});
+
+		it('sell with avg_price: no J09 (only the R-PERM-02 proposal notice)', async () => {
+			const h = await harness();
+			const out = dataOf(await h.call('add_journal_entry', sellArgs({ avg_price: 65000 })));
+			expect(out.warnings?.map((w) => w.rule)).toEqual(['R-PERM-02']);
+			expect(db.created[0]).toMatchObject({ avg_price: 65000 });
+		});
+
+		it.each([[null], [undefined]])('sell with avg_price=%s still only warns', async (avg) => {
+			const h = await harness();
+			const out = dataOf(await h.call('add_journal_entry', sellArgs({ avg_price: avg })));
+			expect(out.warnings?.map((w) => w.rule)).toContain('R-VAL-J09');
+			expect(db.created).toHaveLength(1);
+		});
+
+		it('buy and thought never get J09', async () => {
+			const h = await harness();
+			expect(
+				dataOf(await h.call('add_journal_entry', buyArgs())).warnings?.map((w) => w.rule)
+			).toEqual(['R-PERM-02']);
+			expect(
+				dataOf(await h.call('add_journal_entry', thoughtArgs({ client_ref: 't1' }))).warnings ?? []
+			).toEqual([]);
+		});
+
+		it('avg_price <= 0 is still rejected by R-VAL-J05 (not downgraded to a warning)', async () => {
+			const h = await harness();
+			const result = await h.call('add_journal_entry', sellArgs({ avg_price: 0 }));
+			expect(ruleIds(result)).toContain('R-VAL-J05');
+			expect(db.created).toHaveLength(0);
+		});
+
+		it('migration scope warns too and still saves', async () => {
+			const h = await harness({ scopes: [...ALL_SCOPES, 'import:all'] });
+			const out = dataOf(await h.call('add_journal_entry', sellArgs()));
+			expect(out.warnings?.map((w) => w.rule)).toContain('R-VAL-J09');
+		});
 	});
 
 	it('rejects an unknown code in tickers[]', async () => {
@@ -342,6 +395,53 @@ describe('update_journal_entry', () => {
 		);
 		expect(good.warnings?.map((w) => w.rule)).toEqual(['R-PERM-02']);
 		expect(db.positionWrites).toEqual([]);
+	});
+
+	describe('R-VAL-J09 on update (merged row)', () => {
+		const sellArgs = (o: Row = {}) =>
+			buyArgs({ kind: 'sell', ticker: undefined, instrument_id: INSTR_ID, ...o });
+
+		it('changing a buy into a sell without avg_price warns; with avg_price in the patch it does not', async () => {
+			const h = await harness();
+			await h.call('add_journal_entry', buyArgs());
+			const warn = dataOf(
+				await h.call('update_journal_entry', { id: 'je-1', patch: { kind: 'sell' } })
+			);
+			expect(warn.warnings?.map((w) => w.rule)).toEqual(['R-VAL-J09', 'R-PERM-02']);
+			expect(db.updated).toHaveLength(1);
+			const ok = dataOf(
+				await h.call('update_journal_entry', { id: 'je-1', patch: { avg_price: 66000 } })
+			);
+			expect(ok.warnings ?? []).toEqual([]);
+		});
+
+		it('uses the existing row avg_price when the patch does not touch it', async () => {
+			const h = await harness();
+			await h.call('add_journal_entry', sellArgs({ avg_price: 65000 }));
+			const out = dataOf(
+				await h.call('update_journal_entry', { id: 'je-1', patch: { price: 71000 } })
+			);
+			expect(out.warnings?.map((w) => w.rule)).toEqual(['R-PERM-02']);
+		});
+
+		it('clearing avg_price on a sell warns (still saved)', async () => {
+			const h = await harness();
+			await h.call('add_journal_entry', sellArgs({ avg_price: 65000 }));
+			const out = dataOf(
+				await h.call('update_journal_entry', { id: 'je-1', patch: { avg_price: null } })
+			);
+			expect(out.warnings?.map((w) => w.rule)).toEqual(['R-VAL-J09']);
+			expect(db.updated.at(-1)?.patch).toEqual({ avg_price: null });
+		});
+
+		it('an unrelated patch (memo) on an old sell without avg_price does not re-warn', async () => {
+			const h = await harness();
+			await h.call('add_journal_entry', sellArgs());
+			const out = dataOf(
+				await h.call('update_journal_entry', { id: 'je-1', patch: { memo_md: '메모' } })
+			);
+			expect(out.warnings ?? []).toEqual([]);
+		});
 	});
 
 	it('rejects unknown tickers in a patch and non-updatable keys', async () => {

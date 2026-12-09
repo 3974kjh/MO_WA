@@ -85,7 +85,7 @@ describe('FE-06 L-2 getJournalEntryForWeb: 명시 컬럼', () => {
 		await getJournalEntryForWeb(repo, 'j-1');
 		const [req] = requests.filter((r) => r.table === 'journal_entries');
 		expect(req.params.get('select')).toBe(
-			'id,entry_date,kind,state,title,tickers,instrument_id,price,qty,breakeven,currency,memo_md,source_url,report_id,source_bot_id'
+			'id,entry_date,kind,state,title,tickers,instrument_id,price,qty,avg_price,breakeven,currency,memo_md,source_url,report_id,source_bot_id'
 		);
 		expect(req.params.get('select')).not.toContain('*');
 		expect(req.params.get('select')).not.toContain('search_tsv');
