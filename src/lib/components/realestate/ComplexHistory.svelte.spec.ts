@@ -7,6 +7,8 @@ import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import type { HistoryPoint } from '$lib/realestate/history';
 import ComplexHistory from './ComplexHistory.svelte';
+import ExactPopover from '../ui/ExactPopover.svelte';
+import { exactPopover } from '../ui/exactValue.svelte';
 
 const pt = (d: string, med: number | null, askMin: number | null = null): HistoryPoint => ({
 	d,
@@ -265,5 +267,46 @@ describe('B3 리뷰 M-1·L-2·L-1: Y축 라벨·눈금·작은 변화', () => {
 		expect(c.textContent).toContain('+50만');
 		expect(c.textContent).toContain('(+<0.1%)');
 		expect(c.textContent).not.toContain('\u2212');
+	});
+});
+
+describe('B3 리뷰 L-R1-1: 기록이 늦게 와도 팝오버가 기간 버튼을 덮지 않는다', () => {
+	it('팝오버가 먼저 열리고 기간 버튼이 나중에 생기면 다시 자리를 잡는다', async () => {
+		await page.viewport(768, 900);
+		render(ExactPopover);
+		const a = document.createElement('span');
+		a.textContent = '호가 최저 16억 1,500만';
+		a.style.cssText = 'display:inline-block;margin:220px 0 4px 560px';
+		document.body.prepend(a);
+		try {
+			const pts = Array.from({ length: 40 }, (_, i) =>
+				pt(new Date(Date.UTC(2026, 9, 31 + i)).toISOString().slice(0, 10), 100000 + i, 160000 + i)
+			);
+			let release!: () => void;
+			const gate = new Promise<void>((r) => (release = r));
+			vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+				await gate;
+				return ok(pts);
+			});
+			const { container } = render(ComplexHistory, { id: nextId() });
+			exactPopover.show(a, '호가 최저', '1,615,000,000원');
+			const pop = () => document.getElementById('exact-popover')!.getBoundingClientRect();
+			await vi.waitFor(() => expect(pop().top).toBeGreaterThan(a.getBoundingClientRect().bottom));
+			release();
+			await ready(container);
+			const seg = () => container.querySelector('[data-popover-avoid]')!.getBoundingClientRect();
+			await vi.waitFor(() => {
+				const p = pop();
+				const b = seg();
+				expect(
+					p.bottom <= b.top || p.top >= b.bottom || p.right <= b.left || p.left >= b.right
+				).toBe(true);
+			});
+			expect(exactPopover.anchor).toBe(a);
+			expect(a.getAttribute('aria-describedby')).toBe('exact-popover');
+		} finally {
+			exactPopover.hide();
+			a.remove();
+		}
 	});
 });

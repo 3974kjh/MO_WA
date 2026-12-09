@@ -15,6 +15,7 @@
 	 */
 	import { untrack } from 'svelte';
 	import { formatWon } from '$lib/format/money';
+	import { exactPopover } from '$lib/components/ui/exactValue.svelte';
 	import {
 		HISTORY_RANGE_MIN_DAYS,
 		inRange,
@@ -31,6 +32,18 @@
 	} from '$lib/realestate/history';
 
 	let { id }: { id: string } = $props();
+
+	/**
+	 * B3 리뷰 L-R1-1: 기간 버튼은 기록이 온 뒤에야 생긴다. 그 전에 열린 정확값 팝오버(?c= 딥링크 첫 포커스)가
+	 * 나중에 생긴 버튼을 덮지 않게, 버튼이 생기면 열린 팝오버를 같은 내용으로 다시 띄워 자리를 다시 잡게 한다.
+	 */
+	function replacePopover(node: HTMLElement) {
+		void node;
+		queueMicrotask(() => {
+			const a = exactPopover.anchor;
+			if (a) exactPopover.show(a, exactPopover.label, exactPopover.exact);
+		});
+	}
 
 	let status = $state<'loading' | 'ready' | 'error'>('loading');
 	let model = $state<HistoryModel>({ points: [], capped: false });
@@ -184,7 +197,7 @@
 	<div class="head">
 		<h4>시세 추이</h4>
 		{#if status === 'ready' && showRange}
-			<div class="seg" role="group" aria-label="기간" data-popover-avoid>
+			<div class="seg" role="group" aria-label="기간" data-popover-avoid use:replacePopover>
 				{#each [['1m', '1개월'], ['3m', '3개월'], ['all', '전체']] as [v, t] (v)}
 					<button
 						type="button"
