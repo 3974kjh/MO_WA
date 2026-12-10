@@ -59,6 +59,26 @@ select pg_temp.row_('A', '2098-01-24', 'fm-20980124-1'); select pg_temp.call_('A
 select pg_temp.row_('A', '2098-01-22', 'fm-20980122-1'); select pg_temp.call_('A', pg_temp.memo('2098-13-45', 'fm-20980122-1'), array['2098-01-22']);       -- 불가능한 feed_date(L-1) → null, 미리보기가 멈추지 않음
 select pg_temp.row_('A', '2098-01-23', 'fm-20980123-1'); select pg_temp.call_('A', '{"v":1,"x"', array['2098-01-23']);                             -- 깨진 메모만 있는 날(L-3) → [4]
 
+-- (B15, B14 리뷰 L-3) 깨진 메모 정의의 나머지 가지와 [4]의 범위
+select pg_temp.row_('A', '2098-02-01', 'fm-20980201-1'); select pg_temp.call_('A', pg_temp.memo('2098-02-01', 'fm-20980201-1'), array['2098-02-01']);
+  select pg_temp.call_('A', '{"v":1,"feed_id":"fm-20980201-2","fb":[{"k":"usdkrw","q":"estimated"}]}', array['2098-02-01']);           -- Q3: feed_date 없음(다른 feed_id라 verdict의 작성자로는 안 잡힘) → 깨진 것 → null
+select pg_temp.row_('A', '2098-02-02', 'fm-20980202-1'); select pg_temp.call_('A', pg_temp.memo('2098-02-02', 'fm-20980202-1'), array['2098-02-02']);
+  select pg_temp.call_('A', '{"v":1,"feed_date":20980202,"feed_id":"fm-20980202-2","fb":[{"k":"usdkrw","q":"estimated"}]}', array['2098-02-02']); -- Q3: feed_date가 숫자 → null
+select pg_temp.call_('A', '{"v":1,broken', array['2098-02-30']);                                                                         -- P3: affected_ids 속 불가능한 날짜 → [4]가 멈추지 않는다(날짜 칸 빈 줄)
+select pg_temp.call_('A', '{"v":1,broken', array['2098-02-05', '2098-02-05']);                                                           -- R6: 같은 날을 두 번 쓴 깨진 호출 …
+select id as r6_a from public.mcp_audit_log order by id desc limit 1 \gset
+select pg_temp.call_('A', 'not json', array['2098-02-05']);                                                                              -- … + 같은 날 깨진 호출 하나 더 → audit_ids는 중복 없이 오름차순
+select id as r6_b from public.mcp_audit_log order by id desc limit 1 \gset
+select pg_temp.call_('A', '{"v":1,broken', array['2098-02-06']);
+  select pg_temp.call_('A', pg_temp.memo('2098-02-06', 'fm-20980206-1'), array['2098-02-07']);                                           -- R1: 그날 날짜로 온 읽을 수 있는 메모가 있으면 [4]에 없다
+select pg_temp.call_('A', '{"v":1,broken', array['2098-02-08']);
+  select pg_temp.call_('B', pg_temp.memo('2098-02-08', 'fm-20980208-1'), array['2098-02-08']);                                           -- R3: 다른 소유자의 읽을 수 있는 호출은 A의 그날을 덮지 않는다 → [4]에 있음(소유자 1)
+select pg_temp.call_('A', pg_temp.memo('2098-02-09', 'fm-20980209-1', 0), array[]::text[]);                                             -- R4: usdkrw를 안 쓴 읽을 수 있는 호출은 [4]에 없다
+select id as r4_id from public.mcp_audit_log order by id desc limit 1 \gset
+select pg_temp.call_('A', '{"v":1,broken', array[]::text[]);                                                                             -- R5b: usdkrw를 안 쓴 깨진 호출도 [4]에 있다(날짜 칸 빈 줄)
+select id as r5_id from public.mcp_audit_log order by id desc limit 1 \gset
+select pg_temp.call_('A', '{"v":1,"feed_date":"2098-02-10","fb":[{"k":"usdkrw","q":"estimated"}]}', array['2098-02-10']);             -- Q4: feed_id 없는 v1(깨진 것)만 있는 날 → [4]에 있다(읽을 수 있는 메모로 새지 않는다)
+
 -- DB에 다른 데이터가 있어도 된다: 단언은 두 테스트 소유자로 한정하고, 건수 비교는 이번 백필이 바꾼 행 수(전후 차이)로 한다.
 \pset tuples_only off
 \pset format unaligned
@@ -70,6 +90,29 @@ select pg_temp.row_('A', '2098-01-23', 'fm-20980123-1'); select pg_temp.call_('A
 select count(*) as before from public.market_indicators where key = 'usdkrw' and estimated is true \gset
 \set only_broken `awk -F'|' '/^2098-01-23\|/{print $3}' :pvout`
 select pg_temp.expect('[4] 깨진 메모만 있는 날(2098-01-23) 호출 1건', :'only_broken', '1');
+
+-- [4] 단락(머리 줄 다음부터)과 [2] 목록(2098년 테스트 날짜만)
+\set sec4 `awk 'f{printf "%s;", $0} /^as_of\|owners\|broken_calls\|audit_ids/{f=1}' :pvout`
+\set list2 `awk -F'|' '/^as_of\|feed_id$/{f=1;next} f&&/^\(/{f=0} f&&/^2098-/{print $1" "$2}' :pvout | sort | tr '\n' ','`
+create or replace function pg_temp.sec4_row(p_sec text, p_day text) returns text[] language sql as
+  $$ select string_to_array(r, '|') from unnest(string_to_array(p_sec, ';')) r where split_part(r, '|', 1) = p_day $$;
+create or replace function pg_temp.in_ids(p_row text[], p_id bigint) returns boolean language sql as
+  $$ select coalesce(p_row[4] ~ ('[{,]' || p_id || '[,}]'), false) $$;
+select pg_temp.expect('[4] P3: 불가능한 날짜를 쓴 깨진 호출에도 멈추지 않고 날짜 칸 빈 줄에 R5b: usdkrw 없는 깨진 호출이 있다',
+  pg_temp.in_ids(pg_temp.sec4_row(:'sec4', ''), :r5_id)::text, 'true');
+select pg_temp.expect('[4] R4: usdkrw를 안 쓴 읽을 수 있는 호출은 없다',
+  coalesce((select bool_or(pg_temp.in_ids(string_to_array(r, '|'), :r4_id)) from unnest(string_to_array(:'sec4', ';')) r), false)::text, 'false');
+select pg_temp.expect('[4] R6: 2098-02-05 호출 2건, audit_ids 중복 없이 오름차순',
+  (pg_temp.sec4_row(:'sec4', '2098-02-05'))[3] || ' ' || (pg_temp.sec4_row(:'sec4', '2098-02-05'))[4],
+  '2 {' || least(:r6_a, :r6_b) || ',' || greatest(:r6_a, :r6_b) || '}');
+select pg_temp.expect('[4] R1: 그날 날짜로 온 읽을 수 있는 메모가 있으면 없다(2098-02-06)',
+  (pg_temp.sec4_row(:'sec4', '2098-02-06') is null)::text, 'true');
+select pg_temp.expect('[4] R3: 다른 소유자의 호출은 덮지 않는다(2098-02-08, 소유자 1)',
+  (pg_temp.sec4_row(:'sec4', '2098-02-08'))[2], '1');
+select pg_temp.expect('[4] Q4: 깨진 메모(feed_id 없음)는 읽을 수 있는 메모로 새지 않는다(2098-02-10 있음)',
+  (pg_temp.sec4_row(:'sec4', '2098-02-10'))[3], '1');
+select pg_temp.expect('[2] 채워질 행(테스트 날짜, Q5: 블록마다 같은 깨진 메모 정의)', :'list2',
+  '2098-01-01 fm-20980101-1,2098-01-01 fm-20980101-1,2098-01-19 fm-20980119-1,'::text);
 
 \ir ../migrations/20261210130000_market_indicators_estimated.backfill.sql.txt
 
