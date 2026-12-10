@@ -398,7 +398,7 @@
 				bind:this={box}
 				bind:value={qInput}
 				label="일지 검색"
-				placeholder="제목·메모 검색"
+				placeholder="제목·메모·복기 검색"
 				debounce={SEARCH_DEBOUNCE_MS}
 				oninput={(v) => navigate({ q: v }, true)}
 			/>

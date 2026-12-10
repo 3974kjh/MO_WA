@@ -96,3 +96,46 @@ export async function listConfirmedPrincipleChecks(
 		truncated: rows.length > PRINCIPLE_STATS_CAP
 	};
 }
+
+/**
+ * B11 MCP get_principle_stats: 복기가 있는 일지(확정 또는 초안)의 원칙 체크. 기간(entry_date, 양끝 포함)은 선택.
+ * - 복기 있음 = reviewed_at 있음 · principle_checks 비지 않음 · review_md 있음 중 하나(reviewState의 done/draft와 같은 기준).
+ * - review_md 본문은 읽지 않는다(집계에 필요 없음, 응답 크기·CPU 절약).
+ * - 날짜 내림차순 + id로 순서를 고정하고 상한+1건을 읽어 잘림을 안다(같은 데이터면 같은 답).
+ */
+export async function listPrincipleCheckRows(
+	repo: RepoClient,
+	range: { from?: string; to?: string } = {}
+): Promise<{
+	data: Array<{ entry_date: string; reviewed_at: string | null; principle_checks: unknown }>;
+	error: Error | null;
+	missing?: true;
+	truncated: boolean;
+}> {
+	const ownerId = requireOwnerId(repo);
+	let q = fromRepo(repo, 'journal_entries')
+		.select('entry_date, reviewed_at, principle_checks')
+		.is('archived_at', null)
+		.or('reviewed_at.not.is.null,principle_checks.neq.{},review_md.not.is.null');
+	if (range.from) q = q.gte('entry_date', range.from);
+	if (range.to) q = q.lte('entry_date', range.to);
+	q = withOwnerFilter(q, ownerId);
+	const { data, error } = await q
+		.order('entry_date', { ascending: false })
+		.order('id', { ascending: true })
+		.limit(PRINCIPLE_STATS_CAP + 1);
+	if (error)
+		return isReviewSchemaMissing(error)
+			? { data: [], error: null, missing: true, truncated: false }
+			: { data: [], error: error as Error, truncated: false };
+	const rows = (data ?? []) as Array<{
+		entry_date: string;
+		reviewed_at: string | null;
+		principle_checks: unknown;
+	}>;
+	return {
+		data: rows.slice(0, PRINCIPLE_STATS_CAP),
+		error: null,
+		truncated: rows.length > PRINCIPLE_STATS_CAP
+	};
+}

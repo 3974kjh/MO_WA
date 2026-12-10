@@ -2464,6 +2464,73 @@ describe('submit_daily_market_feed — portfolio snapshot (B1)', () => {
 		const out = ok(await feed(payload));
 		expect(out.snapshot).toMatchObject({ recorded: true });
 	});
+
+	/*
+	 * B11 이월 확인(B1 REPORT §4·PLAN B1 '착지 후'): "피드 뒤 첫 자동 기록" — 운영에는 홈이 남긴 web_home_view 행만 있고
+	 * (12/06~12/09, 일요일 행 포함) 피드 키로 portfolio_snapshots에 쓴 적이 없다. 그 상태에서 첫 live 피드가 오면
+	 * ① 그날 행이 mcp_feed로 생기거나(홈 행이 있었으면 바뀌고) ② 지난 홈 행은 하나도 안 바뀌고 ③ 응답·감사에 기록이 남아야 한다.
+	 */
+	it('B11 이월: 홈 기록만 있던 상태에서 첫 피드 — 그날만 mcp_feed로, 지난 홈 행은 그대로, 응답·감사에 남는다', async () => {
+		holdings();
+		switchOn();
+		const home = (id: number, as_of: string, total: number) => ({
+			id,
+			owner_id: OWNER_A,
+			as_of,
+			currency: 'KRW',
+			total_value: total,
+			extra: { source: 'web_home_view', holdings: 2 },
+			source_bot_id: null
+		});
+		// 운영과 같은 모양: 주말(일요일 11/29) 행 포함 홈 기록 4행 + 다른 소유자 행
+		snaps().push(
+			home(11, '2026-11-26', 2_300_000),
+			home(12, '2026-11-27', 2_310_000),
+			home(13, '2026-11-29', 2_310_000),
+			{ ...home(14, '2026-11-30', 2_000_000) },
+			{ ...home(99, '2026-11-30', 5), owner_id: OWNER_B }
+		);
+		const before = structuredClone(snaps().filter((r) => r.as_of !== '2026-11-30'));
+		const h = harness();
+		const out = ok(await h.call('submit_daily_market_feed', validPayload()));
+		expect(out.snapshot).toEqual({ as_of: '2026-11-30', recorded: true, reason: 'recorded' });
+		// ② 지난 날·다른 소유자 행은 한 글자도 안 바뀐다
+		expect(snaps().filter((r) => r.as_of !== '2026-11-30')).toEqual(before);
+		const otherOwner = snaps().find((r) => r.owner_id === OWNER_B)!;
+		expect(otherOwner.total_value).toBe(5);
+		expect((otherOwner.extra as Row).source).toBe('web_home_view');
+		// ① 그날 A의 행은 하나뿐이고 피드 값·출처·feed_id로 바뀐다(같은 id — 새 행 아님)
+		const today = snaps().filter((r) => r.owner_id === OWNER_A && r.as_of === '2026-11-30');
+		expect(today).toHaveLength(1);
+		expect(today[0]!.id).toBe(14);
+		expect(Number(today[0]!.total_value)).toBeCloseTo(expectedTotal, 2);
+		expect(today[0]!.extra).toMatchObject({ source: 'mcp_feed', feed_id: 'fm-20261130-1' });
+		// 봇 키 쓰기에는 source_bot_id가 실린다(운영 DB 가드 mowa_bot_stamp_guard가 확인하는 칸)
+		const w = db.writes.find((x) => x.table === 'portfolio_snapshots')!;
+		expect(w.op).toBe('upsert');
+		for (const row of (Array.isArray(w.payload) ? w.payload : [w.payload]) as Row[])
+			expect(row).toHaveProperty('source_bot_id');
+		// ③ 감사 행 affected에 남는다(PM이 운영에서 읽기로 확인하는 곳)
+		const audit = h.sink.rows.find((r) => r.tool === 'submit_daily_market_feed');
+		expect(JSON.stringify(audit?.affected_ids ?? audit)).toContain('KRW:2026-11-30');
+		// 같은 피드를 다시 보내도 행은 하나, 'unchanged'
+		const again = ok(await h.call('submit_daily_market_feed', validPayload()));
+		expect(again.snapshot).toMatchObject({ recorded: false, reason: 'unchanged' });
+		expect(snaps().filter((r) => r.owner_id === OWNER_A && r.as_of === '2026-11-30')).toHaveLength(
+			1
+		);
+	});
+
+	it('B11 이월: 기록이 하나도 없던 소유자의 첫 피드도 그날 1행(홈을 한 번도 안 열었어도)', async () => {
+		holdings();
+		switchOn();
+		expect(snaps()).toHaveLength(0);
+		const out = ok(await feed(validPayload()));
+		expect(out.snapshot).toMatchObject({ recorded: true, reason: 'recorded' });
+		expect(snaps().map((r) => [r.owner_id, r.as_of, (r.extra as Row).source])).toEqual([
+			[OWNER_A, '2026-11-30', 'mcp_feed']
+		]);
+	});
 });
 
 describe('B2 — optional quality / src / notes (backward compatible)', () => {

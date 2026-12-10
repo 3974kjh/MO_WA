@@ -6,6 +6,7 @@ import {
 	ilikeAnyOf,
 	ilikeValue,
 	journalTextFilter,
+	JOURNAL_SEARCH_MAX,
 	tagArrayLiteral
 } from './listFilters';
 
@@ -107,9 +108,26 @@ describe('FE-10 Low-2 tag → 배열 리터럴', () => {
 describe('journalTextFilter', () => {
 	it('or() 예약 문자를 지워 전문 검색 값에도 주입할 수 없다', () => {
 		expect(journalTextFilter('a),owner_id.neq.(b')).toBe(
-			'search_tsv.wfts(simple)."a owner id.neq. b",title.ilike."%a owner id.neq. b%",memo_md.ilike."%a owner id.neq. b%"'
+			'search_tsv.wfts(simple)."a owner id.neq. b",title.ilike."%a owner id.neq. b%",memo_md.ilike."%a owner id.neq. b%",review_md.ilike."%a owner id.neq. b%"'
 		);
 		expect(journalTextFilter('"%_*')).toBeNull();
+	});
+	it('B11: 복기 본문(review_md)도 부분 일치 — % _ *는 패턴이 되지 않고, 길이는 상한까지만', () => {
+		const f = journalTextFilter('손절%선_늦*게')!;
+		expect(f).toContain('review_md.ilike."%손절 선 늦 게%"');
+		// 사용자가 친 와일드카드가 값 안에 남지 않는다(앞뒤 감싼 %만)
+		for (const part of f.split(',').filter((x) => x.includes('ilike'))) {
+			const v = part.slice(part.indexOf('"') + 1, -1);
+			expect(v.slice(1, -1)).not.toMatch(/[%_*]/);
+		}
+		const long = journalTextFilter('가'.repeat(500))!;
+		expect(long).toContain(`review_md.ilike."%${'가'.repeat(JOURNAL_SEARCH_MAX)}%"`);
+		expect(long).not.toContain('가'.repeat(JOURNAL_SEARCH_MAX + 1));
+	});
+	it('B11: review=false(복기 칸 없는 DB 재시도)면 review_md를 빼고 나머지는 같다', () => {
+		expect(journalTextFilter('추가', false)).toBe(
+			'search_tsv.wfts(simple)."추가",title.ilike."%추가%",memo_md.ilike."%추가%"'
+		);
 	});
 	it('여러 단어는 공백 하나로 묶인다', () => {
 		expect(journalTextFilter('  추가   매수 ')).toContain('search_tsv.wfts(simple)."추가 매수"');
@@ -123,7 +141,10 @@ describe('applyJournalFilter', () => {
 		expect(q.calls).toEqual([
 			['eq', 'kind', 'buy'],
 			['contains', 'tickers', ['NVDA']],
-			['or', 'search_tsv.wfts(simple)."추가",title.ilike."%추가%",memo_md.ilike."%추가%"']
+			[
+				'or',
+				'search_tsv.wfts(simple)."추가",title.ilike."%추가%",memo_md.ilike."%추가%",review_md.ilike."%추가%"'
+			]
 		]);
 	});
 	it('빈 필터는 조건 없음', () => {

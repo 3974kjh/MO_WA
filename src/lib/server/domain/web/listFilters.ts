@@ -59,17 +59,28 @@ export function briefingTextFilter(q: string): string | null {
 	return [`search_tsv.wfts(simple)."${term}"`, `title.ilike.${v}`, `headline.ilike.${v}`].join(',');
 }
 
+/** 일지 검색어 상한(글자). 화면 파서(cleanText, QUERY_TEXT_MAX)도 같은 값으로 자르지만 or() 문자열에 들어가므로 여기서 한 번 더 */
+export const JOURNAL_SEARCH_MAX = 100;
+
 /**
  * 일지 검색어: `journal_entries.search_tsv`(title·memo_md, 'simple' 설정, GIN `journal_search_gin`) 전문 검색과
- * 부분 일치(`title`, `memo_md`)를 함께 건다. 하나라도 맞으면 통과.
+ * 부분 일치(`title`, `memo_md`, B11: `review_md` 복기 본문)를 함께 건다. 하나라도 맞으면 통과.
  * 'simple' 사전은 한국어 조사를 떼지 않아 붙은 단어는 전문 검색에 안 잡히므로 부분 일치를 남긴다.
- * 값은 ilikeValue()와 같은 규칙으로 예약 문자를 지운 뒤 큰따옴표로 감싼다(or() 주입 방지).
+ * 값은 ilikeValue()와 같은 규칙으로 예약 문자·LIKE 와일드카드(`%` `_` `*`)를 공백으로 바꾼 뒤 큰따옴표로 감싼다
+ * (or() 주입·와일드카드 주입 방지 — 사용자가 친 `%`·`_`는 패턴이 되지 않는다). 길이는 JOURNAL_SEARCH_MAX자.
+ * B11: review_md는 DB 변경 없이 부분 일치만 더한다(tsv에는 없음). memo_md 부분 일치가 이미 같은 OR에 있어 인덱스 사용 방식은
+ * 그대로다(로컬 PG 1만 행 측정은 B11 DESIGN). review=false는 복기 칸이 아직 없는 DB(마이그레이션 전) 대비 재시도용.
  */
-export function journalTextFilter(q: string): string | null {
-	const v = ilikeValue(q);
+export function journalTextFilter(q: string, review = true): string | null {
+	const v = ilikeValue(q.slice(0, JOURNAL_SEARCH_MAX));
 	if (!v) return null;
 	const term = v.slice(2, -2);
-	return [`search_tsv.wfts(simple)."${term}"`, `title.ilike.${v}`, `memo_md.ilike.${v}`].join(',');
+	return [
+		`search_tsv.wfts(simple)."${term}"`,
+		`title.ilike.${v}`,
+		`memo_md.ilike.${v}`,
+		...(review ? [`review_md.ilike.${v}`] : [])
+	].join(',');
 }
 
 /** 필터 적용에 필요한 최소 빌더 모양(Supabase PostgrestFilterBuilder와 호환). */
@@ -116,13 +127,14 @@ export function applyBriefingFilter<Q extends FilterableQuery<Q>>(
 
 export function applyJournalFilter<Q extends FilterableQuery<Q>>(
 	q: Q,
-	f: Partial<JournalListFilter> | undefined
+	f: Partial<JournalListFilter> | undefined,
+	opts: { review?: boolean } = {}
 ): Q {
 	if (!f) return q;
 	let out = q;
 	if (f.type) out = out.eq('kind', f.type);
 	if (f.ticker) out = out.contains('tickers', [f.ticker]);
-	const text = f.q ? journalTextFilter(f.q) : null;
+	const text = f.q ? journalTextFilter(f.q, opts.review ?? true) : null;
 	if (text) out = out.or(text);
 	return out;
 }

@@ -155,6 +155,25 @@ export function toJournalReview(row: Record<string, unknown>): JournalReview {
 	};
 }
 
+export type CheckCounts = Record<PrincipleCheckValue, number>;
+
+/** B11: 조항별 지킴·어김·해당 없음 수(조항 순서 = PRINCIPLE_CLAUSES, 모르는 키·값은 버림) */
+export function countChecks(
+	rows: readonly { principle_checks: unknown }[]
+): Record<PrincipleClauseId, CheckCounts> {
+	const out = Object.fromEntries(
+		PRINCIPLE_CLAUSE_IDS.map((id) => [id, { kept: 0, broken: 0, na: 0 }])
+	) as Record<PrincipleClauseId, CheckCounts>;
+	for (const r of rows) {
+		const c = readPrincipleChecks(r.principle_checks);
+		for (const id of PRINCIPLE_CLAUSE_IDS) {
+			const v = c[id];
+			if (v) out[id][v] += 1;
+		}
+	}
+	return out;
+}
+
 /** 원칙 화면: 확정된 복기들에서 조항별 어김 횟수 */
 export function countBreaks(
 	rows: readonly { principle_checks: unknown }[]

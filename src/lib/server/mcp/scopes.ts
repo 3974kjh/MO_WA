@@ -38,6 +38,7 @@ export const TOOL_REQUIRED_SCOPE: Readonly<Record<string, string>> = {
 	list_journal_entries: 'read',
 	list_decisions: 'read',
 	list_events: 'read',
+	get_principle_stats: 'read',
 	list_principle_proposals: 'principles:propose',
 	upsert_report: REPORT_WRITE_SENTINEL,
 	archive_report: REPORT_WRITE_SENTINEL,

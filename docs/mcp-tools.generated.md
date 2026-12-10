@@ -92,7 +92,7 @@ Notable gate rule IDs from `errors.ts` / `tool-gate.ts` / `scopes.ts`:
 
 ## Tools
 
-Registered tools: **44** (must match `ALL_MCP_TOOL_NAMES`).
+Registered tools: **45** (must match `ALL_MCP_TOOL_NAMES`).
 
 ### `add_journal_entry`
 
@@ -605,7 +605,7 @@ Registered tools: **44** (must match `ALL_MCP_TOOL_NAMES`).
 
 #### Notable rule IDs (from description + implementing module)
 
-`R-PERM-13`, `R-SYS-01`
+`R-PERM-13`, `R-PERM-19`, `R-SYS-01`
 
 ### `get_household_summary`
 
@@ -638,6 +638,40 @@ Registered tools: **44** (must match `ALL_MCP_TOOL_NAMES`).
 #### Notable rule IDs (from description + implementing module)
 
 `R-HH-00`, `R-HH-01`, `R-HH-02`, `R-HH-03`, `R-HH-04`, `R-HH-05`, `R-PERM-03`
+
+### `get_principle_stats`
+
+- **Title:** Principle check stats
+- **Source:** `src/lib/server/mcp/tools/read.ts`
+- **Required scope:** `read`
+- **Annotations:** readOnlyHint=true, idempotentHint=true
+
+B11 원칙 조항별 지킴(kept)·어김(broken)·해당 없음(na) 수. 사용자의 확정 복기(confirmed)와 초안(draft, 확정 전)을 따로, 합계(total)도. from/to(entry_date, KST, 포함)로 기간 선택. 보관된 일지 제외. 읽기 전용·이 키 소유자 일지만. 최근 날짜부터 최대 cap(900)건을 센다 — 넘으면 truncated=true이고 oldest_counted 이전은 빠진다(기간을 좁혀 다시). 마이그레이션 전이면 available=false. 'broken'은 사용자가 확정·저장한 표시이며 봇은 쓸 수 없다(R-PERM-19).
+
+#### Input JSON Schema
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "from": {
+      "description": "entry_date >= from (KST 날짜, 포함). 없으면 처음부터",
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    },
+    "to": {
+      "description": "entry_date <= to (KST 날짜, 포함). 없으면 끝까지",
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    }
+  },
+  "additionalProperties": false
+}
+```
+
+#### Notable rule IDs (from description + implementing module)
+
+`R-PERM-13`, `R-PERM-19`, `R-SYS-01`
 
 ### `get_re_sync_status`
 
@@ -699,7 +733,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
 
 #### Notable rule IDs (from description + implementing module)
 
-`R-PERM-13`, `R-SYS-01`
+`R-PERM-13`, `R-PERM-19`, `R-SYS-01`
 
 ### `list_decisions`
 
@@ -747,7 +781,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
 
 #### Notable rule IDs (from description + implementing module)
 
-`R-PERM-13`, `R-SYS-01`
+`R-PERM-13`, `R-PERM-19`, `R-SYS-01`
 
 ### `list_events`
 
@@ -814,7 +848,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
 
 #### Notable rule IDs (from description + implementing module)
 
-`R-PERM-13`, `R-SYS-01`
+`R-PERM-13`, `R-PERM-19`, `R-SYS-01`
 
 ### `list_household`
 
@@ -905,7 +939,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
 
 #### Notable rule IDs (from description + implementing module)
 
-`R-PERM-13`, `R-SYS-01`
+`R-PERM-13`, `R-PERM-19`, `R-SYS-01`
 
 ### `list_journal_entries`
 
@@ -985,7 +1019,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
 
 #### Notable rule IDs (from description + implementing module)
 
-`R-PERM-13`, `R-SYS-01`
+`R-PERM-13`, `R-PERM-19`, `R-SYS-01`
 
 ### `list_positions`
 
@@ -1033,7 +1067,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
 
 #### Notable rule IDs (from description + implementing module)
 
-`R-PERM-13`, `R-SYS-01`
+`R-PERM-13`, `R-PERM-19`, `R-SYS-01`
 
 ### `list_principle_proposals`
 
@@ -1141,7 +1175,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
 
 #### Notable rule IDs (from description + implementing module)
 
-`R-PERM-13`, `R-SYS-01`
+`R-PERM-13`, `R-PERM-19`, `R-SYS-01`
 
 ### `list_reports`
 
@@ -1223,7 +1257,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
 
 #### Notable rule IDs (from description + implementing module)
 
-`R-PERM-13`, `R-SYS-01`
+`R-PERM-13`, `R-PERM-19`, `R-SYS-01`
 
 ### `propose_position_change`
 
@@ -1636,7 +1670,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
 
 #### Notable rule IDs (from description + implementing module)
 
-`R-PERM-13`, `R-SYS-01`
+`R-PERM-13`, `R-PERM-19`, `R-SYS-01`
 
 ### `submit_daily_market_feed`
 
@@ -3483,7 +3517,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
 
 #### Notable rule IDs (from description + implementing module)
 
-`R-PERM-13`, `R-SYS-01`
+`R-PERM-13`, `R-PERM-19`, `R-SYS-01`
 
 ---
 

@@ -21,6 +21,7 @@ import {
 } from '$lib/server/domain/web/listFilters';
 import type { RepoClient } from './client';
 import { fromRepo } from './db';
+import { isReviewSchemaMissing } from './journalReview.repo';
 import { pickBySlug, pickDailyForDate } from '$lib/routing/briefings';
 import { JOURNAL_WEB_COLUMNS } from './journalWeb.repo';
 import { requireOwnerId, withOwnerFilter } from './owner';
@@ -1028,20 +1029,25 @@ export async function listJournalPage(
 	error: Error | null;
 }> {
 	const ownerId = requireOwnerId(repo);
-	let q = fromRepo(repo, 'journal_entries')
-		.select(JOURNAL_WEB_COLUMNS, { count: 'exact' })
-		.is('archived_at', null);
-	q = applyJournalFilter(q, filter);
-	q = withOwnerFilter(q, ownerId);
-	const pageQ = q
-		.order('entry_date', { ascending: false })
-		.range(params.offset, params.offset + params.limit - 1);
-	// 건수는 쪽 목록과 같은 요청으로 받는다(필터 탭 지연 한 왕복 줄임 — 건수 전용 요청 없음).
-	const res = await listWithCount<Record<string, unknown>>(pageQ, () => {
-		let countQ = fromRepo(repo, 'journal_entries').select('id', { count: 'exact', head: true });
-		countQ = withOwnerFilter(countQ, ownerId).is('archived_at', null);
-		return applyJournalFilter(countQ, filter);
-	});
+	const run = (review: boolean) => {
+		let q = fromRepo(repo, 'journal_entries')
+			.select(JOURNAL_WEB_COLUMNS, { count: 'exact' })
+			.is('archived_at', null);
+		q = applyJournalFilter(q, filter, { review });
+		q = withOwnerFilter(q, ownerId);
+		const pageQ = q
+			.order('entry_date', { ascending: false })
+			.range(params.offset, params.offset + params.limit - 1);
+		// 건수는 쪽 목록과 같은 요청으로 받는다(필터 탭 지연 한 왕복 줄임 — 건수 전용 요청 없음).
+		return listWithCount<Record<string, unknown>>(pageQ, () => {
+			let countQ = fromRepo(repo, 'journal_entries').select('id', { count: 'exact', head: true });
+			countQ = withOwnerFilter(countQ, ownerId).is('archived_at', null);
+			return applyJournalFilter(countQ, filter, { review });
+		});
+	};
+	let res = await run(true);
+	// B11: 검색어가 복기 본문(review_md)도 보는데, 그 칸이 아직 없는 DB(마이그레이션 전)면 복기 검색만 빼고 다시
+	if (res.error && filter?.q && isReviewSchemaMissing(res.error)) res = await run(false);
 	if (res.error) return { data: toPageResult([], 0, params), error: res.error };
 	return { data: toPageResult(res.rows, res.count, params), error: null };
 }

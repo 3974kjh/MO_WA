@@ -4,6 +4,7 @@
 import { applyJournalFilter, type JournalListFilter } from '$lib/server/domain/web/listFilters';
 import type { RepoClient } from './client';
 import { fromRepo } from './db';
+import { isReviewSchemaMissing } from './journalReview.repo';
 import { requireOwnerId, withOwnerFilter } from './owner';
 
 /**
@@ -27,10 +28,15 @@ export async function listJournalKinds(
 	filter: Partial<Omit<JournalListFilter, 'type'>>
 ): Promise<{ data: string[]; error: Error | null; truncated: boolean }> {
 	const ownerId = requireOwnerId(repo);
-	let q = fromRepo(repo, 'journal_entries').select('kind').is('archived_at', null);
-	q = applyJournalFilter(q, { ticker: filter.ticker, q: filter.q });
-	q = withOwnerFilter(q, ownerId);
-	const { data, error } = await q.limit(JOURNAL_KINDS_CAP + 1);
+	const run = (review: boolean) => {
+		let q = fromRepo(repo, 'journal_entries').select('kind').is('archived_at', null);
+		q = applyJournalFilter(q, { ticker: filter.ticker, q: filter.q }, { review });
+		q = withOwnerFilter(q, ownerId);
+		return q.limit(JOURNAL_KINDS_CAP + 1);
+	};
+	let { data, error } = await run(true);
+	// B11: 복기 칸이 아직 없는 DB(마이그레이션 전)면 복기 본문 검색만 빼고 다시
+	if (error && filter.q && isReviewSchemaMissing(error)) ({ data, error } = await run(false));
 	if (error) return { data: [], error: error as Error, truncated: false };
 	const kinds = ((data ?? []) as Array<{ kind: string }>).map((r) => r.kind);
 	if (kinds.length > JOURNAL_KINDS_CAP) return { data: [], error: null, truncated: true };

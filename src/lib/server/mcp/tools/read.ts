@@ -24,7 +24,8 @@ import {
 import { McpToolError } from '../errors';
 import { assertToolScope } from '../scopes';
 import { MCP_SERVER_VERSION } from '../version';
-import { unwrapDb } from './db-error';
+import { throwMappedDbError, unwrapDb } from './db-error';
+import { loadPrincipleCheckStats } from '$lib/server/principles/stats';
 import { registerAuditedTool, type ToolHandler, type ToolRegistrationContext } from './register';
 
 type Row = Record<string, unknown>;
@@ -632,6 +633,36 @@ export const listEventsHandler: ToolHandler = async ({ args, repo: maybeRepo }) 
 	return { data: listResult('events', items, filtered.length) };
 };
 
+const realDay = (d: string) => {
+	const t = Date.parse(`${d}T00:00:00Z`);
+	return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === d;
+};
+const statsDate = isoDate.refine(realDay, 'not a real calendar date');
+
+const principleStatsShape = {
+	from: statsDate.optional().describe('entry_date >= from (KST 날짜, 포함). 없으면 처음부터'),
+	to: statsDate.optional().describe('entry_date <= to (KST 날짜, 포함). 없으면 끝까지')
+} satisfies Shape;
+
+/**
+ * B11: 원칙 조항별 지킴·어김·해당 없음 수(확정·초안 복기). 읽기 전용, 이 키의 소유자 일지만, 같은 데이터면 같은 답,
+ * 상한 PRINCIPLE_STATS_CAP건(넘으면 truncated + oldest_counted). 집계는 원칙 화면과 같은 stats.ts·조항 목록을 쓴다.
+ */
+export const getPrincipleStatsHandler: ToolHandler = async ({ args, repo: maybeRepo }) => {
+	const input = parseArgs(principleStatsShape, args);
+	if (input.from && input.to && input.from > input.to) {
+		throw new McpToolError('VALIDATION', [
+			{ rule: 'R-VAL-ARGS', field: 'from', message: 'from must be on or before to' }
+		]);
+	}
+	const repo = requireRepo(maybeRepo);
+	try {
+		return { data: await loadPrincipleCheckStats(repo, { from: input.from, to: input.to }) };
+	} catch (err) {
+		throwMappedDbError(err);
+	}
+};
+
 type ReadToolDef = {
 	name: string;
 	title: string;
@@ -722,6 +753,17 @@ export const READ_TOOL_DEFS: readonly ReadToolDef[] = [
 		description: '일정/이벤트 목록(날짜 오름차순). from/to 모두 없으면 오늘(KST)부터.',
 		shape: listEventsShape,
 		handler: listEventsHandler
+	},
+	{
+		name: 'get_principle_stats',
+		title: 'Principle check stats',
+		description:
+			'B11 원칙 조항별 지킴(kept)·어김(broken)·해당 없음(na) 수. 사용자의 확정 복기(confirmed)와 초안(draft, 확정 전)을 따로, 합계(total)도. ' +
+			'from/to(entry_date, KST, 포함)로 기간 선택. 보관된 일지 제외. 읽기 전용·이 키 소유자 일지만. ' +
+			'최근 날짜부터 최대 cap(900)건을 센다 — 넘으면 truncated=true이고 oldest_counted 이전은 빠진다(기간을 좁혀 다시). ' +
+			"마이그레이션 전이면 available=false. 'broken'은 사용자가 확정·저장한 표시이며 봇은 쓸 수 없다(R-PERM-19).",
+		shape: principleStatsShape,
+		handler: getPrincipleStatsHandler
 	}
 ];
 

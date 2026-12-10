@@ -43,6 +43,17 @@ vi.mock('$lib/server/repo', () => {
 			);
 			return { data: rows, error: null };
 		},
+		PRINCIPLE_STATS_CAP: 900,
+		listConfirmedPrincipleChecks: async () => ({ data: [], error: null, truncated: false }),
+		listPrincipleCheckRows: async (repo: FakeRepo, range: { from?: string; to?: string } = {}) => {
+			db.calls.push({ fn: 'listPrincipleCheckRows', repo, opts: range });
+			const rows = scoped('journal_entries', repo).filter(
+				(j) =>
+					(!range.from || (j.entry_date as string) >= range.from) &&
+					(!range.to || (j.entry_date as string) <= range.to)
+			);
+			return { data: rows, error: null, truncated: false };
+		},
 		getReportById: async (repo: FakeRepo, id: string) => {
 			db.calls.push({ fn: 'getReportById', repo, opts: { id } });
 			const row = scoped('reports', repo, true).find((r) => r.id === id) ?? null;
@@ -78,7 +89,8 @@ const READ_TOOL_NAMES = [
 	'list_proposals',
 	'list_journal_entries',
 	'list_decisions',
-	'list_events'
+	'list_events',
+	'get_principle_stats'
 ];
 
 const R_LIVE = '10000000-0000-4000-8000-000000000001';

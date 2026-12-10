@@ -153,6 +153,7 @@ ID 형식: `R-<영역>-<번호>` (예: `R-VAL-R12`, `R-PERM-04`, `R-SYS-05`).
 | `list_journal_entries` | `read` | BE-09 | TBD |
 | `list_decisions` | `read` | BE-10 | TBD |
 | `list_events` | `read` | BE-10 | TBD |
+| `get_principle_stats` | `read` | B11 | 아래 절 |
 | `list_principle_proposals` | `principles:propose` | BE-17 | TBD |
 | `upsert_report` | `reports:*` (any of report write scopes) | BE-07 | TBD |
 | `archive_report` | `reports:*` (any of report write scopes) | BE-07 | TBD |
@@ -199,6 +200,18 @@ ID 형식: `R-<영역>-<번호>` (예: `R-VAL-R12`, `R-PERM-04`, `R-SYS-05`).
 - 키 발급: 설정 화면 '직접 켜야 하는 권한'에서 체크해야만 켜진다(기본·사전 선택 없음, 재무 관리 봇만). `market:feed`는 **단독 scope**로만 발급된다 — `read`를 포함한 다른 scope와 함께 보내면 서버가 거부하고(`R-PERM-10`), 화면도 켜면 나머지를 끈다. 서버는 알 수 없는 scope·다른 프로필의 `market:feed`·중복 scope(합쳐서 한 번만 저장)를 처리한다.
 - `record_price_snapshots`·`record_market_indicators`는 다른 `owner_id`를 조용히 버리지 않고 `R-PERM-03`으로 거부한다(L4).
 - 입력·출력 스키마: `docs/mcp-tools.generated.md`.
+
+### `get_principle_stats`
+
+- 스코프: `read` (읽기 전용, `readOnlyHint`·`idempotentHint`). 쓰기·부작용 없음.
+- 설명: 원칙 조항(`PRINCIPLE_CLAUSES` 7개, 조항 순서 고정)별 지킴(`kept`)·어김(`broken`)·해당 없음(`na`) 수. 사용자의 **확정 복기**(`confirmed`, `reviewed_at` 있음)와 **초안**(`draft`, 확정 전 — 봇 초안 포함)을 따로 세고 합계(`total`)도 준다. 보관된 일지는 빼고, 이 키 소유자의 일지만 센다. 원칙 화면의 '최근 어김' 카드와 같은 원천·같은 집계 코드(`src/lib/server/principles/stats.ts`)다.
+- 입력: `from`·`to`(선택, `entry_date` KST 날짜, 양끝 포함, 실제 달력 날짜만, `from ≤ to`). 둘 다 없으면 전체 기간.
+- 출력: `{available, from, to, reviews:{confirmed, draft}, truncated, cap, oldest_counted, clauses:[{id, section, title, confirmed:{kept,broken,na}, draft:{…}, total:{…}}]}`.
+  - 최근 날짜부터 최대 `cap`(900)건을 센다. 넘으면 `truncated=true`이고 `oldest_counted`보다 오래된 복기는 빠졌다 → 기간을 좁혀 다시 부른다.
+  - 같은 데이터면 같은 답(날짜 내림차순 + id 순서 고정). 마이그레이션 전이면 `available=false`(오류 아님).
+- 이렇게 말하면 → 이 툴 호출: "요즘 손절선 원칙 얼마나 어겼어?", "11월 복기에서 원칙별로 지킨 횟수 알려줘"(`from:"2026-11-01", to:"2026-11-30"`).
+- 봇 안내: `broken`은 사용자가 앱에서 표시한 것이다(봇은 쓸 수 없음, `R-PERM-19`). 초안 수치는 확정 전이라 바뀔 수 있으니 요약할 때 확정과 구분해서 말한다. 복기 원문은 이 툴이 주지 않는다 — 필요하면 `list_journal_entries`(`include_body=true`).
+- 관련 규칙 ID: `R-VAL-ARGS`(입력), `R-PERM-19`(설명용).
 
 각 툴 절은 스키마를 채울 때 다음 형식으로 적는다.
 

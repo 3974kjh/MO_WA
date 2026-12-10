@@ -25,7 +25,8 @@ const READ_TOOLS = [
 	'list_proposals',
 	'list_journal_entries',
 	'list_decisions',
-	'list_events'
+	'list_events',
+	'get_principle_stats'
 ];
 
 describe('scope-filtered tools/list', () => {
