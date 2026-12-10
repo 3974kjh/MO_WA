@@ -344,6 +344,39 @@ describe('카드 → 지도 도착(§25-B)', () => {
 		r.unmount();
 	});
 
+	it('B10 L-3: 모바일 바텀시트에도 시세 선 칸이 있고, 열었을 때 그 단지의 기록만 한 번 조회한다', async () => {
+		await page.viewport(390, 844);
+		const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(
+			async () =>
+				new Response(
+					JSON.stringify({
+						points: [
+							{ d: '2026-12-01', med: 58000, askMin: null, askMax: null },
+							{ d: '2026-12-09', med: 59600, askMin: null, askMax: null }
+						],
+						capped: false
+					}),
+					{ status: 200, headers: { 'content-type': 'application/json' } }
+				)
+		);
+		installFakeSdk(10);
+		const { r } = mount({ arrive: true, initialId: 'a' });
+		await sleep(500);
+		flushSync();
+		const dlg = document.querySelector('.sheet-root .sheet.open[role="dialog"]') as HTMLElement;
+		expect(dlg?.textContent).toContain('가단지');
+		const slot = dlg.querySelector('[data-testid="spark-slot"]');
+		expect(slot).not.toBeNull();
+		await vi.waitFor(() =>
+			expect(dlg.querySelector('[data-testid="spark-change"]')).not.toBeNull()
+		);
+		const hist = spy.mock.calls.filter((c) => String(c[0]).endsWith('/history'));
+		expect(hist).toHaveLength(1);
+		expect(String(hist[0]![0])).toBe('/realestate/complex/a/history');
+		r.unmount();
+		vi.restoreAllMocks();
+	});
+
 	it('go 없이 sel만 있으면(탭 이동으로 선택 유지) 이동하지 않고 선택만 보인다', async () => {
 		await page.viewport(1280, 900);
 		const rec = installFakeSdk(10);

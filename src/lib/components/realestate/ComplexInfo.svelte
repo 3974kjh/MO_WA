@@ -29,7 +29,8 @@
 		link = true,
 		part = 'all',
 		history = false,
-		spark = false
+		spark = false,
+		sparkCompact = false
 	}: {
 		item: ComplexItem;
 		link?: boolean;
@@ -38,6 +39,8 @@
 		history?: boolean;
 		/** B10: 지도 카드용 작은 시세 선(고정 높이 칸, 지연 청크). 지도 카드만 켠다 */
 		spark?: boolean;
+		/** B10 L-2: 도킹 시트처럼 낮은 본문에서는 시세 선을 한 줄(28px 칸)로 접는다 */
+		sparkCompact?: boolean;
 	} = $props();
 	const nf = new Intl.NumberFormat('ko-KR');
 	let meta = $derived(
@@ -70,7 +73,11 @@
 
 {#snippet sparkBlock()}
 	<div class="skw" data-testid="spark-slot">
-		<LazyBlock load={() => sparkChunk.load()} height={88} props={{ id: item.id }} />
+		<LazyBlock
+			load={() => sparkChunk.load()}
+			height={sparkCompact ? 28 : 88}
+			props={{ id: item.id, compact: sparkCompact }}
+		/>
 	</div>
 {/snippet}
 

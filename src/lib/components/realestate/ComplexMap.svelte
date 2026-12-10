@@ -39,6 +39,8 @@
 		prePan,
 		compactCard,
 		coversPin,
+		DOCK_BODY_MIN,
+		DOCK_BODY_MIN_SPARK,
 		dockBodyShort,
 		dockMaxH,
 		dockPanBy,
@@ -154,6 +156,8 @@
 	/** 마지막 자동 팬 시각 — 팬 직후에는 핀 DOM이 아직 옛 자리라(SDK가 다음 그리기에 옮김) 다시 재면 두 번 민다 */
 	let lastPanAt = -Infinity;
 	/** 머리 행에 점수·둘째 줄을 올린 모양(시트 또는 F4-2 앵커 카드) */
+	/** 시트에서는 시세 선을 한 줄로 접고(B10 L-2) 그 줄만큼 본문 최소 높이를 올린다 */
+	const dockBodyMin = $derived(spark ? DOCK_BODY_MIN_SPARK : DOCK_BODY_MIN);
 	const headUp = $derived(docked || compact);
 	/** 카드 본문 스크롤 영역(F3-1): 넘치면 tabindex=0, 아래에 더 있으면 24px 페이드 */
 	let bdEl = $state<HTMLDivElement>();
@@ -886,7 +890,12 @@
 		}
 		const geom = { w: b.width, h: b.height, top: cardTop(b), ctl: ctlZone(b), cnt: counterBox(b) };
 		if (isPc.current && docked) {
-			dockMax = dockMaxH(b.height, Math.max(cardTop(b), ctlZone(b)?.bottom ?? 0), dockChrome());
+			dockMax = dockMaxH(
+				b.height,
+				Math.max(cardTop(b), ctlZone(b)?.bottom ?? 0),
+				dockChrome(),
+				dockBodyMin
+			);
 			cardPos = { cls: 'dock', left: 0, top: 0 };
 		} else {
 			const p: CardPlace = isPc.current
@@ -1061,7 +1070,12 @@
 			requestAnimationFrame(async () => {
 				placeCardNow();
 				// 한도까지 올려도 본문이 120 미만이면 링크 줄을 본문으로 옮기고 그 높이로 다시(한 방향 — 되풀이 없음, L-1)
-				if (docked && !dockLinkIn && hasMapLink && dockBodyShort(dockMax, dockChrome())) {
+				if (
+					docked &&
+					!dockLinkIn &&
+					hasMapLink &&
+					dockBodyShort(dockMax, dockChrome(), dockBodyMin)
+				) {
 					dockLinkIn = true;
 					await tick();
 					placeCardNow();
@@ -1496,7 +1510,13 @@
 						bind:this={bdEl}
 						onscroll={updMore}
 					>
-						<ComplexInfo item={cardItem} link={false} part={headUp ? 'body' : 'all'} {spark} />
+						<ComplexInfo
+							item={cardItem}
+							link={false}
+							part={headUp ? 'body' : 'all'}
+							{spark}
+							sparkCompact={docked}
+						/>
 						{#if linkInBody}<div class="lkrow"><NaverLink item={cardItem} /></div>{/if}
 					</div>
 				</div>

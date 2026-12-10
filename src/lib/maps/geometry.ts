@@ -272,16 +272,28 @@ export const DOCK_GAP = 34;
 /** 시트 가운데(스크롤) 본문의 최소 높이(후속 3 리뷰 L-1: 낮은 PC 지도에서 본문이 39px까지 눌리던 것) */
 export const DOCK_BODY_MIN = 120;
 /**
+ * 시트 본문 최소 높이 — 지도 카드가 접힌 시세 한 줄(B13 SPARK_COMPACT_BLOCK = 칸 28 + 위 간격 10)을 품을 때(B10 L-2).
+ * 짧은 화면(1280×≤900)에서 시세 줄이 120px 본문 아래로 밀려 가려지지 않게 그만큼 올린다.
+ */
+export const SPARK_COMPACT_BLOCK = 38;
+export const DOCK_BODY_MIN_SPARK = DOCK_BODY_MIN + SPARK_COMPACT_BLOCK;
+/**
  * 시트 최대 높이: 지도 높이의 55%(최소 200). 고정 부분(chrome = 머리·둘째 줄·하단·여백)을 빼고 본문이
  * DOCK_BODY_MIN보다 작으면 그만큼 올린다. 단 위쪽 카운터·줌 컨트롤(아래 끝 + 8)은 가리지 않는다(그쪽이 우선).
  * reserveTop = max(카운터 아래 끝, 컨트롤 아래 끝) + 8. 시트는 지도 아래 끝에서 DOCK_GAP 위에 붙는다
  */
-export function dockMaxH(mapH: number, reserveTop = 0, chrome = 0): number {
-	const want = Math.max(200, Math.round(mapH * 0.55), chrome + DOCK_BODY_MIN);
+export function dockMaxH(
+	mapH: number,
+	reserveTop = 0,
+	chrome = 0,
+	bodyMin = DOCK_BODY_MIN
+): number {
+	const want = Math.max(200, Math.round(mapH * 0.55), chrome + bodyMin);
 	return Math.max(0, Math.min(want, mapH - DOCK_GAP - reserveTop));
 }
 /** 상한까지 올려도 본문이 DOCK_BODY_MIN보다 작은가 — 그러면 하단 링크 줄을 본문 안으로 옮긴다(L-1) */
-export const dockBodyShort = (maxH: number, chrome: number) => maxH - chrome < DOCK_BODY_MIN;
+export const dockBodyShort = (maxH: number, chrome: number, bodyMin = DOCK_BODY_MIN) =>
+	maxH - chrome < bodyMin;
 /** 핀 터치 영역(버튼 폭 44px) — 컨트롤·카운터와의 간격 기준(디자이너 §25 보충 4 (a)) */
 export const TOUCH = 44;
 /** 핀 터치 영역과 카운터·줌·전체 보기 사이 최소 간격. CtlZone·CounterBox·map.top이 이미 이 8px을 품고 있다 */

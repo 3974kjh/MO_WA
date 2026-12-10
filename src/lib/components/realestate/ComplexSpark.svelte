@@ -18,7 +18,8 @@
 		type HistoryModel
 	} from '$lib/realestate/history';
 
-	let { id }: { id: string } = $props();
+	/** compact(B10 L-2): 낮은 도킹 시트용 — 선·날짜 줄을 접고 "시세 추이 · 변화" 한 줄만(칸 높이 28px). 자료·조회는 그대로. */
+	let { id, compact = false }: { id: string; compact?: boolean } = $props();
 
 	let status = $state<'loading' | 'ready' | 'error'>('loading');
 	let model = $state<HistoryModel>({ points: [], capped: false });
@@ -98,6 +99,7 @@
 
 <section
 	class="sp"
+	class:compact
 	aria-label="시세 추이"
 	data-testid="complex-spark"
 	aria-busy={status === 'loading'}
@@ -114,7 +116,9 @@
 		<p class="note" data-testid="spark-empty">
 			{model.points.length === 0
 				? '아직 쌓인 시세 기록이 없어요'
-				: '시세 기록이 쌓이는 중이에요 · 이틀 이상 모이면 선으로 보여요'}
+				: compact
+					? '시세 기록이 쌓이는 중이에요'
+					: '시세 기록이 쌓이는 중이에요 · 이틀 이상 모이면 선으로 보여요'}
 		</p>
 	{:else}
 		<div class="row">
@@ -123,15 +127,19 @@
 				><span class="sr-only">{dirWord[dir]} </span>{chgText}</span
 			>
 		</div>
-		<svg viewBox="0 0 {W} {H}" preserveAspectRatio="none" role="img" aria-label={summary}>
-			<line class="base" x1={PAD} x2={W - PAD} y1={H - 1} y2={H - 1} />
-			<path class="ln" d={geo.d} vector-effect="non-scaling-stroke" />
-		</svg>
-		<p class="rng">
-			<span>{md(pts[0]!.d)}</span><span
-				>{last != null ? won(last) : ''} · {md(pts[pts.length - 1]!.d)}</span
-			>
-		</p>
+		{#if compact}
+			<span class="sr-only">{summary}</span>
+		{:else}
+			<svg viewBox="0 0 {W} {H}" preserveAspectRatio="none" role="img" aria-label={summary}>
+				<line class="base" x1={PAD} x2={W - PAD} y1={H - 1} y2={H - 1} />
+				<path class="ln" d={geo.d} vector-effect="non-scaling-stroke" />
+			</svg>
+			<p class="rng">
+				<span>{md(pts[0]!.d)}</span><span
+					>{last != null ? won(last) : ''} · {md(pts[pts.length - 1]!.d)}</span
+				>
+			</p>
+		{/if}
 	{/if}
 </section>
 
@@ -144,6 +152,24 @@
 		padding: 8px 0 0;
 		border-top: 1px solid var(--color-line);
 		overflow: hidden;
+	}
+	/* 접힌 한 줄(B10 L-2): 칸 28px = 위 8px + 한 줄 20px. 위 간격 10px은 그대로라 블록 38px(SPARK_COMPACT_BLOCK) */
+	.sp.compact {
+		height: 28px;
+	}
+	.sp.compact .note {
+		height: 20px;
+		flex-wrap: nowrap;
+		white-space: nowrap;
+		overflow: hidden;
+	}
+	.sp.compact .skel {
+		height: 20px;
+	}
+	.sp.compact .retry {
+		min-height: 20px;
+		padding: 0 6px;
+		line-height: 1;
 	}
 	.row {
 		display: flex;

@@ -660,7 +660,7 @@ async function mountSized(
 	h: number,
 	sdk = fakeSdk(),
 	lng = 126.567,
-	o: { lat?: number; extra?: Partial<LocatedItem>; others?: LocatedItem[] } = {}
+	o: { lat?: number; extra?: Partial<LocatedItem>; others?: LocatedItem[]; spark?: boolean } = {}
 ) {
 	await page.viewport(1280, 900);
 	// 가짜 마커: 왼쪽 = (경도 − 126.5) × 3000px, 위 = (38 − 위도) × 3000px
@@ -677,7 +677,7 @@ async function mountSized(
 		...(o.others ?? [])
 	];
 	const m = await mount(
-		{ items, selectedId: 'east', watchHref: (id: string) => `/w?c=${id}` },
+		{ items, selectedId: 'east', watchHref: (id: string) => `/w?c=${id}`, spark: o.spark },
 		sdk
 	);
 	const host = root();
@@ -887,6 +887,46 @@ describe('ComplexMap 카드 본문·하단·도킹(디자이너 F3)', () => {
 		expect(t.card.querySelector('.ft a.rm-ext')).not.toBeNull();
 		expect(t.bd.querySelector('a.rm-ext')).toBeNull();
 		t.r.unmount();
+	});
+	it('B10 L-2: 도킹 시트에서는 시세 선이 한 줄로 접히고(28px 칸), 본문 최소 높이가 그만큼 올라 그 줄이 스크롤 없이 보인다', async () => {
+		const hist = () =>
+			new Response(
+				JSON.stringify({
+					points: [
+						{ d: '2026-12-01', med: 58000, askMin: null, askMax: null },
+						{ d: '2026-12-09', med: 59600, askMin: null, askMax: null }
+					],
+					capped: false
+				}),
+				{ status: 200, headers: { 'content-type': 'application/json' } }
+			);
+		const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => hist());
+		const t = await mountSized(380, 540, fakeSdk(), 126.567, { spark: true });
+		expect(t.card.classList.contains('dock')).toBe(true);
+		await vi.waitFor(() =>
+			expect(t.card.querySelector('[data-testid="spark-change"]')).not.toBeNull()
+		);
+		await frames();
+		flushSync();
+		const sp = t.card.querySelector('[data-testid="complex-spark"]') as HTMLElement;
+		expect(sp.classList.contains('compact')).toBe(true);
+		expect(Math.round(sp.getBoundingClientRect().height)).toBe(28);
+		// 선·날짜 줄은 접혔다(스크린리더용 요약은 남는다)
+		expect(sp.querySelector('svg')).toBeNull();
+		expect(sp.querySelector('.rng')).toBeNull();
+		expect(sp.querySelector('.sr-only')).not.toBeNull();
+		// 본문 최소 높이: 시트 상한 = 고정 부분 + 158(120 + 접힌 줄 38), 시세 줄이 본문 칸 안에 온전히 보인다
+		const chrome = t.card.offsetHeight - (t.card.querySelector('.bdw') as HTMLElement).offsetHeight;
+		expect(parseFloat(t.card.style.getPropertyValue('--dock-max'))).toBe(chrome + 158);
+		const bdr = t.bd.getBoundingClientRect();
+		const row = t.card.querySelector('[data-testid="spark-change"]')!.getBoundingClientRect();
+		expect(t.bd.scrollTop).toBe(0);
+		expect(row.top).toBeGreaterThanOrEqual(bdr.top);
+		expect(row.bottom).toBeLessThanOrEqual(bdr.bottom + 0.5);
+		// (같은 단지의 기록은 앞선 시험이 받아 둔 60초 보관을 쓸 수 있어 요청 횟수는 보지 않는다)
+		void spy;
+		t.r.unmount();
+		vi.restoreAllMocks();
 	});
 	it('Nit-1·Info-1: 지도 크기가 바뀌면 넘침(탭 정지·페이드)을 다시 재고 카드를 다시 놓는다(한 번 — 되풀이 없음)', async () => {
 		const sdk = fakeSdk();
