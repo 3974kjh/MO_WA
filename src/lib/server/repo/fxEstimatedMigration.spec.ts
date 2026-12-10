@@ -1,4 +1,4 @@
-/** B12 SQL 파일 모양 고정(DB 없이): 칸 하나 + 낡은 표시 방지 트리거 하나뿐인 마이그레이션, 그것만 지우는 롤백, true만 채우는 백필, 읽기 전용 미리보기. */
+/** B12(+B13) SQL 파일 모양 고정(DB 없이): 칸 하나 + 낡은 표시 방지 트리거 하나뿐인 마이그레이션, 그것만 지우는 롤백, true만 채우는 백필, 읽기 전용 미리보기. */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
@@ -92,6 +92,43 @@ describe('B12 migration files', () => {
 		expect(pv).toContain(
 			'select as_of, feed_id from verdict where writers >= 1 and all_sure order by as_of;'
 		);
+	});
+	it('B13: 깨진 메모는 건너뛰되(캐스트 오류로 멈추지 않는다) 그 호출이 쓴 usdkrw 행은 확정하지 않는다', () => {
+		const bf = code(read('.backfill.sql.txt'));
+		// 캐스트 전에 유효성 검사(CASE 안이라 검사가 먼저), 깨진 호출은 broken으로 표시
+		expect(bf).toContain(
+			"case when s36.m like '{\"v\":1,%' and pg_input_is_valid(s36.m, 'jsonb') then s36.m::jsonb end as note"
+		);
+		expect(bf).toContain(
+			"(s36.m like '{\"v\":1,%' and not pg_input_is_valid(s36.m, 'jsonb')) as broken"
+		);
+		expect(bf.match(/::jsonb/g)).toHaveLength(1);
+		// 깨진 호출이 그 행을 쓴 적이 있으면 all_sure가 거짓
+		expect(bf).toContain(
+			"(coalesce(bool_and(p.sure), false) and not exists (select 1 from calls c where c.broken and c.owner_id = mi.owner_id and ('usdkrw:' || mi.as_of::text) = any (c.fx_ids))) as all_sure"
+		);
+		// 미리보기도 몇 건을 건너뛰는지 보여 준다
+		expect(code(read('.preview.sql.txt'))).toContain(
+			'(select count(*) from calls where broken) as skipped_broken_memo_calls'
+		);
+	});
+	it('B13: 미리보기의 남는 날 이유가 세분된다(ambiguous 하나로 뭉치지 않는다)', () => {
+		const pv = code(read('.preview.sql.txt'));
+		for (const r of [
+			'no_row',
+			'manual_or_no_feed_id',
+			'broken_note',
+			'no_audit_evidence',
+			'corrected_other_day',
+			'unmarked_writer',
+			'multiple_marks',
+			'unchanged_or_rejected',
+			'multi_row_call',
+			'ambiguous_other'
+		])
+			expect(pv).toMatch(new RegExp(`(then|else) '${r}'`));
+		// 이유 단계는 미리보기 전용이고 백필에는 없다
+		expect(code(read('.backfill.sql.txt'))).not.toContain('row_why');
 	});
 	it('미리보기 [1]·[3]의 "메모는 추정인데 남는 날"은 메모가 표시한 날에서 출발해 소유자·날짜로 이어 붙인다(feed_id 조건 없음; L-2)', () => {
 		const pv = code(read('.preview.sql.txt'));

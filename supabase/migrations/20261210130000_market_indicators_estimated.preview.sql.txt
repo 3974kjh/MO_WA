@@ -1,4 +1,5 @@
 -- B12 preview: 읽기 전용(SELECT만). backfill.sql이 몇 행을 건드릴지 미리 본다. migration.sql 적용 뒤에 실행(칸이 있어야 한다).
+-- 필요 조건: PostgreSQL 16 이상(pg_input_is_valid, backfill.sql과 같다). 먼저 `show server_version_num;` (160000 이상).
 -- 소유자 ID는 출력하지 않는다(날짜·feed_id·건수만). 읽기 전용 트랜잭션에서 돌려도 된다.
 -- [1]·[3]은 "메모가 추정이라고 표시한 날(소유자·feed_date)"에서 출발해 market_indicators(usdkrw, 같은 소유자·같은 날짜)에 이어 붙인다.
 --   그래서 교정으로 덮인 날, 다른 feed_id로 다시 쓰인 날, feed_id 없는 행, 사람이 넣은 행도 모두 센다(백필 판정 verdict와는 별개로).
@@ -8,7 +9,9 @@
 with calls as (
   -- 실제로 쓴 성공 피드 호출(R-FEED-30 dry_run=false)의 요약 하나씩. 메모 형식이 아닌 행은 여기서 걸러진다.
   select a.owner_id,
-         case when s36.m like '{"v":1,%' then s36.m::jsonb end as note,
+         case when s36.m like '{"v":1,%' and pg_input_is_valid(s36.m, 'jsonb') then s36.m::jsonb end as note,
+         -- 형식이 깨진 메모(JSON 아님): 읽을 수 없어 건너뛴다(백필이 멈추지 않는다). 대신 아래 verdict가 이 호출이 쓴 usdkrw 행을 '확실'로 치지 않는다.
+         (s36.m like '{"v":1,%' and not pg_input_is_valid(s36.m, 'jsonb')) as broken,
          s30.m as sum30,
          (select coalesce(array_agg(e->>'id' order by e->>'id'), '{}')
             from jsonb_array_elements(a.affected_ids) e
@@ -42,7 +45,11 @@ verdict as (
   -- 행마다: 그 행(같은 feed_id로 마지막에 쓰인 값)을 쓴 모든 호출이 '확실'해야 한다. 하나라도 아니면 null로 둔다(메모가 계속 적용).
   select mi.id, mi.owner_id, mi.as_of, mi.feed_id,
          count(p.*)                       as writers,
-         coalesce(bool_and(p.sure), false) as all_sure
+         -- 깨진 메모 호출이 그 행(usdkrw:날짜)을 쓴 적이 있으면 그 호출이 확실한지 알 수 없다 → 확정하지 않는다(null 유지).
+         (coalesce(bool_and(p.sure), false)
+          and not exists (select 1 from calls c
+                           where c.broken and c.owner_id = mi.owner_id
+                             and ('usdkrw:' || mi.as_of::text) = any (c.fx_ids))) as all_sure
     from public.market_indicators mi
     left join parsed p
       on p.owner_id = mi.owner_id
@@ -77,6 +84,7 @@ select
   (select count(*) from public.market_indicators where key = 'usdkrw')                                   as usdkrw_rows,
   (select count(*) from public.market_indicators where key = 'usdkrw' and estimated is null)             as null_rows_now,
   (select count(*) from public.market_indicators where key = 'usdkrw' and estimated is not null)         as already_set,
+  (select count(*) from calls where broken)                                                              as skipped_broken_memo_calls,
   (select count(*) from verdict where writers >= 1 and all_sure)                                         as backfill_will_set_true,
   (select count(*) from verdict where writers = 0)                                                       as no_audit_evidence_stays_null,
   (select count(*) from verdict where writers >= 1 and not all_sure)                                     as ambiguous_stays_null,
@@ -90,7 +98,9 @@ select
 with calls as (
   -- 실제로 쓴 성공 피드 호출(R-FEED-30 dry_run=false)의 요약 하나씩. 메모 형식이 아닌 행은 여기서 걸러진다.
   select a.owner_id,
-         case when s36.m like '{"v":1,%' then s36.m::jsonb end as note,
+         case when s36.m like '{"v":1,%' and pg_input_is_valid(s36.m, 'jsonb') then s36.m::jsonb end as note,
+         -- 형식이 깨진 메모(JSON 아님): 읽을 수 없어 건너뛴다(백필이 멈추지 않는다). 대신 아래 verdict가 이 호출이 쓴 usdkrw 행을 '확실'로 치지 않는다.
+         (s36.m like '{"v":1,%' and not pg_input_is_valid(s36.m, 'jsonb')) as broken,
          s30.m as sum30,
          (select coalesce(array_agg(e->>'id' order by e->>'id'), '{}')
             from jsonb_array_elements(a.affected_ids) e
@@ -124,7 +134,11 @@ verdict as (
   -- 행마다: 그 행(같은 feed_id로 마지막에 쓰인 값)을 쓴 모든 호출이 '확실'해야 한다. 하나라도 아니면 null로 둔다(메모가 계속 적용).
   select mi.id, mi.owner_id, mi.as_of, mi.feed_id,
          count(p.*)                       as writers,
-         coalesce(bool_and(p.sure), false) as all_sure
+         -- 깨진 메모 호출이 그 행(usdkrw:날짜)을 쓴 적이 있으면 그 호출이 확실한지 알 수 없다 → 확정하지 않는다(null 유지).
+         (coalesce(bool_and(p.sure), false)
+          and not exists (select 1 from calls c
+                           where c.broken and c.owner_id = mi.owner_id
+                             and ('usdkrw:' || mi.as_of::text) = any (c.fx_ids))) as all_sure
     from public.market_indicators mi
     left join parsed p
       on p.owner_id = mi.owner_id
@@ -139,12 +153,17 @@ verdict as (
 select as_of, feed_id from verdict where writers >= 1 and all_sure order by as_of;
 
 -- [3] 메모는 추정이라 했지만 확정할 수 없어 null로 남는(또는 행이 없는) 날. 앱은 이 날들을 계속 메모로 판단한다. 사람이 보고 싶으면.
---   reason: no_row=그날 usdkrw 행 없음 / manual_or_no_feed_id=사람이 넣었거나 feed_id가 없는 행 / no_audit_evidence=증거가 되는 성공 감사 행 없음 /
---           ambiguous=교정·변경 없음·표시 여러 건·여러 호출이 섞여 확정 불가
+--   reason(위에서부터 첫 번째로 해당하는 것): no_row=그날 usdkrw 행 없음 / manual_or_no_feed_id=사람이 넣었거나 feed_id가 없는 행 /
+--           broken_note=형식이 깨진 메모 호출이 그 행을 쓴 적 있음(읽을 수 없어 확정 안 함) / no_audit_evidence=증거가 되는 성공 감사 행 없음 /
+--           corrected_other_day=다른 날 피드가 교정으로 쓴 행 / unmarked_writer=그 행을 쓴 호출 중 추정 표시가 없는 것이 있음(확정 값으로 덮었을 수 있음) /
+--           multiple_marks=한 호출에 usdkrw 표시가 여러 건 / unchanged_or_rejected=변경 없음·거부 항목이 섞인 호출(표시와 쓴 행이 1:1이 아님) /
+--           multi_row_call=한 호출이 usdkrw 행을 여럿 씀 / ambiguous_other=위에 안 걸리는 나머지(나오면 알려 주세요)
 with calls as (
   -- 실제로 쓴 성공 피드 호출(R-FEED-30 dry_run=false)의 요약 하나씩. 메모 형식이 아닌 행은 여기서 걸러진다.
   select a.owner_id,
-         case when s36.m like '{"v":1,%' then s36.m::jsonb end as note,
+         case when s36.m like '{"v":1,%' and pg_input_is_valid(s36.m, 'jsonb') then s36.m::jsonb end as note,
+         -- 형식이 깨진 메모(JSON 아님): 읽을 수 없어 건너뛴다(백필이 멈추지 않는다). 대신 아래 verdict가 이 호출이 쓴 usdkrw 행을 '확실'로 치지 않는다.
+         (s36.m like '{"v":1,%' and not pg_input_is_valid(s36.m, 'jsonb')) as broken,
          s30.m as sum30,
          (select coalesce(array_agg(e->>'id' order by e->>'id'), '{}')
             from jsonb_array_elements(a.affected_ids) e
@@ -178,7 +197,11 @@ verdict as (
   -- 행마다: 그 행(같은 feed_id로 마지막에 쓰인 값)을 쓴 모든 호출이 '확실'해야 한다. 하나라도 아니면 null로 둔다(메모가 계속 적용).
   select mi.id, mi.owner_id, mi.as_of, mi.feed_id,
          count(p.*)                       as writers,
-         coalesce(bool_and(p.sure), false) as all_sure
+         -- 깨진 메모 호출이 그 행(usdkrw:날짜)을 쓴 적이 있으면 그 호출이 확실한지 알 수 없다 → 확정하지 않는다(null 유지).
+         (coalesce(bool_and(p.sure), false)
+          and not exists (select 1 from calls c
+                           where c.broken and c.owner_id = mi.owner_id
+                             and ('usdkrw:' || mi.as_of::text) = any (c.fx_ids))) as all_sure
     from public.market_indicators mi
     left join parsed p
       on p.owner_id = mi.owner_id
@@ -197,23 +220,50 @@ memo_days as (
     from parsed p
    where p.memo_est
 ),
+row_why as (
+  -- 미리보기에만 있는 단계: 행마다 그 행을 쓴 호출들의 특징(백필 판정에는 쓰이지 않는다). ambiguous를 세분하는 데만 쓴다.
+  select v.id,
+         bool_or(c.note->>'feed_date' is distinct from v.as_of::text)                                             as other_day,
+         bool_or(not jsonb_path_exists(c.note, '$.fb[*] ? (@.k == "usdkrw" && @.q == "estimated")'))             as unmarked_writer,
+         bool_or(jsonb_array_length(jsonb_path_query_array(c.note, '$.fb[*] ? (@.k == "usdkrw")')) > 1)          as many_marks,
+         bool_or(c.sum30 not like '% unchanged=0 rejected=0 %')                                                  as unchanged_or_rejected,
+         bool_or(c.fx_ids <> array['usdkrw:' || (c.note->>'feed_date')])                                         as multi_row_call
+    from verdict v
+    join calls c
+      on c.note is not null
+     and c.owner_id = v.owner_id
+     and c.note->>'feed_id' = v.feed_id
+     and ('usdkrw:' || v.as_of::text) = any (c.fx_ids)
+   group by v.id
+),
 memo_rows as (
   -- 그 날의 usdkrw 행(없으면 mi 칸이 null). verdict에 있으면 백필 판정도 붙는다.
   select d.as_of,
          mi.id, mi.estimated, mi.feed_id, mi.source,
          coalesce(v.writers >= 1 and v.all_sure, false) as will_set,
-         coalesce(v.writers, 0) as writers
+         coalesce(v.writers, 0) as writers,
+         exists (select 1 from calls c
+                  where c.broken and c.owner_id = d.owner_id
+                    and ('usdkrw:' || d.as_of::text) = any (c.fx_ids)) as has_broken_writer,
+         w.other_day, w.unmarked_writer, w.many_marks, w.unchanged_or_rejected, w.multi_row_call
     from memo_days d
     left join public.market_indicators mi
       on mi.owner_id = d.owner_id and mi.key = 'usdkrw' and mi.as_of = d.as_of
     left join verdict v on v.id = mi.id
+    left join row_why w on w.id = mi.id
    where d.as_of is not null
 )
 select as_of,
        case when id is null then 'no_row'
             when source is distinct from 'fm:daily-feed' or feed_id is null then 'manual_or_no_feed_id'
+            when has_broken_writer then 'broken_note'
             when writers = 0 then 'no_audit_evidence'
-            else 'ambiguous' end as reason,
+            when other_day then 'corrected_other_day'
+            when unmarked_writer then 'unmarked_writer'
+            when many_marks then 'multiple_marks'
+            when unchanged_or_rejected then 'unchanged_or_rejected'
+            when multi_row_call then 'multi_row_call'
+            else 'ambiguous_other' end as reason,
        count(*) as owners
   from memo_rows
  where not will_set and (id is null or estimated is null)

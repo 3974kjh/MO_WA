@@ -1,0 +1,58 @@
+-- B12/B13 실제 PG 트리거 테스트: market_indicators_estimated_guard() (값만 바뀌면 estimated를 비운다).
+-- 로컬 전용(mowa_local_*). 선행: scripts/local-stack-up.mjs로 마이그레이션 20261210130000이 적용된 DB. 전부 한 트랜잭션 안에서 돌고 마지막에 ROLLBACK한다(흔적 없음).
+-- 실행: bash supabase/tests/run-market-estimated-local.sh   (실패하면 EXCEPTION으로 종료 코드 != 0)
+\set ON_ERROR_STOP 1
+\set QUIET 1
+begin;
+insert into auth.users (id, email) values ('99999999-9999-4999-8999-999999999999', 'a@test');
+create or replace function pg_temp.est(p_asof date) returns text language sql as
+  $$ select coalesce(estimated::text, 'null') from public.market_indicators
+      where owner_id = '99999999-9999-4999-8999-999999999999' and key = 'usdkrw' and as_of = p_asof $$;
+create or replace function pg_temp.expect(p_label text, p_got text, p_want text) returns void language plpgsql as $$
+begin
+  if p_got is distinct from p_want then raise exception 'FAIL %: got % want %', p_label, p_got, p_want; end if;
+  raise notice 'PASS %', p_label;
+end $$;
+
+insert into public.market_indicators (owner_id, as_of, key, value, source, feed_id, estimated)
+  values ('99999999-9999-4999-8999-999999999999', '2099-01-01', 'usdkrw', 1350, 'fm:daily-feed', 'fm-20990101-1', false);
+update public.market_indicators set change_pct = 0.5 where key = 'usdkrw' and as_of = '2099-01-01';
+select pg_temp.expect('(a) 다른 칸만 변경하면 유지', pg_temp.est('2099-01-01'), 'false');
+
+update public.market_indicators set estimated = true where key = 'usdkrw' and as_of = '2099-01-01';
+select pg_temp.expect('(b) 칸만 변경(값 불변)하면 유지', pg_temp.est('2099-01-01'), 'true');
+
+update public.market_indicators set value = 1351 where key = 'usdkrw' and as_of = '2099-01-01';
+select pg_temp.expect('(c) 값만 변경하면 null(true였음)', pg_temp.est('2099-01-01'), 'null');
+
+update public.market_indicators set estimated = false where key = 'usdkrw' and as_of = '2099-01-01';
+update public.market_indicators set value = 1352, estimated = true where key = 'usdkrw' and as_of = '2099-01-01';
+select pg_temp.expect('(d) 값+칸 함께(false→true)면 유지', pg_temp.est('2099-01-01'), 'true');
+
+update public.market_indicators set value = 1353, estimated = false where key = 'usdkrw' and as_of = '2099-01-01';
+select pg_temp.expect('(e) 값+칸 함께(true→false)면 유지', pg_temp.est('2099-01-01'), 'false');
+
+update public.market_indicators set value = 1353 where key = 'usdkrw' and as_of = '2099-01-01';
+select pg_temp.expect('(f) 값이 같으면 유지', pg_temp.est('2099-01-01'), 'false');
+
+-- 피드 RPC와 같은 upsert(값 변경, 칸은 쓰지 않음)
+insert into public.market_indicators (owner_id, as_of, key, value, source, feed_id)
+  values ('99999999-9999-4999-8999-999999999999', '2099-01-01', 'usdkrw', 1360, 'fm:daily-feed', 'fm-20990101-2')
+  on conflict (owner_id, key, as_of) do update set value = excluded.value, feed_id = excluded.feed_id;
+select pg_temp.expect('(g) 피드 upsert로 값이 바뀌면 null', pg_temp.est('2099-01-01'), 'null');
+
+-- feed_id 조건이 안 맞는 표시 UPDATE는 0행
+with u as (update public.market_indicators set estimated = true
+            where key = 'usdkrw' and as_of = '2099-01-01' and feed_id = 'fm-20990101-OTHER' returning 1)
+select pg_temp.expect('(h) 다른 feed_id의 표시 UPDATE는 0행', (select count(*)::text from u), '0');
+
+-- 함수 권한: anon/authenticated/public은 직접 실행 불가, 일반 함수(SECURITY DEFINER 아님)
+select pg_temp.expect('함수 execute anon/authenticated/public = f/f/f',
+  has_function_privilege('anon', 'public.market_indicators_estimated_guard()', 'execute')::text || '/' ||
+  has_function_privilege('authenticated', 'public.market_indicators_estimated_guard()', 'execute')::text || '/' ||
+  has_function_privilege('public', 'public.market_indicators_estimated_guard()', 'execute')::text, 'false/false/false');
+select pg_temp.expect('SECURITY DEFINER 아님',
+  (select prosecdef::text from pg_proc where proname = 'market_indicators_estimated_guard'), 'false');
+select pg_temp.expect('트리거 정확히 1개',
+  (select count(*)::text from pg_trigger where tgname = 'b_market_indicators_estimated_guard' and not tgisinternal), '1');
+rollback;
