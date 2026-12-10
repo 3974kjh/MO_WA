@@ -3138,3 +3138,122 @@ describe('B4 리뷰 L-3 — U+FE0F는 이모지·키캡 기본 글자 바로 뒤
 		expect(hasForbiddenNoteChar(s)).toBe(false);
 	});
 });
+
+describe('B12 — usdkrw estimated flag column (market_indicators.estimated)', () => {
+	const fxRow = (date = '2026-11-30') =>
+		db.tables.market_indicators!.find(
+			(r) => r.owner_id === OWNER_A && r.key === 'usdkrw' && r.as_of === date
+		)!;
+	const withFx = (quality?: 'estimated' | 'fallback', over: Row = {}) => {
+		const p = validPayload(over);
+		(p.indicators as Row[])[2] = {
+			...(p.indicators as Row[])[2]!,
+			...(quality ? { quality } : {})
+		};
+		return p;
+	};
+	const flagWrites = () =>
+		db.writes.filter((w) => w.op === 'update' && w.table === 'market_indicators');
+
+	it('새 usdkrw 행: 추정 표시면 true, 표시 없으면 false. 다른 지표는 건드리지 않는다', async () => {
+		ok(await feed(withFx('estimated')));
+		expect(fxRow().estimated).toBe(true);
+		const writes = flagWrites();
+		expect(writes).toHaveLength(1);
+		// 칸만 바꾼다(값·출처·feed_id는 RPC가 쓴 그대로) + 봇 도장
+		expect(Object.keys((writes[0]!.payload as Row[])[0]!).sort()).toEqual([
+			'estimated',
+			'source_bot_id'
+		]);
+		expect((writes[0]!.payload as Row[])[0]!.estimated).toBe(true);
+		for (const r of db.tables.market_indicators!.filter((x) => x.key !== 'usdkrw'))
+			expect(r).not.toHaveProperty('estimated');
+		expect(fxRow()).toMatchObject({ value: 1337.9, source: FEED_SOURCE, feed_id: 'fm-20261130-1' });
+	});
+
+	it('표시 없이 새로 들어온 값은 false(확정)로 적는다. fallback 표시도 추정이 아니다', async () => {
+		ok(await feed(validPayload()));
+		expect(fxRow().estimated).toBe(false);
+		db.tables.market_indicators = db.tables.market_indicators!.filter(
+			(r) => !(r.key === 'usdkrw' && r.as_of === '2026-11-30')
+		);
+		ok(await feed(withFx('fallback', { feed_id: 'fm-20261130-2' })));
+		expect(fxRow().estimated).toBe(false);
+	});
+
+	it('같은 값을 추정 표시로 다시 받으면 true로 올리고, 표시 없이 다시 받아도 지우지 않는다(B5 재리뷰 L-R1-1)', async () => {
+		ok(await feed(validPayload()));
+		expect(fxRow().estimated).toBe(false);
+		const again = ok(await feed(withFx('estimated', { feed_id: 'fm-20261130-2' })));
+		expect(again.updated).toHaveLength(0);
+		expect(fxRow().estimated).toBe(true);
+		db.writes = [];
+		ok(await feed(validPayload({ feed_id: 'fm-20261130-3' })));
+		expect(fxRow().estimated).toBe(true);
+		expect(flagWrites()).toHaveLength(0);
+	});
+
+	it('값이 바뀌어 다시 쓰이면(표시 없음) false로, 값은 같고 등락률만 바뀐 갱신은 표시를 지우지 않는다', async () => {
+		ok(await feed(withFx('estimated')));
+		expect(fxRow().estimated).toBe(true);
+		const pctOnly = withFx(undefined, { feed_id: 'fm-20261130-2' });
+		(pctOnly.indicators as Row[])[2] = {
+			...(pctOnly.indicators as Row[])[2]!,
+			change_pct: 0.5
+		};
+		db.writes = [];
+		ok(await feed(pctOnly));
+		expect(fxRow()).toMatchObject({ change_pct: 0.5, estimated: true });
+		expect(flagWrites()).toHaveLength(0);
+		const changed = withFx(undefined, { feed_id: 'fm-20261130-3' });
+		(changed.indicators as Row[])[2] = { ...(changed.indicators as Row[])[2]!, value: 1338.5 };
+		ok(await feed(changed));
+		expect(fxRow()).toMatchObject({ value: 1338.5, estimated: false });
+	});
+
+	it('다른 지표(kospi)의 estimated는 칸에 적지 않는다 / dry_run은 쓰지 않는다', async () => {
+		const p = validPayload();
+		(p.indicators as Row[])[0] = { ...(p.indicators as Row[])[0]!, quality: 'estimated' };
+		ok(await feed(p));
+		expect(db.tables.market_indicators!.some((r) => r.key === 'kospi' && 'estimated' in r)).toBe(
+			false
+		);
+		db.writes = [];
+		ok(await feed({ ...withFx('estimated'), feed_id: 'fm-20261130-2', dry_run: true }));
+		expect(db.writes).toEqual([]);
+	});
+
+	it('칸이 아직 없는 DB(배포가 마이그레이션보다 먼저): 피드는 그대로 성공하고 경고도 남기지 않는다', async () => {
+		db.hook = (table, op) =>
+			table === 'market_indicators' && op === 'update'
+				? {
+						code: 'PGRST204',
+						message:
+							"Could not find the 'estimated' column of 'market_indicators' in the schema cache"
+					}
+				: undefined;
+		const h = harness();
+		const out = ok(await h.call('submit_daily_market_feed', withFx('estimated')));
+		expect(out.inserted).toHaveLength(13);
+		expect(fxRow()).toMatchObject({ value: 1337.9 });
+		expect(fxRow()).not.toHaveProperty('estimated');
+		expect(h.sink.rows.at(-1)?.warnings.some((w) => w.rule === 'R-FEED-37')).toBe(false);
+		// 메모(R-FEED-36)는 그대로 남는다 = 읽는 쪽 대체 경로의 근거
+		expect(h.sink.rows.at(-1)?.warnings.some((w) => w.rule === 'R-FEED-36')).toBe(true);
+	});
+
+	it('칸 쓰기가 다른 이유로 실패해도 피드는 성공이고 R-FEED-37이 감사에 남는다(칸은 null로 남아 메모로 판단)', async () => {
+		db.hook = (table, op) =>
+			table === 'market_indicators' && op === 'update'
+				? { code: '57014', message: 'canceling statement due to statement timeout' }
+				: undefined;
+		const h = harness();
+		const out = ok(await h.call('submit_daily_market_feed', withFx('estimated')));
+		expect(out.inserted).toHaveLength(13);
+		expect(fxRow()).not.toHaveProperty('estimated');
+		const w = h.sink.rows.at(-1)!.warnings;
+		expect(w.some((x) => x.rule === 'R-FEED-37')).toBe(true);
+		expect(w.some((x) => x.rule === 'R-FEED-36')).toBe(true);
+		expect(JSON.stringify(w)).not.toContain('statement timeout');
+	});
+});

@@ -10,6 +10,8 @@
 import { z } from 'zod';
 import {
 	applyMarketFeedWrites,
+	writeFxEstimatedFlags,
+	type FxFlagWrite,
 	listFeedIndicatorWindow,
 	listFeedPriceWindow,
 	listInstruments,
@@ -164,7 +166,8 @@ export const FEED_RULES = {
 	partialWrite: 'R-FEED-33',
 	conflict: 'R-FEED-34',
 	snapshotFailed: 'R-FEED-35',
-	qualitySummary: 'R-FEED-36'
+	qualitySummary: 'R-FEED-36',
+	fxFlagFailed: 'R-FEED-37'
 } as const;
 
 /* ----------------------------------------------------------------------------------------- */
@@ -327,6 +330,11 @@ export type FeedPlan = {
 	warnings: McpRuleIssue[];
 	priceOps: PriceOp[];
 	indicatorOps: IndicatorOp[];
+	/**
+	 * B12: market_indicators.estimated 칸에 적을 usdkrw 표시(날짜별). 쓴 행: 추정 표시면 true, 표시 없이 새로 들어왔거나 값이 바뀌면 false.
+	 * 변경 없음으로 넘긴 행은 추정 표시가 붙어 온 경우만 true(표시를 지우지 않는다 = 같은 날 요약 중 하나라도 추정이면 추정).
+	 */
+	fxFlags: FxFlagWrite[];
 	unchanged: number;
 	skipped: string[];
 	correctionsApplied: boolean;
@@ -536,6 +544,7 @@ export function planFeed(input: FeedInput, state: FeedState): FeedPlan {
 
 	const priceOps = new Map<string, PriceOp>();
 	const indicatorOps: IndicatorOp[] = [];
+	const fxFlags: FxFlagWrite[] = [];
 	let unchanged = 0;
 
 	// --- prices (normal + corrections) -------------------------------------------------------
@@ -937,6 +946,8 @@ export function planFeed(input: FeedInput, state: FeedState): FeedPlan {
 			(changePctVal === null || near(existing.change_pct, changePctVal, 1e-9))
 		) {
 			unchanged += 1;
+			if (item.key === 'usdkrw' && item.quality === 'estimated')
+				fxFlags.push({ as_of: item.as_of, estimated: true });
 			return;
 		}
 		if (changePctVal === null) {
@@ -945,6 +956,11 @@ export function planFeed(input: FeedInput, state: FeedState): FeedPlan {
 				`${item.key}: change_pct not provided and not derivable; recorded as explicit NULL`,
 				field
 			);
+		}
+		if (item.key === 'usdkrw') {
+			if (item.quality === 'estimated') fxFlags.push({ as_of: item.as_of, estimated: true });
+			else if (!existing || !near(existing.value, item.value))
+				fxFlags.push({ as_of: item.as_of, estimated: false });
 		}
 		indicatorOps.push({
 			kind: existing ? 'update' : 'insert',
@@ -1124,6 +1140,7 @@ export function planFeed(input: FeedInput, state: FeedState): FeedPlan {
 		warnings,
 		priceOps: finalPriceOps,
 		indicatorOps,
+		fxFlags,
 		unchanged,
 		skipped,
 		correctionsApplied,
@@ -1640,6 +1657,23 @@ export async function submitDailyMarketFeedHandler(
 			},
 			outcomeNotes
 		);
+	}
+
+	// B12: usdkrw 행의 추정 표시를 market_indicators.estimated 칸에도 적는다(RPC 뒤 별도 UPDATE; RPC 본문은 그대로).
+	// 칸이 아직 없으면 조용히 건너뛴다(마이그레이션 전 배포 안전). 실패해도 피드는 성공이다: 칸이 null로 남으면 읽는 쪽이
+	// 예전처럼 R-FEED-36 요약(메모)으로 판단하므로 같은 피드를 다시 보내면 칸이 채워진다(추정 표시가 있을 때).
+	const fxFlags = await writeFxEstimatedFlags(repo, plan.fxFlags).catch((err: unknown) => ({
+		written: 0,
+		missing: false,
+		error: err instanceof Error ? err : new Error('fx flag write failed')
+	}));
+	if (fxFlags.error) {
+		console.error('[feed] fx estimated flag write failed', fxFlags.error.message.slice(0, 200));
+		outcomeNotes.push({
+			rule: FEED_RULES.fxFlagFailed,
+			message:
+				'usdkrw estimated flag column was not updated; the feed itself succeeded and readers fall back to the R-FEED-36 summary for that day'
+		});
 	}
 
 	// B1: 피드가 끝난 뒤 그날(feed_date) 총 평가금액 1행을 남긴다. 실패해도 위 피드 쓰기는 그대로 성공이다.

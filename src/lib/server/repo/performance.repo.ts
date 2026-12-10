@@ -1,7 +1,8 @@
 /**
  * B5 성과 읽기 전용 로더(쓰기 없음, DB 변경 없음).
  * - 실현손익: 매도 일지(kind='sell') + 종목 이름 + 매도일별 usdkrw(그날 값이 있는 날만 맵에 넣는다)
- *   + 그날 피드 요약(R-FEED-36)이 usdkrw를 추정값으로 표시했는지(B5 리뷰 M-1: 추정 환율은 환산에 쓰지 않는다).
+ *   + 그날 usdkrw가 추정값인지(B5 리뷰 M-1: 추정 환율은 환산에 쓰지 않는다). B12부터 market_indicators.estimated 칸이 1순위,
+ *     칸이 없거나 null인 날은 피드 요약(R-FEED-36)을 본다.
  * - 코스피 비교: portfolio_snapshots(총평가·extra.holdings_fp) + market_indicators(key='kospi').
  * 모두 사용자 세션(RLS)과 owner 필터로 읽는다.
  */
@@ -13,6 +14,7 @@ import type { BenchRow } from '$lib/dashboard/benchmark';
 import type { SellInput } from '$lib/portfolio/realized';
 import { SELL_ROWS_LIMIT } from '$lib/portfolio/performance';
 import { isLiveOk, parseFeedNote } from '$lib/status/model';
+import { readFxEstimatedFlags } from './fxEstimated.repo';
 
 /** 매도 일지를 이어 읽는 쪽 크기(PostgREST max_rows 1,000 이하)와 최대 쪽 수. 넘으면 최근 SELL_ROWS_MAX건만 쓰고 알린다(B5 재리뷰 Nit) */
 export const SELL_PAGE = 1000;
@@ -203,13 +205,13 @@ async function readNoteWindow(
 }
 
 /**
- * B5 리뷰 M-1: 주어진 날짜 중 피드 요약(R-FEED-36, 실제로 쓴 성공 호출)이 usdkrw를 '추정'으로 표시한 날짜.
+ * 메모(감사 요약) 쪽 판단. B5 리뷰 M-1: 주어진 날짜 중 피드 요약(R-FEED-36, 실제로 쓴 성공 호출)이 usdkrw를 '추정'으로 표시한 날짜.
  * B5 재리뷰 L-R1-1: 같은 feed_date의 요약 중 **하나라도** 추정이었으면 추정이다(같은 날 usdkrw를 다시 쓰면 R-FEED-13으로
  * 거부돼 값은 처음 쓴 추정값 그대로이므로, 나중에 표시 없이 다시 보낸 요약이 추정을 지우면 안 된다).
  * 요약이 없는 날짜(B2 이전 피드·직접 넣은 값)는 여기에 들어가지 않는다 — 처리 방식은 DESIGN.md 결정 2.
  * 읽기 실패·창이 너무 길어 다 못 읽으면 error(부르는 쪽은 환산하지 않는 쪽으로 실패한다).
  */
-export async function listEstimatedFxDates(
+async function listEstimatedFxDatesFromMemo(
 	repo: RepoClient,
 	dates: readonly string[]
 ): Promise<{ data: Set<string>; error: Error | null }> {
@@ -232,6 +234,34 @@ export async function listEstimatedFxDates(
 			}
 		}
 	}
+	return { data: out, error: null };
+}
+
+/**
+ * B12: 주어진 날짜 중 usdkrw가 '추정'인 날짜. 1순위는 market_indicators.estimated 칸(true=추정, false=확정).
+ * 칸이 없거나(마이그레이션 전) 값이 null·행이 없는 날만 예전처럼 피드 요약 메모로 판단한다(결과는 합집합).
+ * 칸이 정해 준 날은 메모를 읽지 않는다(그 날짜들을 위한 감사 로그 조회가 사라진다).
+ * 칸 읽기가 실패(칸 없음 이외)하면 error: 부르는 쪽은 환산하지 않는 쪽으로 실패한다(메모 읽기 실패와 같다).
+ */
+export async function listEstimatedFxDates(
+	repo: RepoClient,
+	dates: readonly string[]
+): Promise<{ data: Set<string>; error: Error | null }> {
+	const wanted = [...new Set(dates)];
+	if (wanted.length === 0) return { data: new Set(), error: null };
+	const flags = await readFxEstimatedFlags(repo, wanted);
+	if (flags.error) return { data: new Set(), error: flags.error };
+	const out = new Set<string>();
+	const unresolved: string[] = [];
+	for (const d of wanted) {
+		const f = flags.data.get(d);
+		if (f === undefined) unresolved.push(d);
+		else if (f) out.add(d);
+	}
+	if (unresolved.length === 0) return { data: out, error: null };
+	const memo = await listEstimatedFxDatesFromMemo(repo, unresolved);
+	if (memo.error) return { data: new Set(), error: memo.error };
+	for (const d of memo.data) out.add(d);
 	return { data: out, error: null };
 }
 

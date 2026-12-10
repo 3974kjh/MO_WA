@@ -48,6 +48,7 @@ export * from './auditLog.repo';
 export * from './botClients.repo';
 export * from './webLoads.repo';
 export * from './assetTrend.repo';
+export * from './fxEstimated.repo';
 export * from './journalWeb.repo';
 export * from './journalReview.repo';
 export * from './archiveWeb.repo';

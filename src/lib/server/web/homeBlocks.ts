@@ -19,6 +19,7 @@ import {
 	isAssetTrendRecordingOn,
 	listPortfolioTrend,
 	listEstimatedPriceKeys,
+	readFxEstimatedFlags,
 	recordHomeTrendPoint,
 	listBriefingsWithKospi,
 	listIndicatorSeries,
@@ -237,16 +238,27 @@ async function homeRecordBlocked(
 	const hasUsd = cards.some(
 		(c) => c.status === 'holding' && (c.qty ?? 0) > 0 && c.currency === 'USD'
 	);
-	const [est, audit] = await Promise.all([
+	const [est, flag] = await Promise.all([
 		listEstimatedPriceKeys(repo, pairs),
-		hasUsd ? listFeedAudit(repo, Date.now()) : Promise.resolve({ data: [], error: null })
+		hasUsd && usdkrwAsOf
+			? readFxEstimatedFlags(repo, [usdkrwAsOf])
+			: Promise.resolve({ data: new Map<string, boolean>(), missing: false, error: null })
 	]);
-	if (est.error || audit.error) {
-		publicListError('home.trend.estimatedCheck', est.error ?? audit.error, INFO_LOAD_ERROR);
+	if (est.error || flag.error) {
+		publicListError('home.trend.estimatedCheck', est.error ?? flag.error, INFO_LOAD_ERROR);
 		return true;
 	}
 	if (est.data.size > 0) return true;
-	return hasUsd && fxEstimatedInNotes(audit.data, usdkrwAsOf);
+	if (!hasUsd) return false;
+	// B12: 환율 기준일의 추정 표시 칸이 true/false로 정해져 있으면 그대로 따른다. 칸이 없거나 null이면 예전처럼 피드 요약(메모)을 본다.
+	const decided = usdkrwAsOf ? flag.data.get(usdkrwAsOf) : undefined;
+	if (decided !== undefined) return decided;
+	const audit = await listFeedAudit(repo, Date.now());
+	if (audit.error) {
+		publicListError('home.trend.estimatedCheck', audit.error, INFO_LOAD_ERROR);
+		return true;
+	}
+	return fxEstimatedInNotes(audit.data, usdkrwAsOf);
 }
 
 /**

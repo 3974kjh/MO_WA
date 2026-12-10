@@ -811,6 +811,7 @@ export type Database = {
 					change: number | null;
 					change_pct: number | null;
 					created_at: string;
+					estimated: boolean | null;
 					feed_id: string | null;
 					id: number;
 					key: string;
@@ -825,6 +826,7 @@ export type Database = {
 					change?: number | null;
 					change_pct?: number | null;
 					created_at?: string;
+					estimated?: boolean | null;
 					feed_id?: string | null;
 					id?: never;
 					key: string;
@@ -838,6 +840,7 @@ export type Database = {
 					change?: number | null;
 					change_pct?: number | null;
 					created_at?: string;
+					estimated?: boolean | null;
 					feed_id?: string | null;
 					id?: never;
 					key?: string;

@@ -21,7 +21,9 @@ type Req = { method: string; table: string; params: URLSearchParams };
 function stub(
 	byTable: Record<
 		string,
-		unknown[] | { status: number } | ((p: URLSearchParams) => unknown[] | Promise<unknown[]>)
+		| unknown[]
+		| { status: number; body?: unknown }
+		| ((p: URLSearchParams) => unknown[] | Promise<unknown[]>)
 	>
 ) {
 	const requests: Req[] = [];
@@ -36,7 +38,7 @@ function stub(
 		const raw = byTable[table] ?? [];
 		const ans = typeof raw === 'function' ? await raw(url.searchParams) : raw;
 		if (!Array.isArray(ans))
-			return new Response(JSON.stringify({ message: 'boom' }), {
+			return new Response(JSON.stringify(ans.body ?? { message: 'boom' }), {
 				status: ans.status,
 				headers: { 'content-type': 'application/json' }
 			});
@@ -51,6 +53,12 @@ function stub(
 	});
 	return { repo: forUser(sb as never, OWNER), requests };
 }
+/** B12 이전 DB(칸 없음): 칸 읽기가 이 오류를 받으면 메모(감사 요약)로만 판단한다 */
+const NO_COL = {
+	status: 400,
+	body: { code: '42703', message: 'column market_indicators.estimated does not exist' }
+};
+const memoReqs = (reqs: Req[]) => reqs.filter((r) => r.table === 'mcp_audit_log');
 const owned = (r: Req) => new Set(r.params.getAll('owner_id'));
 
 describe('listSellEntries', () => {
@@ -197,6 +205,84 @@ describe('listUsdkrwOnDates', () => {
 		const asked = requests.flatMap((q) => q.params.get('as_of')!.slice(4, -1).split(','));
 		expect(new Set(asked)).toEqual(new Set(dates));
 	});
+	it('B12: 칸(market_indicators.estimated)이 정해 준 날은 메모를 읽지 않는다(true=추정, false=확정)', async () => {
+		const { repo, requests } = stub({
+			market_indicators: [
+				{ as_of: '2026-12-09', estimated: true },
+				{ as_of: '2026-12-08', estimated: false }
+			],
+			// 메모는 정반대로 말해도 칸이 이긴다: 12-09 메모 없음, 12-08 메모는 추정
+			mcp_audit_log: [
+				{
+					created_at: '2026-12-08T09:00:00Z',
+					result: 'ok',
+					warnings: note('2026-12-08', [{ k: 'usdkrw', q: 'estimated' }])
+				}
+			]
+		});
+		const r = await listEstimatedFxDates(repo, ['2026-12-09', '2026-12-08']);
+		expect(r.error).toBeNull();
+		expect([...r.data]).toEqual(['2026-12-09']);
+		expect(memoReqs(requests)).toHaveLength(0);
+		const q = requests[0]!;
+		expect(q.method).toBe('GET');
+		expect(q.table).toBe('market_indicators');
+		expect(q.params.get('select')).toBe('as_of,estimated');
+		expect(q.params.get('key')).toBe('eq.usdkrw');
+		expect(q.params.get('as_of')).toBe('in.(2026-12-08,2026-12-09)');
+		expect(owned(q)).toEqual(new Set([`eq.${OWNER}`]));
+	});
+	it('B12: 칸이 null이거나 행이 없는 날만 메모로 판단한다(칸이 정한 날은 합집합에서 메모가 바꾸지 못함)', async () => {
+		const { repo, requests } = stub({
+			market_indicators: [
+				{ as_of: '2026-12-09', estimated: null }, // 모름 → 메모(추정)
+				{ as_of: '2026-12-08', estimated: false }, // 확정 → 메모 무시
+				{ as_of: '2026-12-07', estimated: null } // 모름 → 메모(표시 없음 = 확정)
+				// 12-06: 행 없음 → 메모(추정)
+			],
+			mcp_audit_log: [
+				{
+					created_at: '2026-12-09T09:00:00Z',
+					result: 'ok',
+					warnings: note('2026-12-09', [{ k: 'usdkrw', q: 'estimated' }])
+				},
+				{
+					created_at: '2026-12-08T09:00:00Z',
+					result: 'ok',
+					warnings: note('2026-12-08', [{ k: 'usdkrw', q: 'estimated' }])
+				},
+				{ created_at: '2026-12-07T09:00:00Z', result: 'ok', warnings: note('2026-12-07', []) },
+				{
+					created_at: '2026-12-06T09:00:00Z',
+					result: 'ok',
+					warnings: note('2026-12-06', [{ k: 'usdkrw', q: 'estimated' }])
+				}
+			]
+		});
+		const r = await listEstimatedFxDates(repo, [
+			'2026-12-09',
+			'2026-12-08',
+			'2026-12-07',
+			'2026-12-06'
+		]);
+		expect(r.error).toBeNull();
+		expect([...r.data].sort()).toEqual(['2026-12-06', '2026-12-09']);
+		expect(memoReqs(requests).length).toBeGreaterThan(0);
+	});
+	it('B12: 칸이 있는데 읽기가 칸 없음 이외 이유로 실패하면 error(환산하지 않는 쪽으로 실패)', async () => {
+		const { repo, requests } = stub({ market_indicators: { status: 500 }, mcp_audit_log: [] });
+		expect((await listEstimatedFxDates(repo, ['2026-12-09'])).error).not.toBeNull();
+		expect(memoReqs(requests)).toHaveLength(0);
+	});
+	it('B12: 칸 읽기 실패가 다른 칸 이름 오류(42703, estimated 아님)면 칸 없음으로 보지 않고 error', async () => {
+		const { repo } = stub({
+			market_indicators: {
+				status: 400,
+				body: { code: '42703', message: 'column market_indicators.feed_id does not exist' }
+			}
+		});
+		expect((await listEstimatedFxDates(repo, ['2026-12-09'])).error).not.toBeNull();
+	});
 	it('날짜가 없으면 읽지 않는다', async () => {
 		const { repo, requests } = stub({});
 		expect((await listUsdkrwOnDates(repo, [])).data.size).toBe(0);
@@ -215,6 +301,7 @@ const note = (feed_date: string, fb: Array<{ k: string; q: string }>, live = tru
 describe('B5 리뷰 M-1 — listEstimatedFxDates', () => {
 	it('피드 요약이 usdkrw를 추정으로 표시한 날만 돌려준다(하나라도 추정이면 추정·dry_run 제외)', async () => {
 		const { repo, requests } = stub({
+			market_indicators: NO_COL,
 			mcp_audit_log: [
 				// 12-09: 추정으로 보냄
 				{
@@ -255,7 +342,7 @@ describe('B5 리뷰 M-1 — listEstimatedFxDates', () => {
 		]);
 		expect(r.error).toBeNull();
 		expect([...r.data].sort()).toEqual(['2026-12-08', '2026-12-09']);
-		const q = requests[0]!;
+		const q = memoReqs(requests)[0]!;
 		expect(q.method).toBe('GET');
 		expect(q.table).toBe('mcp_audit_log');
 		expect(q.params.get('tool')).toBe('eq.submit_daily_market_feed');
@@ -266,8 +353,12 @@ describe('B5 리뷰 M-1 — listEstimatedFxDates', () => {
 	});
 	it('읽기 실패면 error', async () => {
 		expect(
-			(await listEstimatedFxDates(stub({ mcp_audit_log: { status: 500 } }).repo, ['2026-12-09']))
-				.error
+			(
+				await listEstimatedFxDates(
+					stub({ market_indicators: NO_COL, mcp_audit_log: { status: 500 } }).repo,
+					['2026-12-09']
+				)
+			).error
 		).not.toBeNull();
 	});
 	it('B5 재리뷰 L-R1-2: 한 창에 요약이 1,000행을 넘어도 쪽으로 이어 읽어 오류 없이 판정한다', async () => {
@@ -282,6 +373,7 @@ describe('B5 리뷰 M-1 — listEstimatedFxDates', () => {
 					: note('2026-12-05', [])
 		}));
 		const { repo, requests } = stub({
+			market_indicators: NO_COL,
 			mcp_audit_log: (p) => {
 				const off = Number(p.get('offset') ?? 0);
 				return all.slice(off, off + Number(p.get('limit') ?? FX_NOTE_PAGE));
@@ -290,13 +382,14 @@ describe('B5 리뷰 M-1 — listEstimatedFxDates', () => {
 		const r = await listEstimatedFxDates(repo, ['2026-12-02', '2026-12-05']);
 		expect(r.error).toBeNull();
 		expect([...r.data]).toEqual(['2026-12-02']);
-		expect(requests).toHaveLength(3);
+		expect(memoReqs(requests)).toHaveLength(3);
 	});
 	it('B6 Nit: 쪽 읽기는 created_at 다음 id로 순서를 고정한다(같은 시각 행이 쪽 경계에서 빠지거나 겹치지 않음)', async () => {
-		const { repo, requests } = stub({ mcp_audit_log: [] });
+		const { repo, requests } = stub({ market_indicators: NO_COL, mcp_audit_log: [] });
 		await listEstimatedFxDates(repo, ['2026-12-02']);
-		expect(requests.length).toBeGreaterThan(0);
-		for (const q of requests) expect(q.params.get('order')).toBe('created_at.desc,id.asc');
+		expect(memoReqs(requests).length).toBeGreaterThan(0);
+		for (const q of memoReqs(requests))
+			expect(q.params.get('order')).toBe('created_at.desc,id.asc');
 	});
 	it('이어 읽을 수 있는 쪽 수를 넘으면 error(추정 여부를 모르니 환산하지 않는다)', async () => {
 		const page = Array.from({ length: FX_NOTE_PAGE }, () => ({
@@ -304,9 +397,9 @@ describe('B5 리뷰 M-1 — listEstimatedFxDates', () => {
 			result: 'ok',
 			warnings: []
 		}));
-		const { repo, requests } = stub({ mcp_audit_log: () => page });
+		const { repo, requests } = stub({ market_indicators: NO_COL, mcp_audit_log: () => page });
 		expect((await listEstimatedFxDates(repo, ['2026-12-09'])).error).not.toBeNull();
-		expect(requests).toHaveLength(FX_NOTE_MAX_PAGES);
+		expect(memoReqs(requests)).toHaveLength(FX_NOTE_MAX_PAGES);
 	});
 	it('B5 재리뷰 L-R1-2: 매도일이 흩어져 있어도 창은 동시에 FX_NOTE_CONCURRENCY개까지만 읽는다', async () => {
 		let live = 0;
@@ -315,6 +408,7 @@ describe('B5 리뷰 M-1 — listEstimatedFxDates', () => {
 			new Date(Date.UTC(2024, 0, 1) + i * 60 * 86_400_000).toISOString().slice(0, 10)
 		);
 		const sbStub = stub({
+			market_indicators: NO_COL,
 			mcp_audit_log: async () => {
 				live++;
 				peak = Math.max(peak, live);
@@ -324,7 +418,7 @@ describe('B5 리뷰 M-1 — listEstimatedFxDates', () => {
 			}
 		});
 		await listEstimatedFxDates(sbStub.repo, dates);
-		expect(sbStub.requests.length).toBe(12);
+		expect(memoReqs(sbStub.requests).length).toBe(12);
 		expect(FX_NOTE_CONCURRENCY).toBe(4);
 		expect(peak).toBeGreaterThan(1);
 		expect(peak).toBeLessThanOrEqual(4);

@@ -1,0 +1,68 @@
+-- B12 backfill: market_indicators.estimated = true 를 '확실한' 행에만 채운다. PM만, 사용자 승인 + migration.sql 적용 + preview.sql 확인 뒤.
+-- Do NOT run from the agent. 한 번의 UPDATE(한 트랜잭션). 다시 실행해도 안전: estimated가 null인 행만 건드리고, false/true로 이미 적힌 행은 덮지 않는다.
+--
+-- 규칙(근사 없음): 행(usdkrw, as_of=D)을 true로 정하려면 아래를 모두 만족해야 한다.
+--   1) 행이 피드가 쓴 것이다: source='fm:daily-feed' 이고 feed_id가 있다(마지막 쓰기가 어느 호출인지 feed_id로 이어진다).
+--   2) 그 feed_id로 usdkrw:D를 쓴 모든 성공 감사 행(affected_ids에 'usdkrw:D')의 요약(R-FEED-36)이 feed_date=D 이고,
+--      usdkrw 표시가 정확히 1건이며 그게 'estimated'이고, 그 호출이 쓴 usdkrw 행이 D 하나뿐이고, 요약(R-FEED-30)이 unchanged=0 이다.
+--      (unchanged=0이면 표시된 항목은 모두 실제로 쓴 행의 것이라, 표시 1건 = 쓴 행 1건으로 확정된다. 교정[corrections]으로 쓴 행, 변경 없음으로 넘긴 행이
+--       섞인 호출은 확정할 수 없어 제외한다.)
+-- 위를 만족하지 않는 행은 null로 남는다 → 앱이 예전처럼 메모를 본다(동작 변화 없음). false는 채우지 않는다(근거가 '표시 없음'뿐이라 확정이 아님).
+-- 잘못된 JSON 메모가 있으면 캐스트 오류로 전체가 롤백된다(아무것도 안 바뀐다).
+
+with calls as (
+  -- 실제로 쓴 성공 피드 호출(R-FEED-30 dry_run=false)의 요약 하나씩. 메모 형식이 아닌 행은 여기서 걸러진다.
+  select a.owner_id,
+         case when s36.m like '{"v":1,%' then s36.m::jsonb end as note,
+         s30.m as sum30,
+         (select coalesce(array_agg(e->>'id' order by e->>'id'), '{}')
+            from jsonb_array_elements(a.affected_ids) e
+           where e->>'table' = 'market_indicators' and e->>'id' like 'usdkrw:%') as fx_ids
+    from public.mcp_audit_log a
+   cross join lateral (select w->>'message' as m from jsonb_array_elements(a.warnings) w
+                        where w->>'rule' = 'R-FEED-30' limit 1) s30
+   cross join lateral (select w->>'message' as m from jsonb_array_elements(a.warnings) w
+                        where w->>'rule' = 'R-FEED-36' limit 1) s36
+   where a.tool = 'submit_daily_market_feed'
+     and a.result = 'ok'
+     and s30.m like 'dry_run=false %'
+),
+parsed as (
+  select owner_id,
+         note->>'feed_id'   as feed_id,
+         note->>'feed_date' as feed_date,
+         fx_ids,
+         -- 메모가 그날 usdkrw를 추정으로 표시했는가(B5 읽기 규칙과 같다)
+         jsonb_path_exists(note, '$.fb[*] ? (@.k == "usdkrw" && @.q == "estimated")') as memo_est,
+         -- 확실한 증거: 이 호출이 아무 행도 '변경 없음'으로 넘기지 않았고(unchanged=0, 모든 표시가 실제로 쓴 행의 것),
+         --   usdkrw 표시가 정확히 1건(추정)이며, 이 호출이 쓴 usdkrw 행도 정확히 1개이고 그게 feed_date 당일 행이다.
+         (sum30 like '% unchanged=0 rejected=0 %'
+          and jsonb_array_length(jsonb_path_query_array(note, '$.fb[*] ? (@.k == "usdkrw")')) = 1
+          and jsonb_path_exists(note, '$.fb[*] ? (@.k == "usdkrw" && @.q == "estimated")')
+          and fx_ids = array['usdkrw:' || (note->>'feed_date')]) as sure
+    from calls
+   where note is not null
+),
+verdict as (
+  -- 행마다: 그 행(같은 feed_id로 마지막에 쓰인 값)을 쓴 모든 호출이 '확실'해야 한다. 하나라도 아니면 null로 둔다(메모가 계속 적용).
+  select mi.id, mi.owner_id, mi.as_of, mi.feed_id,
+         count(p.*)                       as writers,
+         coalesce(bool_and(p.sure), false) as all_sure
+    from public.market_indicators mi
+    left join parsed p
+      on p.owner_id = mi.owner_id
+     and p.feed_id  = mi.feed_id
+     and ('usdkrw:' || mi.as_of::text) = any (p.fx_ids)
+   where mi.key = 'usdkrw'
+     and mi.source = 'fm:daily-feed'
+     and mi.feed_id is not null
+     and mi.estimated is null
+   group by mi.id, mi.owner_id, mi.as_of, mi.feed_id
+)
+update public.market_indicators mi
+   set estimated = true
+  from verdict v
+ where mi.id = v.id
+   and v.writers >= 1
+   and v.all_sure
+   and mi.estimated is null;

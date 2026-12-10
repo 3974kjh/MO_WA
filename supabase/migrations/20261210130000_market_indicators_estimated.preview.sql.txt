@@ -1,0 +1,170 @@
+-- B12 preview: 읽기 전용(SELECT만). backfill.sql이 몇 행을 건드릴지 미리 본다. migration.sql 적용 뒤에 실행(칸이 있어야 한다).
+-- 소유자 ID는 출력하지 않는다(날짜·feed_id·건수만). 읽기 전용 트랜잭션에서 돌려도 된다.
+
+-- [1] 요약: 이 숫자가 backfill.sql의 "UPDATE n"과 같아야 한다.
+with calls as (
+  -- 실제로 쓴 성공 피드 호출(R-FEED-30 dry_run=false)의 요약 하나씩. 메모 형식이 아닌 행은 여기서 걸러진다.
+  select a.owner_id,
+         case when s36.m like '{"v":1,%' then s36.m::jsonb end as note,
+         s30.m as sum30,
+         (select coalesce(array_agg(e->>'id' order by e->>'id'), '{}')
+            from jsonb_array_elements(a.affected_ids) e
+           where e->>'table' = 'market_indicators' and e->>'id' like 'usdkrw:%') as fx_ids
+    from public.mcp_audit_log a
+   cross join lateral (select w->>'message' as m from jsonb_array_elements(a.warnings) w
+                        where w->>'rule' = 'R-FEED-30' limit 1) s30
+   cross join lateral (select w->>'message' as m from jsonb_array_elements(a.warnings) w
+                        where w->>'rule' = 'R-FEED-36' limit 1) s36
+   where a.tool = 'submit_daily_market_feed'
+     and a.result = 'ok'
+     and s30.m like 'dry_run=false %'
+),
+parsed as (
+  select owner_id,
+         note->>'feed_id'   as feed_id,
+         note->>'feed_date' as feed_date,
+         fx_ids,
+         -- 메모가 그날 usdkrw를 추정으로 표시했는가(B5 읽기 규칙과 같다)
+         jsonb_path_exists(note, '$.fb[*] ? (@.k == "usdkrw" && @.q == "estimated")') as memo_est,
+         -- 확실한 증거: 이 호출이 아무 행도 '변경 없음'으로 넘기지 않았고(unchanged=0, 모든 표시가 실제로 쓴 행의 것),
+         --   usdkrw 표시가 정확히 1건(추정)이며, 이 호출이 쓴 usdkrw 행도 정확히 1개이고 그게 feed_date 당일 행이다.
+         (sum30 like '% unchanged=0 rejected=0 %'
+          and jsonb_array_length(jsonb_path_query_array(note, '$.fb[*] ? (@.k == "usdkrw")')) = 1
+          and jsonb_path_exists(note, '$.fb[*] ? (@.k == "usdkrw" && @.q == "estimated")')
+          and fx_ids = array['usdkrw:' || (note->>'feed_date')]) as sure
+    from calls
+   where note is not null
+),
+verdict as (
+  -- 행마다: 그 행(같은 feed_id로 마지막에 쓰인 값)을 쓴 모든 호출이 '확실'해야 한다. 하나라도 아니면 null로 둔다(메모가 계속 적용).
+  select mi.id, mi.owner_id, mi.as_of, mi.feed_id,
+         count(p.*)                       as writers,
+         coalesce(bool_and(p.sure), false) as all_sure
+    from public.market_indicators mi
+    left join parsed p
+      on p.owner_id = mi.owner_id
+     and p.feed_id  = mi.feed_id
+     and ('usdkrw:' || mi.as_of::text) = any (p.fx_ids)
+   where mi.key = 'usdkrw'
+     and mi.source = 'fm:daily-feed'
+     and mi.feed_id is not null
+     and mi.estimated is null
+   group by mi.id, mi.owner_id, mi.as_of, mi.feed_id
+)
+select
+  (select count(*) from public.market_indicators where key = 'usdkrw')                                   as usdkrw_rows,
+  (select count(*) from public.market_indicators where key = 'usdkrw' and estimated is null)             as null_rows_now,
+  (select count(*) from public.market_indicators where key = 'usdkrw' and estimated is not null)         as already_set,
+  (select count(*) from verdict where writers >= 1 and all_sure)                                         as backfill_will_set_true,
+  (select count(*) from verdict where writers = 0)                                                       as no_audit_evidence_stays_null,
+  (select count(*) from verdict where writers >= 1 and not all_sure)                                     as ambiguous_stays_null,
+  (select count(distinct (p.owner_id, p.feed_date)) from parsed p where p.memo_est)                      as memo_marked_days,
+  (select count(*) from verdict v join parsed p on p.owner_id = v.owner_id and p.feed_id = v.feed_id and p.feed_date = v.as_of::text
+     where p.memo_est and not (v.writers >= 1 and v.all_sure))                                           as memo_marked_but_left_null;
+
+-- [2] 채워질 행 목록(날짜·feed_id만)
+with calls as (
+  -- 실제로 쓴 성공 피드 호출(R-FEED-30 dry_run=false)의 요약 하나씩. 메모 형식이 아닌 행은 여기서 걸러진다.
+  select a.owner_id,
+         case when s36.m like '{"v":1,%' then s36.m::jsonb end as note,
+         s30.m as sum30,
+         (select coalesce(array_agg(e->>'id' order by e->>'id'), '{}')
+            from jsonb_array_elements(a.affected_ids) e
+           where e->>'table' = 'market_indicators' and e->>'id' like 'usdkrw:%') as fx_ids
+    from public.mcp_audit_log a
+   cross join lateral (select w->>'message' as m from jsonb_array_elements(a.warnings) w
+                        where w->>'rule' = 'R-FEED-30' limit 1) s30
+   cross join lateral (select w->>'message' as m from jsonb_array_elements(a.warnings) w
+                        where w->>'rule' = 'R-FEED-36' limit 1) s36
+   where a.tool = 'submit_daily_market_feed'
+     and a.result = 'ok'
+     and s30.m like 'dry_run=false %'
+),
+parsed as (
+  select owner_id,
+         note->>'feed_id'   as feed_id,
+         note->>'feed_date' as feed_date,
+         fx_ids,
+         -- 메모가 그날 usdkrw를 추정으로 표시했는가(B5 읽기 규칙과 같다)
+         jsonb_path_exists(note, '$.fb[*] ? (@.k == "usdkrw" && @.q == "estimated")') as memo_est,
+         -- 확실한 증거: 이 호출이 아무 행도 '변경 없음'으로 넘기지 않았고(unchanged=0, 모든 표시가 실제로 쓴 행의 것),
+         --   usdkrw 표시가 정확히 1건(추정)이며, 이 호출이 쓴 usdkrw 행도 정확히 1개이고 그게 feed_date 당일 행이다.
+         (sum30 like '% unchanged=0 rejected=0 %'
+          and jsonb_array_length(jsonb_path_query_array(note, '$.fb[*] ? (@.k == "usdkrw")')) = 1
+          and jsonb_path_exists(note, '$.fb[*] ? (@.k == "usdkrw" && @.q == "estimated")')
+          and fx_ids = array['usdkrw:' || (note->>'feed_date')]) as sure
+    from calls
+   where note is not null
+),
+verdict as (
+  -- 행마다: 그 행(같은 feed_id로 마지막에 쓰인 값)을 쓴 모든 호출이 '확실'해야 한다. 하나라도 아니면 null로 둔다(메모가 계속 적용).
+  select mi.id, mi.owner_id, mi.as_of, mi.feed_id,
+         count(p.*)                       as writers,
+         coalesce(bool_and(p.sure), false) as all_sure
+    from public.market_indicators mi
+    left join parsed p
+      on p.owner_id = mi.owner_id
+     and p.feed_id  = mi.feed_id
+     and ('usdkrw:' || mi.as_of::text) = any (p.fx_ids)
+   where mi.key = 'usdkrw'
+     and mi.source = 'fm:daily-feed'
+     and mi.feed_id is not null
+     and mi.estimated is null
+   group by mi.id, mi.owner_id, mi.as_of, mi.feed_id
+)
+select as_of, feed_id from verdict where writers >= 1 and all_sure order by as_of;
+
+-- [3] 메모는 추정이라 했지만 확정할 수 없어 null로 남는 행(앱은 계속 메모를 읽는다). 사람이 보고 싶으면.
+with calls as (
+  -- 실제로 쓴 성공 피드 호출(R-FEED-30 dry_run=false)의 요약 하나씩. 메모 형식이 아닌 행은 여기서 걸러진다.
+  select a.owner_id,
+         case when s36.m like '{"v":1,%' then s36.m::jsonb end as note,
+         s30.m as sum30,
+         (select coalesce(array_agg(e->>'id' order by e->>'id'), '{}')
+            from jsonb_array_elements(a.affected_ids) e
+           where e->>'table' = 'market_indicators' and e->>'id' like 'usdkrw:%') as fx_ids
+    from public.mcp_audit_log a
+   cross join lateral (select w->>'message' as m from jsonb_array_elements(a.warnings) w
+                        where w->>'rule' = 'R-FEED-30' limit 1) s30
+   cross join lateral (select w->>'message' as m from jsonb_array_elements(a.warnings) w
+                        where w->>'rule' = 'R-FEED-36' limit 1) s36
+   where a.tool = 'submit_daily_market_feed'
+     and a.result = 'ok'
+     and s30.m like 'dry_run=false %'
+),
+parsed as (
+  select owner_id,
+         note->>'feed_id'   as feed_id,
+         note->>'feed_date' as feed_date,
+         fx_ids,
+         -- 메모가 그날 usdkrw를 추정으로 표시했는가(B5 읽기 규칙과 같다)
+         jsonb_path_exists(note, '$.fb[*] ? (@.k == "usdkrw" && @.q == "estimated")') as memo_est,
+         -- 확실한 증거: 이 호출이 아무 행도 '변경 없음'으로 넘기지 않았고(unchanged=0, 모든 표시가 실제로 쓴 행의 것),
+         --   usdkrw 표시가 정확히 1건(추정)이며, 이 호출이 쓴 usdkrw 행도 정확히 1개이고 그게 feed_date 당일 행이다.
+         (sum30 like '% unchanged=0 rejected=0 %'
+          and jsonb_array_length(jsonb_path_query_array(note, '$.fb[*] ? (@.k == "usdkrw")')) = 1
+          and jsonb_path_exists(note, '$.fb[*] ? (@.k == "usdkrw" && @.q == "estimated")')
+          and fx_ids = array['usdkrw:' || (note->>'feed_date')]) as sure
+    from calls
+   where note is not null
+),
+verdict as (
+  -- 행마다: 그 행(같은 feed_id로 마지막에 쓰인 값)을 쓴 모든 호출이 '확실'해야 한다. 하나라도 아니면 null로 둔다(메모가 계속 적용).
+  select mi.id, mi.owner_id, mi.as_of, mi.feed_id,
+         count(p.*)                       as writers,
+         coalesce(bool_and(p.sure), false) as all_sure
+    from public.market_indicators mi
+    left join parsed p
+      on p.owner_id = mi.owner_id
+     and p.feed_id  = mi.feed_id
+     and ('usdkrw:' || mi.as_of::text) = any (p.fx_ids)
+   where mi.key = 'usdkrw'
+     and mi.source = 'fm:daily-feed'
+     and mi.feed_id is not null
+     and mi.estimated is null
+   group by mi.id, mi.owner_id, mi.as_of, mi.feed_id
+)
+select distinct v.as_of, v.feed_id, v.writers, v.all_sure
+  from verdict v join parsed p on p.owner_id = v.owner_id and p.feed_id = v.feed_id and p.feed_date = v.as_of::text
+ where p.memo_est and not (v.writers >= 1 and v.all_sure)
+ order by v.as_of;

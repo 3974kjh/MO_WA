@@ -9,7 +9,8 @@ const repo = vi.hoisted(() => ({
 	isAssetTrendRecordingOn: vi.fn<AnyFn>(),
 	recordHomeTrendPoint: vi.fn<AnyFn>(),
 	listEstimatedPriceKeys: vi.fn<AnyFn>(),
-	listFeedAudit: vi.fn<AnyFn>()
+	listFeedAudit: vi.fn<AnyFn>(),
+	readFxEstimatedFlags: vi.fn<AnyFn>()
 }));
 vi.mock('$lib/server/repo', () => repo);
 
@@ -56,6 +57,8 @@ beforeEach(() => {
 	repo.recordHomeTrendPoint.mockResolvedValue({ written: true, error: null });
 	repo.listEstimatedPriceKeys.mockResolvedValue({ data: new Set(), error: null });
 	repo.listFeedAudit.mockResolvedValue({ data: [], error: null });
+	// B12: 기본은 칸 없음(마이그레이션 전) → 예전처럼 메모로 판단
+	repo.readFxEstimatedFlags.mockResolvedValue({ data: new Map(), missing: true, error: null });
 	repo.getPortfolioTrendPointOn.mockResolvedValue({ data: null, error: null });
 });
 
@@ -179,6 +182,56 @@ describe('loadTrendBlock', () => {
 		repo.listFeedAudit.mockClear();
 		await loadTrendBlock(R, Promise.resolve(complete), cards());
 		expect(repo.listFeedAudit).not.toHaveBeenCalled();
+		expect(repo.recordHomeTrendPoint).toHaveBeenCalledTimes(1);
+	});
+
+	it('B12: usdkrw 추정 칸이 true면 메모를 읽지 않고 쓰지 않는다 / false면 메모가 추정이라 해도 쓴다', async () => {
+		repo.isAssetTrendRecordingOn.mockResolvedValue(true);
+		const usd = cards([card({ currency: 'USD' })]);
+		repo.readFxEstimatedFlags.mockResolvedValue({
+			data: new Map([['2026-12-04', true]]),
+			missing: false,
+			error: null
+		});
+		await loadTrendBlock(R, Promise.resolve(complete), usd);
+		expect(repo.readFxEstimatedFlags).toHaveBeenCalledWith(R, ['2026-12-04']);
+		expect(repo.recordHomeTrendPoint).not.toHaveBeenCalled();
+		expect(repo.listFeedAudit).not.toHaveBeenCalled();
+		repo.readFxEstimatedFlags.mockResolvedValue({
+			data: new Map([['2026-12-04', false]]),
+			missing: false,
+			error: null
+		});
+		repo.listFeedAudit.mockResolvedValue({
+			data: [note('2026-12-04', [{ k: 'usdkrw', q: 'estimated' }])],
+			error: null
+		});
+		await loadTrendBlock(R, Promise.resolve(complete), usd);
+		expect(repo.recordHomeTrendPoint).toHaveBeenCalledTimes(1);
+		expect(repo.listFeedAudit).not.toHaveBeenCalled();
+	});
+
+	it('B12: 칸이 null·행 없음(맵에 없음)이면 메모로 판단 / 칸 읽기 실패는 쓰지 않는다 / 원화 보유만이면 칸도 읽지 않는다', async () => {
+		repo.isAssetTrendRecordingOn.mockResolvedValue(true);
+		const usd = cards([card({ currency: 'USD' })]);
+		repo.readFxEstimatedFlags.mockResolvedValue({ data: new Map(), missing: false, error: null });
+		repo.listFeedAudit.mockResolvedValue({
+			data: [note('2026-12-04', [{ k: 'usdkrw', q: 'estimated' }])],
+			error: null
+		});
+		await loadTrendBlock(R, Promise.resolve(complete), usd);
+		expect(repo.listFeedAudit).toHaveBeenCalledTimes(1);
+		expect(repo.recordHomeTrendPoint).not.toHaveBeenCalled();
+		repo.readFxEstimatedFlags.mockResolvedValue({
+			data: new Map(),
+			missing: false,
+			error: new Error('boom')
+		});
+		await loadTrendBlock(R, Promise.resolve(complete), usd);
+		expect(repo.recordHomeTrendPoint).not.toHaveBeenCalled();
+		repo.readFxEstimatedFlags.mockClear();
+		await loadTrendBlock(R, Promise.resolve(complete), cards());
+		expect(repo.readFxEstimatedFlags).not.toHaveBeenCalled();
 		expect(repo.recordHomeTrendPoint).toHaveBeenCalledTimes(1);
 	});
 
