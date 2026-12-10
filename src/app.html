@@ -22,6 +22,21 @@
 			})();
 		</script>
 		<!--
+			B16-3(t573) 화면 데이터 보관: 로그인 화면이 새 문서로 열렸다면(로그아웃·세션 만료) 이 탭에 남은 화면 보관을 바로 비운다.
+			(보관 본체는 src/lib/cache/pageCache.ts — 지연 로드되어 window.fetch를 감싼다. SvelteKit이 데이터 요청마다 window.fetch를 부르므로 이 안에서 가로챈다.)
+		-->
+		<script>
+			(function () {
+				try {
+					if (location.pathname === '/login')
+						for (var k = sessionStorage.length - 1; k >= 0; k--) {
+							var n = sessionStorage.key(k);
+							if (n && n.indexOf('mowa-pc') === 0) sessionStorage.removeItem(n);
+						}
+				} catch (e) {}
+			})();
+		</script>
+		<!--
 			t497·t501 홈 진입: 설치한 앱(홈 화면 아이콘)을 새로 열면 홈(/)으로.
 			- iOS(navigator.standalone): 아이콘이 '추가할 때 보던 주소'를 저장한다.
 			- 안드로이드·데스크톱 설치 앱(display-mode standalone 등): start_url이 없던 때 설치하면 시작 주소가 설치 당시 페이지

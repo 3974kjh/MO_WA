@@ -15,6 +15,11 @@ const cache = new Map<string, { at: number; model: HistoryModel }>();
 /** 진행 중 요청(B10 L-1): 같은 id를 동시에 부르면 같은 Promise를 돌려준다. 끝나면(성공·실패 모두) 지운다. */
 const inflight = new Map<string, Promise<HistoryModel>>();
 
+/** 보관을 모두 비운다(로그아웃·사용자 바뀜·쓰기 뒤: 화면 데이터 보관 B16-3이 부른다). */
+export function clearHistoryCache(): void {
+	cache.clear();
+}
+
 /** 60초 안에 받아 둔 기록(없으면 null). 만료된 항목은 지운다. */
 export function cachedHistory(id: string, now = Date.now()): HistoryModel | null {
 	const hit = cache.get(id);
