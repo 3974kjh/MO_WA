@@ -1,7 +1,10 @@
 -- B12 preview: 읽기 전용(SELECT만). backfill.sql이 몇 행을 건드릴지 미리 본다. migration.sql 적용 뒤에 실행(칸이 있어야 한다).
 -- 소유자 ID는 출력하지 않는다(날짜·feed_id·건수만). 읽기 전용 트랜잭션에서 돌려도 된다.
+-- [1]·[3]은 "메모가 추정이라고 표시한 날(소유자·feed_date)"에서 출발해 market_indicators(usdkrw, 같은 소유자·같은 날짜)에 이어 붙인다.
+--   그래서 교정으로 덮인 날, 다른 feed_id로 다시 쓰인 날, feed_id 없는 행, 사람이 넣은 행도 모두 센다(백필 판정 verdict와는 별개로).
+--   memo_days 단계는 미리보기에만 있다. calls·parsed·verdict는 backfill.sql과 글자까지 같다.
 
--- [1] 요약: 이 숫자가 backfill.sql의 "UPDATE n"과 같아야 한다.
+-- [1] 요약: backfill_will_set_true는 backfill.sql의 "UPDATE n"과 같아야 하고, memo_marked_will_set_true와도 같아야 한다.
 with calls as (
   -- 실제로 쓴 성공 피드 호출(R-FEED-30 dry_run=false)의 요약 하나씩. 메모 형식이 아닌 행은 여기서 걸러진다.
   select a.owner_id,
@@ -50,6 +53,25 @@ verdict as (
      and mi.feed_id is not null
      and mi.estimated is null
    group by mi.id, mi.owner_id, mi.as_of, mi.feed_id
+),
+memo_days as (
+  -- 메모(R-FEED-36)가 그날 usdkrw를 추정으로 표시한 (소유자, 날짜)
+  select distinct p.owner_id,
+         case when p.feed_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' then p.feed_date::date end as as_of
+    from parsed p
+   where p.memo_est
+),
+memo_rows as (
+  -- 그 날의 usdkrw 행(없으면 mi 칸이 null). verdict에 있으면 백필 판정도 붙는다.
+  select d.as_of,
+         mi.id, mi.estimated, mi.feed_id, mi.source,
+         coalesce(v.writers >= 1 and v.all_sure, false) as will_set,
+         coalesce(v.writers, 0) as writers
+    from memo_days d
+    left join public.market_indicators mi
+      on mi.owner_id = d.owner_id and mi.key = 'usdkrw' and mi.as_of = d.as_of
+    left join verdict v on v.id = mi.id
+   where d.as_of is not null
 )
 select
   (select count(*) from public.market_indicators where key = 'usdkrw')                                   as usdkrw_rows,
@@ -58,9 +80,11 @@ select
   (select count(*) from verdict where writers >= 1 and all_sure)                                         as backfill_will_set_true,
   (select count(*) from verdict where writers = 0)                                                       as no_audit_evidence_stays_null,
   (select count(*) from verdict where writers >= 1 and not all_sure)                                     as ambiguous_stays_null,
-  (select count(distinct (p.owner_id, p.feed_date)) from parsed p where p.memo_est)                      as memo_marked_days,
-  (select count(*) from verdict v join parsed p on p.owner_id = v.owner_id and p.feed_id = v.feed_id and p.feed_date = v.as_of::text
-     where p.memo_est and not (v.writers >= 1 and v.all_sure))                                           as memo_marked_but_left_null;
+  (select count(*) from memo_rows)                                                                       as memo_marked_days,
+  (select count(*) from memo_rows where id is null)                                                      as memo_marked_no_row,
+  (select count(*) from memo_rows where id is not null and estimated is not null)                       as memo_marked_already_set,
+  (select count(*) from memo_rows where id is not null and estimated is null and will_set)               as memo_marked_will_set_true,
+  (select count(*) from memo_rows where id is not null and estimated is null and not will_set)           as memo_marked_but_left_null;
 
 -- [2] 채워질 행 목록(날짜·feed_id만)
 with calls as (
@@ -114,7 +138,9 @@ verdict as (
 )
 select as_of, feed_id from verdict where writers >= 1 and all_sure order by as_of;
 
--- [3] 메모는 추정이라 했지만 확정할 수 없어 null로 남는 행(앱은 계속 메모를 읽는다). 사람이 보고 싶으면.
+-- [3] 메모는 추정이라 했지만 확정할 수 없어 null로 남는(또는 행이 없는) 날. 앱은 이 날들을 계속 메모로 판단한다. 사람이 보고 싶으면.
+--   reason: no_row=그날 usdkrw 행 없음 / manual_or_no_feed_id=사람이 넣었거나 feed_id가 없는 행 / no_audit_evidence=증거가 되는 성공 감사 행 없음 /
+--           ambiguous=교정·변경 없음·표시 여러 건·여러 호출이 섞여 확정 불가
 with calls as (
   -- 실제로 쓴 성공 피드 호출(R-FEED-30 dry_run=false)의 요약 하나씩. 메모 형식이 아닌 행은 여기서 걸러진다.
   select a.owner_id,
@@ -163,8 +189,33 @@ verdict as (
      and mi.feed_id is not null
      and mi.estimated is null
    group by mi.id, mi.owner_id, mi.as_of, mi.feed_id
+),
+memo_days as (
+  -- 메모(R-FEED-36)가 그날 usdkrw를 추정으로 표시한 (소유자, 날짜)
+  select distinct p.owner_id,
+         case when p.feed_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' then p.feed_date::date end as as_of
+    from parsed p
+   where p.memo_est
+),
+memo_rows as (
+  -- 그 날의 usdkrw 행(없으면 mi 칸이 null). verdict에 있으면 백필 판정도 붙는다.
+  select d.as_of,
+         mi.id, mi.estimated, mi.feed_id, mi.source,
+         coalesce(v.writers >= 1 and v.all_sure, false) as will_set,
+         coalesce(v.writers, 0) as writers
+    from memo_days d
+    left join public.market_indicators mi
+      on mi.owner_id = d.owner_id and mi.key = 'usdkrw' and mi.as_of = d.as_of
+    left join verdict v on v.id = mi.id
+   where d.as_of is not null
 )
-select distinct v.as_of, v.feed_id, v.writers, v.all_sure
-  from verdict v join parsed p on p.owner_id = v.owner_id and p.feed_id = v.feed_id and p.feed_date = v.as_of::text
- where p.memo_est and not (v.writers >= 1 and v.all_sure)
- order by v.as_of;
+select as_of,
+       case when id is null then 'no_row'
+            when source is distinct from 'fm:daily-feed' or feed_id is null then 'manual_or_no_feed_id'
+            when writers = 0 then 'no_audit_evidence'
+            else 'ambiguous' end as reason,
+       count(*) as owners
+  from memo_rows
+ where not will_set and (id is null or estimated is null)
+ group by 1, 2
+ order by 1, 2;

@@ -2,6 +2,9 @@
 -- 확장자 .sql.txt로 마이그레이션 폴더에 두면 apply-migrations.mjs가 읽지 않는다. PM이 execute_sql로만 실행.
 -- 앱은 안전하다: 칸이 없으면 읽기·쓰기 모두 칸 없음을 알아보고 예전 방식(감사 요약 R-FEED-36 메모)으로 동작한다.
 -- 데이터 주의: 칸에 적힌 추정 표시(백필·새 피드 기록)가 사라진다. 메모(mcp_audit_log)는 그대로라 다시 백필하면 복구된다.
--- 다른 칸·행·RLS는 건드리지 않는다. 재실행해도 안전(if exists).
+-- 다른 칸·행·RLS는 건드리지 않는다. 코드를 되돌린 뒤 다시 올릴 때의 순서는 DESIGN §6. 재실행해도 안전(if exists).
+-- 트리거·함수를 먼저 지우고(L-1), 칸을 지운다.
+drop trigger if exists b_market_indicators_estimated_guard on public.market_indicators;
+drop function if exists public.market_indicators_estimated_guard();
 alter table public.market_indicators
   drop column if exists estimated;

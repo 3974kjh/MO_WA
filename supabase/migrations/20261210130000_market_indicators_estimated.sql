@@ -9,6 +9,11 @@
 -- - RLS: market_indicators의 기존 행 정책(owner_id = auth.uid())과 표 단위 권한이 새 칸에도 그대로 적용된다(칸 단위 grant·정책 없음).
 --   봇 쓰기 가드 트리거(a_market_indicators_bot_guard)와 apply_market_feed RPC는 건드리지 않는다.
 -- - 제약·인덱스 없음: boolean이라 값 검사가 필요 없고, 앱은 (owner_id, key, as_of) 유일 키로 찾는다.
+-- - (리뷰 L-1) 낡은 표시 방지 트리거 b_market_indicators_estimated_guard: 행의 value가 바뀌는 UPDATE가 같은 문장에서
+--   estimated를 함께 쓰지 않으면(= 값만 바뀌고 표시는 옛것) estimated를 null(모름 → 앱은 메모를 본다)로 만든다.
+--   피드의 값 쓰기(apply_market_feed의 upsert)는 estimated를 쓰지 않으므로, 뒤따르는 표시 UPDATE가 실패하거나 지연되거나
+--   코드가 되돌려진 동안 값이 바뀌어도 옛 false/true가 새 값 위에 남지 않는다. value가 안 바뀌는 UPDATE(표시 쓰기·백필)는 그대로.
+--   함수는 RLS·권한·RPC를 건드리지 않고, 트리거는 이 파일이 만든 것 하나뿐(재실행: drop if exists + create).
 -- 롤백: 20261210130000_market_indicators_estimated.rollback.sql.txt (칸만 지운다. 앱은 메모로 되돌아가 안전하다)
 
 alter table public.market_indicators
@@ -16,3 +21,23 @@ alter table public.market_indicators
 
 comment on column public.market_indicators.estimated is
   'true=피드가 quality=estimated(추정·전날 값 반복)로 보낸 값, false=표시 없이 들어온 값(확정), null=모름(옛 행; 앱은 감사 요약 R-FEED-36을 본다). B12';
+
+create or replace function public.market_indicators_estimated_guard()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $$
+begin
+  if new.value is distinct from old.value and new.estimated is not distinct from old.estimated then
+    new.estimated := null;
+  end if;
+  return new;
+end
+$$;
+
+revoke execute on function public.market_indicators_estimated_guard() from public, anon, authenticated;
+
+drop trigger if exists b_market_indicators_estimated_guard on public.market_indicators;
+create trigger b_market_indicators_estimated_guard
+  before update on public.market_indicators
+  for each row execute function public.market_indicators_estimated_guard();
