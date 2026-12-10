@@ -550,7 +550,10 @@ const listJournalShape = {
 	ticker: z.string().min(1).optional().describe('tickers[] 포함 필터'),
 	from: isoDate.optional().describe('entry_date >= from'),
 	to: isoDate.optional().describe('entry_date <= to'),
-	include_body: z.boolean().default(false).describe('메모(memo_md) 포함 여부 (기본 false)'),
+	include_body: z
+		.boolean()
+		.default(false)
+		.describe('메모(memo_md)·복기(review_md) 포함 여부 (기본 false)'),
 	include_archived: includeArchivedField,
 	limit: limitField
 } satisfies Shape;
@@ -571,6 +574,10 @@ export const listJournalEntriesHandler: ToolHandler = async ({ args, repo: maybe
 	const items = filtered.slice(0, input.limit).map((j) => {
 		const out = pick(j, JOURNAL_FIELDS);
 		if (input.include_body) out.memo_md = j.memo_md ?? null;
+		// B7: 복기 칸(마이그레이션 뒤에만 행에 있다). reviewed_at null = 초안 또는 복기 없음
+		if ('reviewed_at' in j) out.reviewed_at = j.reviewed_at ?? null;
+		if ('principle_checks' in j) out.principle_checks = j.principle_checks ?? {};
+		if (input.include_body && 'review_md' in j) out.review_md = j.review_md ?? null;
 		return out;
 	});
 	return { data: listResult('journal_entries', items, filtered.length) };
@@ -697,7 +704,8 @@ export const READ_TOOL_DEFS: readonly ReadToolDef[] = [
 	{
 		name: 'list_journal_entries',
 		title: 'List journal entries',
-		description: '매매일지 목록(최신순). 메모 본문은 include_body=true일 때만.',
+		description:
+			'매매일지 목록(최신순). 메모 본문·복기(review_md)는 include_body=true일 때만. B7: reviewed_at(사용자 확정 시각, null=초안/없음)·principle_checks도 함께(마이그레이션 뒤).',
 		shape: listJournalShape,
 		handler: listJournalEntriesHandler
 	},

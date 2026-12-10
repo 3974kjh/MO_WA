@@ -24,6 +24,7 @@
 	import { PRINCIPLE_PLAN_BASIS, PRINCIPLE_PLAN_FIELDS } from '$lib/principles/planFields';
 	import type { PrinciplesPageData } from '$lib/principles/types';
 	import BuyPlanFields from './BuyPlanFields.svelte';
+	import PrincipleStats from './PrincipleStats.svelte';
 	import RichText from './RichText.svelte';
 	import { buildPrinciplesToc, tocName, tocProgress } from '$lib/principles/toc';
 
@@ -231,6 +232,10 @@
 				{/if}
 			</div>
 
+			{#if data.isCurrent && data.principleStats}
+				<!-- B7: 최근 90일 확정 복기의 조항별 어김(없거나 읽기 실패면 숨김) -->
+				<PrincipleStats stats={data.principleStats} />
+			{/if}
 			{#if !data.isCurrent && data.current}
 				<div class="notice card">
 					<span class="n-ic"><Icon icon={History} size={20} /></span>

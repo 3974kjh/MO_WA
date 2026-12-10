@@ -996,3 +996,60 @@ describe('B6 /realestate 예산 탭', () => {
 		r.unmount();
 	});
 });
+
+describe('B6 이월 Nit(B7): 탭 줄·지연 탭', () => {
+	it('390에서 여섯 번째 탭 "예산"까지 잘리지 않고 한 줄에 보인다(높이 44 유지)', async () => {
+		await page.viewport(390, 800);
+		const r = render(Page, { data: data({ query: { tab: 'watch', c: null } }) });
+		const nav = document.querySelector('nav[aria-label="부동산 하위 탭"]') as HTMLElement;
+		const links = [...nav.querySelectorAll('a')] as HTMLElement[];
+		const box = nav.getBoundingClientRect();
+		const last = links[5].getBoundingClientRect();
+		expect(links[5].textContent).toBe('예산');
+		expect(nav.scrollWidth).toBeLessThanOrEqual(nav.clientWidth);
+		expect(last.right).toBeLessThanOrEqual(box.right + 0.5);
+		for (const a of links) expect(a.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+		expect(new Set(links.map((a) => Math.round(a.getBoundingClientRect().top))).size).toBe(1);
+		r.unmount();
+		await page.viewport(1280, 800);
+	});
+	it('지연 탭은 받는 동안 스켈레톤(role=status) 자리를 두고, 링크에 포커스하면 청크를 미리 받는다', async () => {
+		const r = render(Page, {
+			data: data({
+				query: { tab: 'budget', c: null },
+				items: [],
+				budget: {
+					hh: null,
+					hhState: 'missing',
+					candidates: [],
+					candError: null,
+					priceAsOf: null
+				}
+			})
+		});
+		// 첫 그림: 청크가 오기 전에는 스켈레톤이 패널 자리에 있다(빈칸 아님)
+		const first = document.querySelector('.re-panel [data-testid="tab-loading"]');
+		const ready = document.querySelector('[data-testid="budget-tab"]');
+		expect(first !== null || ready !== null).toBe(true);
+		await vi.waitFor(() =>
+			expect(document.querySelector('[data-testid="budget-tab"]')).not.toBeNull()
+		);
+		expect(document.querySelector('.re-panel [data-testid="tab-loading"]')).toBeNull();
+		// 미리 받기: 지도 링크에 포커스 → 청크 요청(지도 SDK 요청은 없음)
+		const mapLink = [...document.querySelectorAll('.subnav a')].find(
+			(a) => a.textContent === '지도'
+		) as HTMLAnchorElement;
+		mapLink.focus();
+		await vi.waitFor(() =>
+			expect(
+				performance.getEntriesByType('resource').some((e) => /MapTab\.svelte/.test(e.name))
+			).toBe(true)
+		);
+		expect(
+			performance
+				.getEntriesByType('resource')
+				.some((e) => /oapi\.map\.naver|openapi\.map/.test(e.name))
+		).toBe(false);
+		r.unmount();
+	});
+});

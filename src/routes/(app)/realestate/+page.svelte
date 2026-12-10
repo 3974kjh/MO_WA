@@ -24,6 +24,7 @@
 	import Card from '$lib/components/ui/Card.svelte';
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import ErrorState from '$lib/components/ui/ErrorState.svelte';
+	import TabLoading from '$lib/components/ui/TabLoading.svelte';
 	import BriefTab from '$lib/components/realestate/BriefTab.svelte';
 	import TrendTab from '$lib/components/realestate/TrendTab.svelte';
 	import WatchTab from '$lib/components/realestate/WatchTab.svelte';
@@ -38,6 +39,25 @@
 	} from '$lib/realestate/view';
 
 	let { data }: { data: PageData } = $props();
+
+	/**
+	 * B6 Nit: 지연 탭 청크(청약·지도·예산). 한 번 부른 import()를 기억해 두고,
+	 * 탭 링크에 포인터를 올리거나 포커스하면 미리 받아 둔다 → 누를 때 기다림이 짧다.
+	 * 받는 동안에는 TabLoading 스켈레톤(100ms 뒤에 나타나 빠르면 깜빡이지 않음).
+	 */
+	const once = <T,>(f: () => Promise<T>) => {
+		let p: Promise<T> | null = null;
+		return () => (p ??= f().catch((e) => ((p = null), Promise.reject(e))));
+	};
+	const loadSubs = once(() => import('$lib/components/realestate/SubsTab.svelte'));
+	const loadMap = once(() => import('$lib/components/realestate/MapTab.svelte'));
+	const loadBudget = once(() => import('$lib/components/realestate/BudgetTab.svelte'));
+	const LAZY: Partial<Record<RealestateTab, () => Promise<unknown>>> = {
+		subs: loadSubs,
+		map: loadMap,
+		budget: loadBudget
+	};
+	const prefetchTab = (id: RealestateTab) => void LAZY[id]?.().catch(() => {});
 	let tab = $derived(data.query.tab);
 	/** t484: 탭을 누르면 활성 표시·패널을 먼저 바꾸고 서버 load 동안 진행 표시(이미 본 탭은 캐시로 바로) */
 	const nav = createTabNav<PageData>({ key: () => data.query.tab, data: () => data, id: 're' });
@@ -175,6 +195,8 @@
 			href={tabHref(t.id)}
 			aria-current={nav.activeKey === t.id ? 'page' : undefined}
 			data-sveltekit-preload-data={nav.fresh(t.id) ? 'off' : undefined}
+			onpointerenter={() => prefetchTab(t.id)}
+			onfocus={() => prefetchTab(t.id)}
 			onclick={(e) => {
 				if (!isPlainClick(e)) return;
 				e.preventDefault();
@@ -226,7 +248,9 @@
 						</Card>
 					{:else if vd.subs && vd.subs.items.length > 0}
 						<!-- t520u: 공고 카드(없어진 공고는 회색·취소선·맨 아래) — 이 탭에서만 불러온다 -->
-						{#await import('$lib/components/realestate/SubsTab.svelte') then { default: SubsTab }}
+						{#await loadSubs()}
+							<TabLoading label="청약 공고 불러오는 중" />
+						{:then { default: SubsTab }}
 							<SubsTab model={vd.subs} />
 						{/await}
 					{:else}
@@ -244,7 +268,9 @@
 					{/await}
 				{:else if vt === 'budget'}
 					<!-- B6 내 집 마련 예산 계산기: 이 탭에서만 불러오는 지연 청크(부동산 첫 번들에 넣지 않음) -->
-					{#await import('$lib/components/realestate/BudgetTab.svelte') then { default: BudgetTab }}
+					{#await loadBudget()}
+						<TabLoading label="예산 화면 불러오는 중" />
+					{:then { default: BudgetTab }}
 						<BudgetTab data={vd.budget} onretry={() => invalidateAll()} />
 					{:catch}
 						<Card>
@@ -294,7 +320,9 @@
 						/>
 					{:else}
 						<!-- B6 크기 확보: 지도 탭(MapTab·목록·범례)도 이 탭에서만 불러온다 -->
-						{#await import('$lib/components/realestate/MapTab.svelte') then { default: MapTab }}
+						{#await loadMap()}
+							<TabLoading label="지도 불러오는 중" />
+						{:then { default: MapTab }}
 							<MapTab
 								items={vd.items}
 								mapKeyId={vd.mapKeyId}
@@ -355,6 +383,13 @@
 		}
 		.subnav a {
 			padding-inline: 10px;
+		}
+	}
+	/* B6 Nit: 6탭(예산 추가) — 390에서 여섯 번째 '예산'까지 한 줄에 다 보이게 좌우 여백·글자를 조금 더 줄인다(높이 44 유지) */
+	@media (max-width: 420px) {
+		.subnav a {
+			padding-inline: 7px;
+			font-size: var(--text-sm);
 		}
 	}
 	.subnav a:focus-visible {

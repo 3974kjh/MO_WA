@@ -16,7 +16,9 @@ const db = vi.hoisted(() => ({
 	created: [] as Row[],
 	updated: [] as Array<{ id: string; patch: Row }>,
 	archivedIds: [] as string[],
-	positionWrites: [] as string[]
+	positionWrites: [] as string[],
+	/** B7: 다음 쓰기를 이 오류로 실패시킨다(마이그레이션 전 흉내) */
+	writeError: null as null | { code: string; message: string }
 }));
 
 vi.mock('$lib/server/repo', () => {
@@ -31,6 +33,7 @@ vi.mock('$lib/server/repo', () => {
 			ok(db.instruments.find((i) => i.ticker === ticker) ?? null),
 		listJournalEntries: async () => ok(db.journal),
 		createJournalEntry: async (_r: unknown, input: Row) => {
+			if (db.writeError) return { data: null, error: db.writeError };
 			const existing = input.client_ref
 				? db.journal.find((r) => r.client_ref === input.client_ref)
 				: undefined;
@@ -48,6 +51,7 @@ vi.mock('$lib/server/repo', () => {
 			return ok(row);
 		},
 		updateJournalEntry: async (_r: unknown, id: string, patch: Row) => {
+			if (db.writeError) return { data: null, error: db.writeError };
 			db.updated.push({ id, patch });
 			const row = db.journal.find((r) => r.id === id);
 			if (row) Object.assign(row, patch);
@@ -146,6 +150,7 @@ beforeEach(() => {
 	db.updated = [];
 	db.archivedIds = [];
 	db.positionWrites = [];
+	db.writeError = null;
 	db.instruments = [
 		{ id: INSTR_ID, ticker: '005930', name: '삼성전자', market: 'KRX', archived_at: null },
 		{
@@ -490,5 +495,155 @@ describe('archive_journal_entry', () => {
 		const out = dataOf(await h.call('archive_journal_entry', { id: 'je-a' }));
 		expect(out.archived).toBe(true);
 		expect(db.archivedIds).toHaveLength(0);
+	});
+});
+
+describe('B7 복기 초안(review_md · principle_checks, Q7)', () => {
+	it('봇은 복기·원칙 체크(kept/na) 초안을 쓸 수 있고 reviewed_at은 서버가 찍지 않는다', async () => {
+		const h = await harness();
+		const out = dataOf(
+			await h.call(
+				'add_journal_entry',
+				buyArgs({
+					review_md: '  계획대로 1회차만 샀다  ',
+					principle_checks: { 'TR-12-STOP-LINE': 'kept', 'TR-08-PLAN-FIELDS': 'na' }
+				})
+			)
+		);
+		expect(out).toMatchObject({ created: true });
+		expect(db.created[0]).toMatchObject({
+			review_md: '계획대로 1회차만 샀다',
+			principle_checks: { 'TR-08-PLAN-FIELDS': 'na', 'TR-12-STOP-LINE': 'kept' }
+		});
+		expect(db.created[0]).not.toHaveProperty('reviewed_at');
+		// 조항 순서(PRINCIPLE_CLAUSES)대로 정리된다
+		expect(Object.keys(db.created[0].principle_checks as Row)).toEqual([
+			'TR-08-PLAN-FIELDS',
+			'TR-12-STOP-LINE'
+		]);
+	});
+
+	it("봇이 'broken'을 보내면 R-PERM-19로 거부(서버에서 막음, 저장 없음)", async () => {
+		const h = await harness();
+		const res = await h.call(
+			'add_journal_entry',
+			thoughtArgs({ principle_checks: { 'TR-12-STOP-LINE': 'broken' } })
+		);
+		expect(ruleIds(res)).toEqual(['R-PERM-19']);
+		expect(db.created).toHaveLength(0);
+	});
+
+	it('PRINCIPLE_CLAUSES에 없는 조항·모르는 값·배열은 R-VAL-J11', async () => {
+		const h = await harness();
+		for (const pc of [{ 'TR-99-FAKE': 'kept' }, { 'TR-12-STOP-LINE': 'maybe' }, ['kept'], 'kept']) {
+			const res = await h.call('add_journal_entry', thoughtArgs({ principle_checks: pc }));
+			expect(ruleIds(res), JSON.stringify(pc)).toEqual(['R-VAL-J11']);
+		}
+		expect(db.created).toHaveLength(0);
+	});
+
+	it('review_md 4,000자 초과·문자열 아님은 R-VAL-J10, 빈 글은 null', async () => {
+		const h = await harness();
+		expect(
+			ruleIds(await h.call('add_journal_entry', thoughtArgs({ review_md: '가'.repeat(4001) })))
+		).toEqual(['R-VAL-J10']);
+		expect(ruleIds(await h.call('add_journal_entry', thoughtArgs({ review_md: 3 })))).toEqual([
+			'R-VAL-J10'
+		]);
+		dataOf(await h.call('add_journal_entry', thoughtArgs({ review_md: '가'.repeat(4000) })));
+		dataOf(await h.call('add_journal_entry', thoughtArgs({ review_md: '   ' })));
+		expect(db.created.map((r) => (r.review_md as string | null)?.length ?? null)).toEqual([
+			4000,
+			null
+		]);
+	});
+
+	it('update: 자기 행 초안은 바꿀 수 있고, null이면 비운다', async () => {
+		const h = await harness();
+		await h.call('add_journal_entry', thoughtArgs());
+		dataOf(
+			await h.call('update_journal_entry', {
+				id: 'je-1',
+				patch: { review_md: '초안', principle_checks: { 'TR-09-NO-MERGE': 'kept' } }
+			})
+		);
+		expect(db.updated[0].patch).toEqual({
+			review_md: '초안',
+			principle_checks: { 'TR-09-NO-MERGE': 'kept' }
+		});
+		dataOf(await h.call('update_journal_entry', { id: 'je-1', patch: { principle_checks: null } }));
+		expect(db.updated[1].patch).toEqual({ principle_checks: {} });
+	});
+
+	it('update: 사용자가 확정한 복기(reviewed_at)는 봇이 못 바꾼다(R-PERM-19, CONFLICT) — 다른 칸은 그대로 된다', async () => {
+		db.journal = [
+			{
+				id: 'je-9',
+				source_bot_id: BOT_ID,
+				archived_at: null,
+				kind: 'thought',
+				tickers: [],
+				review_md: '사용자 확정',
+				reviewed_at: '2026-12-09T00:00:00Z',
+				principle_checks: { 'TR-12-STOP-LINE': 'broken' }
+			}
+		];
+		const h = await harness();
+		const res = await h.call('update_journal_entry', {
+			id: 'je-9',
+			patch: { review_md: '봇이 덮어쓰기' }
+		});
+		expect(errorOf(res).code).toBe('CONFLICT');
+		expect(ruleIds(res)).toEqual(['R-PERM-19']);
+		const res2 = await h.call('update_journal_entry', {
+			id: 'je-9',
+			patch: { principle_checks: { 'TR-12-STOP-LINE': 'kept' } }
+		});
+		expect(ruleIds(res2)).toEqual(['R-PERM-19']);
+		expect(db.updated).toHaveLength(0);
+		dataOf(await h.call('update_journal_entry', { id: 'je-9', patch: { memo_md: '메모만' } }));
+		expect(db.updated[0].patch).toEqual({ memo_md: '메모만' });
+	});
+
+	it('update: reviewed_at은 patch로 보낼 수 없다(사용자 확정 위조 금지)', async () => {
+		const h = await harness();
+		await h.call('add_journal_entry', thoughtArgs());
+		const res = await h.call('update_journal_entry', {
+			id: 'je-1',
+			patch: { reviewed_at: '2026-12-10T00:00:00Z' }
+		});
+		expect(ruleIds(res)).toEqual(['R-SYS-01']);
+		expect(db.updated).toHaveLength(0);
+	});
+
+	it('다른 봇·사용자 행의 복기는 기존 규칙대로 R-PERM-01', async () => {
+		db.journal = [
+			{ id: 'je-u', source_bot_id: null, archived_at: null, kind: 'buy', tickers: [] },
+			{ id: 'je-o', source_bot_id: OTHER_BOT, archived_at: null, kind: 'buy', tickers: [] }
+		];
+		const h = await harness();
+		for (const id of ['je-u', 'je-o']) {
+			const res = await h.call('update_journal_entry', { id, patch: { review_md: 'x' } });
+			expect(ruleIds(res)).toEqual(['R-PERM-01']);
+		}
+	});
+
+	it('마이그레이션 전(칸 없음)에 복기 칸을 보내면 500이 아니라 VALIDATION R-SYS-01로 안내', async () => {
+		const h = await harness();
+		db.writeError = {
+			code: 'PGRST204',
+			message: "Could not find the 'review_md' column of 'journal_entries' in the schema cache"
+		};
+		const res = await h.call('add_journal_entry', thoughtArgs({ review_md: '초안' }));
+		expect(errorOf(res).code).toBe('VALIDATION');
+		expect(ruleIds(res)).toEqual(['R-SYS-01']);
+		expect(errorOf(res).errors[0].message).toContain('migration pending');
+	});
+
+	it('복기 칸 없이 보내는 기존 호출은 그대로(봇 계약 변화 없음)', async () => {
+		const h = await harness();
+		dataOf(await h.call('add_journal_entry', thoughtArgs()));
+		expect(db.created[0]).not.toHaveProperty('review_md');
+		expect(db.created[0]).not.toHaveProperty('principle_checks');
 	});
 });

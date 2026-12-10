@@ -101,7 +101,7 @@ Registered tools: **44** (must match `ALL_MCP_TOOL_NAMES`).
 - **Required scope:** `journal:write`
 - **Annotations:** destructiveHint=false, idempotentHint=true
 
-매매일지/메모를 추가한다. kind=buy|sell은 instrument(또는 ticker), price, qty, currency 필수. client_ref가 같으면 재시도로 간주해 created:false로 기존 행을 돌려준다(내용이 다르면 CONFLICT). buy/sell 기록은 포지션을 바꾸지 않는다 — 수량/평단 변경은 propose_position_change로 제안해야 한다(R-PERM-02 WARN). kind=sell이면 avg_price(매도 시점 평균 단가)도 함께 보낸다 — 없으면 R-VAL-J09 WARN이 오고(저장은 됨) 웹 실현손익·승률에서 빠진다.
+매매일지/메모를 추가한다. kind=buy|sell은 instrument(또는 ticker), price, qty, currency 필수. client_ref가 같으면 재시도로 간주해 created:false로 기존 행을 돌려준다(내용이 다르면 CONFLICT). buy/sell 기록은 포지션을 바꾸지 않는다 — 수량/평단 변경은 propose_position_change로 제안해야 한다(R-PERM-02 WARN). kind=sell이면 avg_price(매도 시점 평균 단가)도 함께 보낸다 — 없으면 R-VAL-J09 WARN이 오고(저장은 됨) 웹 실현손익·승률에서 빠진다. 선택: review_md·principle_checks(B7 복기 초안 — 봇은 초안만, broken 금지 R-PERM-19).
 
 #### Input JSON Schema
 
@@ -223,6 +223,30 @@ Registered tools: **44** (must match `ALL_MCP_TOOL_NAMES`).
         "string",
         "null"
       ]
+    },
+    "review_md": {
+      "description": "B7 복기 초안(결과·배운 점, ≤4000자). 봇이 쓴 복기는 사용자가 앱에서 확정하기 전까지 '초안'이다(reviewed_at은 서버·사용자만). 사용자가 확정한 뒤에는 바꿀 수 없다(R-PERM-19)",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "principle_checks": {
+      "description": "B7 원칙 체크 초안 {조항 ID: 'kept'|'na'} (값 목록 kept|broken|na 중 봇은 kept·na만) — 조항 ID는 TR-08-PLAN-FIELDS, TR-08-MARKET-VIEW, TR-09-TRANCHE-SHAPE, TR-09-TRANCHE-GATE, TR-09-NO-MERGE, TR-12-STOP-LINE, TR-12-THESIS-BREAK만(R-VAL-J11). 'broken'(어김)은 사용자만 표시할 수 있어 봇이 보내면 R-PERM-19로 거부된다. 보낸 객체가 기존 값을 통째로 바꾼다(null = 비움)",
+      "anyOf": [
+        {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
     }
   },
   "required": [
@@ -237,7 +261,7 @@ Registered tools: **44** (must match `ALL_MCP_TOOL_NAMES`).
 
 #### Notable rule IDs (from description + implementing module)
 
-`R-PERM-01`, `R-PERM-02`, `R-PERM-11`, `R-SYS-01`
+`R-PERM-01`, `R-PERM-02`, `R-PERM-11`, `R-PERM-19`, `R-SYS-01`
 
 ### `archive_decision`
 
@@ -327,7 +351,7 @@ Registered tools: **44** (must match `ALL_MCP_TOOL_NAMES`).
 
 #### Notable rule IDs (from description + implementing module)
 
-`R-PERM-01`, `R-PERM-02`, `R-PERM-11`, `R-SYS-01`
+`R-PERM-01`, `R-PERM-02`, `R-PERM-11`, `R-PERM-19`, `R-SYS-01`
 
 ### `archive_report`
 
@@ -889,7 +913,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
 - **Required scope:** `read`
 - **Annotations:** readOnlyHint=true, idempotentHint=true
 
-매매일지 목록(최신순). 메모 본문은 include_body=true일 때만.
+매매일지 목록(최신순). 메모 본문·복기(review_md)는 include_body=true일 때만. B7: reviewed_at(사용자 확정 시각, null=초안/없음)·principle_checks도 함께(마이그레이션 뒤).
 
 #### Input JSON Schema
 
@@ -933,7 +957,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
     },
     "include_body": {
       "default": false,
-      "description": "메모(memo_md) 포함 여부 (기본 false)",
+      "description": "메모(memo_md)·복기(review_md) 포함 여부 (기본 false)",
       "type": "boolean"
     },
     "include_archived": {
@@ -2033,7 +2057,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
 - **Required scope:** `journal:write`
 - **Annotations:** destructiveHint=false, idempotentHint=true
 
-자신(봇)이 작성한 일지를 수정한다. patch에 바꿀 필드만 담는다. 다른 봇/사용자 소유는 R-PERM-01로 거부. client_ref는 변경할 수 없다. 매도(sell) 일지에 avg_price가 없으면 R-VAL-J09 WARN(저장은 됨).
+자신(봇)이 작성한 일지를 수정한다. patch에 바꿀 필드만 담는다. 다른 봇/사용자 소유는 R-PERM-01로 거부. client_ref는 변경할 수 없다. 매도(sell) 일지에 avg_price가 없으면 R-VAL-J09 WARN(저장은 됨). B7: patch에 review_md·principle_checks(복기 초안)를 넣을 수 있다 — broken 금지, 사용자가 확정한 복기는 바꿀 수 없음(R-PERM-19).
 
 #### Input JSON Schema
 
@@ -2156,6 +2180,30 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
             "string",
             "null"
           ]
+        },
+        "review_md": {
+          "description": "B7 복기 초안(결과·배운 점, ≤4000자). 봇이 쓴 복기는 사용자가 앱에서 확정하기 전까지 '초안'이다(reviewed_at은 서버·사용자만). 사용자가 확정한 뒤에는 바꿀 수 없다(R-PERM-19)",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "principle_checks": {
+          "description": "B7 원칙 체크 초안 {조항 ID: 'kept'|'na'} (값 목록 kept|broken|na 중 봇은 kept·na만) — 조항 ID는 TR-08-PLAN-FIELDS, TR-08-MARKET-VIEW, TR-09-TRANCHE-SHAPE, TR-09-TRANCHE-GATE, TR-09-NO-MERGE, TR-12-STOP-LINE, TR-12-THESIS-BREAK만(R-VAL-J11). 'broken'(어김)은 사용자만 표시할 수 있어 봇이 보내면 R-PERM-19로 거부된다. 보낸 객체가 기존 값을 통째로 바꾼다(null = 비움)",
+          "anyOf": [
+            {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false
@@ -2171,7 +2219,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
 
 #### Notable rule IDs (from description + implementing module)
 
-`R-PERM-01`, `R-PERM-02`, `R-PERM-11`, `R-SYS-01`
+`R-PERM-01`, `R-PERM-02`, `R-PERM-11`, `R-PERM-19`, `R-SYS-01`
 
 ### `update_position_reference`
 

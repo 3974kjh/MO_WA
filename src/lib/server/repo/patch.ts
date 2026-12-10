@@ -70,7 +70,11 @@ export const JOURNAL_PATCHABLE = [
 	'source_url',
 	'memo_md',
 	'report_id',
-	'client_ref'
+	'client_ref',
+	// B7(20261210120000_journal_review): 봇 초안은 MCP 핸들러가 검사한 뒤에만 실린다.
+	// reviewed_at(사용자 확정)은 일부러 뺀다 — 웹 saveJournalReview만 쓴다
+	'review_md',
+	'principle_checks'
 ] as const;
 
 export const INSTRUMENT_PATCHABLE = [

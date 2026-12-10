@@ -10,7 +10,8 @@ const ok = <T>(data: T) => ({ data, error: null });
 const repoMock = vi.hoisted(() => ({
 	forUser: vi.fn(() => ({ actor: { kind: 'user', ownerId: 'u1', botClientId: null } })),
 	listPrincipleVersions: vi.fn(),
-	getPrincipleBodies: vi.fn()
+	getPrincipleBodies: vi.fn(),
+	listConfirmedPrincipleChecks: vi.fn()
 }));
 vi.mock('$lib/server/repo', () => repoMock);
 const bodyMock = vi.hoisted(() => ({
@@ -51,6 +52,11 @@ beforeEach(() => {
 	vi.clearAllMocks();
 	vi.spyOn(console, 'error').mockImplementation(() => {});
 	repoMock.listPrincipleVersions.mockResolvedValue(ok(ROWS()));
+	repoMock.listConfirmedPrincipleChecks.mockResolvedValue({
+		data: [],
+		error: null,
+		truncated: false
+	});
 	repoMock.getPrincipleBodies.mockImplementation(async (_r: unknown, ids: string[]) =>
 		ok(
 			ROWS()
@@ -150,5 +156,49 @@ describe('IP-1 /principles load', () => {
 		expect(d.doc).toBeNull();
 		expect((d.selected as Item).report_date).toBe('2026-10-28');
 		expect((d.history as Item[]).length).toBe(2);
+	});
+});
+
+describe('B7 원칙 화면 최근 어김 집계', () => {
+	it('현행 화면: 확정 복기에서 조항별 어김 수(90일, KST 날짜부터)', async () => {
+		repoMock.listConfirmedPrincipleChecks.mockResolvedValue({
+			data: [
+				{ principle_checks: { 'TR-12-STOP-LINE': 'broken', 'TR-09-NO-MERGE': 'kept' } },
+				{ principle_checks: { 'TR-12-STOP-LINE': 'broken', 'TR-08-PLAN-FIELDS': 'na' } },
+				{ principle_checks: { 'TR-99-NOPE': 'broken' } }
+			],
+			error: null,
+			truncated: false
+		});
+		const out = (await run()) as {
+			principleStats: { reviewed: number; since: string; rows: { id: string; broken: number }[] };
+		};
+		expect(out.principleStats.reviewed).toBe(3);
+		expect(out.principleStats.since).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+		const by = Object.fromEntries(out.principleStats.rows.map((r) => [r.id, r.broken]));
+		expect(by['TR-12-STOP-LINE']).toBe(2);
+		expect(by['TR-09-NO-MERGE']).toBe(0);
+		expect(out.principleStats.rows).toHaveLength(7);
+		const since = (repoMock.listConfirmedPrincipleChecks.mock.calls[0] as unknown[])[1];
+		expect(since).toBe(out.principleStats.since);
+	});
+	it('마이그레이션 전·읽기 실패·확정 복기 없음이면 null(화면은 그대로)', async () => {
+		for (const r of [
+			{ data: [], error: null, missing: true, truncated: false },
+			{ data: [], error: new Error('x'), truncated: false },
+			{ data: [], error: null, truncated: false }
+		]) {
+			repoMock.listConfirmedPrincipleChecks.mockResolvedValueOnce(r);
+			const out = (await run()) as { principleStats: unknown; state: string };
+			expect(out.principleStats).toBeNull();
+			expect(out.state).not.toBe('error');
+		}
+		repoMock.listConfirmedPrincipleChecks.mockRejectedValueOnce(new Error('boom'));
+		expect(((await run()) as { principleStats: unknown }).principleStats).toBeNull();
+	});
+	it('지난 판(?v=)에서는 읽지 않는다', async () => {
+		const d = ROWS()[1].report_date as string;
+		await thrown(run(`?v=${d}`));
+		expect(repoMock.listConfirmedPrincipleChecks).not.toHaveBeenCalled();
 	});
 });

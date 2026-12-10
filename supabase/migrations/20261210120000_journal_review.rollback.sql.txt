@@ -1,0 +1,8 @@
+-- 롤백: 20261210120000_journal_review.sql (B7)
+-- 확장자 .sql.txt → apply-migrations.mjs가 읽지 않는다. PM이 execute_sql로만 실행.
+-- 앱은 안전하다: 칸이 없으면 복기 구역은 '준비 중'으로 보이고 일지 목록·작성·수정은 예전처럼 동작한다.
+-- 데이터 주의: 적어 둔 복기·원칙 체크는 사라진다. 일지 본 행과 보유(positions)는 그대로.
+alter table public.journal_entries
+  drop column if exists principle_checks,
+  drop column if exists reviewed_at,
+  drop column if exists review_md;

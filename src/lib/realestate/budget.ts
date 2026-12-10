@@ -100,11 +100,20 @@ export interface Candidate {
 
 /* ───────────── 입력 읽기 ───────────── */
 
-type NumField = { v: number | null; bad: boolean };
-/** 빈칸 → {null,false}, 숫자 → 값, 그 밖 → bad. 쉼표·공백은 지운다. */
-export function readNum(s: string): NumField {
-	const t = s.replace(/[,\s]/g, '');
+type NumField = { v: number | null; bad: boolean; neg?: true; comma?: true };
+/**
+ * 빈칸 → {null,false}, 숫자 → 값, 그 밖 → bad.
+ * - 금액(기본): 쉼표는 천 단위 구분으로 보고 지운다('15,000' → 15000).
+ * - 비율(`decimal: true`): 쉼표를 지우지 않는다 — '1,0'이 10%가 되지 않게 bad + comma로 알린다(B6 Nit).
+ * - 음수는 bad + neg(메시지를 '0 이상'으로 — B6 Nit).
+ */
+export function readNum(s: string, opts: { decimal?: boolean } = {}): NumField {
+	let t = s.replace(/\s/g, '');
 	if (t === '') return { v: null, bad: false };
+	if (opts.decimal) {
+		if (t.includes(',')) return { v: null, bad: true, comma: true };
+	} else t = t.replace(/,/g, '');
+	if (/^-\d+(\.\d+)?$/.test(t)) return { v: null, bad: true, neg: true };
 	if (!/^\d+(\.\d+)?$/.test(t)) return { v: null, bad: true };
 	const n = Number(t);
 	return Number.isFinite(n) ? { v: n, bad: false } : { v: null, bad: true };
@@ -186,17 +195,25 @@ export function resolveParams(form: BudgetForm, hh: HhBudget | null): Resolved {
 		label: string,
 		s: string,
 		[lo, hi]: readonly [number, number],
-		unit: string
+		unit: string,
+		decimal = false
 	): number | null => {
-		const f = readNum(s);
+		const f = readNum(s, { decimal });
+		const range = `${lo.toLocaleString('ko-KR')}~${hi.toLocaleString('ko-KR')}${unit}`;
+		if (f.neg) {
+			issues.push(`${label}은(는) 0보다 작을 수 없어요. ${range} 사이로 넣어 주세요.`);
+			return null;
+		}
+		if (f.comma) {
+			issues.push(`${label}은(는) 소수점을 '.'으로 넣어 주세요(예: 1.5).`);
+			return null;
+		}
 		if (f.bad) {
 			issues.push(`${label}은(는) 숫자로 넣어 주세요.`);
 			return null;
 		}
 		if (f.v !== null && (f.v < lo || f.v > hi)) {
-			issues.push(
-				`${label}은(는) ${lo.toLocaleString('ko-KR')}~${hi.toLocaleString('ko-KR')}${unit} 사이로 넣어 주세요.`
-			);
+			issues.push(`${label}은(는) ${range} 사이로 넣어 주세요.`);
 			return null;
 		}
 		return f.v;
@@ -204,13 +221,13 @@ export function resolveParams(form: BudgetForm, hh: HhBudget | null): Resolved {
 
 	const ownIn = get('자기자금', form.ownMan, RANGE.money, '만 원');
 	const savIn = get('월 저축', form.savingMan, RANGE.money, '만 원');
-	const ltvIn = get('대출 비율(LTV)', form.ltvPct, RANGE.pct, '%');
+	const ltvIn = get('대출 비율(LTV)', form.ltvPct, RANGE.pct, '%', true);
 	const loanIn = get('대출 금액', form.loanMan, RANGE.money, '만 원');
-	const rateIn = get('금리', form.ratePct, RANGE.rate, '%');
-	const yearsIn = get('대출 기간', form.years, RANGE.years, '년');
+	const rateIn = get('금리', form.ratePct, RANGE.rate, '%', true);
+	const yearsIn = get('대출 기간', form.years, RANGE.years, '년', true);
 	const payIn = get('월 상환 한도', form.payMan, RANGE.money, '만 원');
-	const acqIn = get('취득세율', form.acqPct, RANGE.costPct, '%');
-	const brokerIn = get('중개비율', form.brokerPct, RANGE.costPct, '%');
+	const acqIn = get('취득세율', form.acqPct, RANGE.costPct, '%', true);
+	const brokerIn = get('중개비율', form.brokerPct, RANGE.costPct, '%', true);
 	if (yearsIn !== null && !Number.isInteger(yearsIn))
 		issues.push('대출 기간은 1년 단위 정수로 넣어 주세요.');
 
@@ -300,15 +317,18 @@ export function requiredOwn(price: number, p: Params): number {
 
 /**
  * 지금 자기자금으로 살 수 있는 가장 비싼 가격(만 원). 자기자금 + 대출 − 부대비용 = 가격이 되는 값.
- * requiredOwn이 가격에 따라 줄지 않으므로 이분법으로 푼다. 끝이 없으면(대출이 가격 전부를 덮고 부대비용 0) Infinity.
+ * requiredOwn이 가격에 따라 줄지 않으므로 이분법으로 푼다.
+ * 끝이 없는 경우는 하나뿐이다: 비율 대출이 가격 전부(LTV ≥ 100%)를 덮고, 월 상환 한도가 없고, 부대비용 0.
+ * 그 밖에는 위쪽 끝을 두 배씩 늘려 찾는다(B6 Nit: 예전엔 10조 원을 넘으면 '제한 없음'으로 보였다).
  */
 export function maxPrice(p: Params): number {
+	if (p.mode === 'ltv' && p.ltv >= 1 && p.payCap === Infinity && p.cost <= 0) return Infinity;
 	const ok = (x: number) => requiredOwn(x, p) <= p.own + 1e-9;
-	const HI = 1e9; // 만 원 = 10조 원
-	if (ok(HI)) return Infinity;
+	let hi = 1e4;
+	for (let i = 0; i < 200 && ok(hi); i++) hi *= 2;
+	if (ok(hi)) return Infinity; // 숫자 범위를 넘는 값(입력 범위상 오지 않음)
 	let lo = 0;
-	let hi = HI;
-	for (let i = 0; i < 200 && hi - lo > 1e-9; i++) {
+	for (let i = 0; i < 200 && hi - lo > 1e-9 * Math.max(1, hi); i++) {
 		const mid = (lo + hi) / 2;
 		if (ok(mid)) lo = mid;
 		else hi = mid;
@@ -475,15 +495,17 @@ export function saveForm(storage: Pick<Storage, 'setItem'> | null, form: BudgetF
 
 /* ───────────── 표시 글 ───────────── */
 
-/** 만 원 → '3억 2,000만 원' / '8,500만 원' / '0원'. 반올림은 만 원 단위. */
+/** 만 원 → '3억 2,000만 원' / '8,500만 원' / '1조 2,000억 원' / '0원'. 반올림은 만 원 단위. */
 export function fmtMan(man: number): string {
 	if (!Number.isFinite(man)) return '제한 없음';
 	const m = Math.round(Math.abs(man));
 	const sign = man < 0 && m > 0 ? '−' : '';
 	if (m === 0) return '0원';
-	const eok = Math.floor(m / 1e4);
+	const jo = Math.floor(m / 1e8);
+	const eok = Math.floor((m % 1e8) / 1e4);
 	const rest = m % 1e4;
 	const parts: string[] = [];
+	if (jo) parts.push(`${jo.toLocaleString('ko-KR')}조`);
 	if (eok) parts.push(`${eok.toLocaleString('ko-KR')}억`);
 	if (rest) parts.push(`${rest.toLocaleString('ko-KR')}만`);
 	return `${sign}${parts.join(' ')} 원`;

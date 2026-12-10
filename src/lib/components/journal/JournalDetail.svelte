@@ -60,6 +60,13 @@
 			: item.tickers.map((t) => tickerLabel(t, names)).join(', ') || '—'
 	);
 	let reportPath = $derived(report ? briefingDetailPath(report) : null);
+
+	// B7 복기·원칙 체크: 버튼을 눌러야 지연 청크를 불러오고 그때 한 번 읽는다(상세를 열 때마다 요청하지 않음).
+	// 포인터를 올리거나 포커스하면 청크만 미리 받는다. 다른 일지로 넘어가면 접는다.
+	let reviewOpenFor = $state<string | null>(null);
+	let reviewOpen = $derived(reviewOpenFor === item.id);
+	const loadReview = () => import('./JournalReview.svelte');
+	const prefetchReview = () => void loadReview().catch(() => {});
 </script>
 
 <article class="detail" data-testid="journal-detail" data-id={item.id}>
@@ -120,6 +127,33 @@
 			<span class="link muted">연결한 리포트</span>
 		{/if}
 		{#if !item.source_url && !item.report_id}<span class="muted">없음</span>{/if}
+	</div>
+	<h3 class="mw-sub" data-toc="복기">복기·원칙 체크</h3>
+	<div>
+		<button
+			type="button"
+			class="link rv-toggle"
+			aria-expanded={reviewOpen}
+			aria-controls="rv-{item.id}"
+			data-testid="review-toggle"
+			onpointerenter={prefetchReview}
+			onfocus={prefetchReview}
+			onclick={() => (reviewOpenFor = reviewOpen ? null : item.id)}
+			>{reviewOpen ? '복기 접기' : '복기·원칙 체크 열기'}</button
+		>
+	</div>
+	<div class="rv-wrap" class:open={reviewOpen} id="rv-{item.id}">
+		<div class="rv-in">
+			{#if reviewOpen}
+				{#await loadReview()}
+					<p class="muted rv-load" role="status">불러오는 중…</p>
+				{:then { default: JournalReview }}
+					<JournalReview id={item.id} />
+				{:catch}
+					<p class="muted rv-load">복기 화면을 불러오지 못했어요. 다시 열어 주세요.</p>
+				{/await}
+			{/if}
+		</div>
 	</div>
 	{#if actions}
 		<div class="actions">
@@ -190,6 +224,34 @@
 	}
 	.muted {
 		color: var(--color-muted);
+	}
+	.rv-toggle {
+		background: transparent;
+		cursor: pointer;
+		font: inherit;
+		font-size: var(--text-sm);
+		min-height: 44px;
+	}
+	.rv-wrap {
+		display: grid;
+		grid-template-rows: 0fr;
+		transition: grid-template-rows var(--mw-dur-2, 200ms) var(--mw-ease-out, ease-out);
+	}
+	.rv-wrap.open {
+		grid-template-rows: 1fr;
+	}
+	.rv-in {
+		min-height: 0;
+		overflow: hidden;
+	}
+	.rv-load {
+		margin: 0;
+		font-size: var(--text-sm);
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.rv-wrap {
+			transition: none;
+		}
 	}
 	.actions {
 		display: flex;

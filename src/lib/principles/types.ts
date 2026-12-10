@@ -47,4 +47,16 @@ export type PrinciplesPageData = {
 	appendix: { fromDate: string; section: PrincipleSectionView; plain: boolean } | null;
 	/** 현행 판이 직전 판과 다른 절 키(sectionKey) */
 	changedFromPrev: string[];
+	/** B7: 최근 90일 확정 복기에서 조항별 '어김' 횟수(읽기 실패·마이그레이션 전이면 없음 → 카드 숨김) */
+	principleStats?: PrincipleStats | null;
+};
+
+export type PrincipleStats = {
+	/** 집계 시작일(KST, 포함) */
+	since: string;
+	/** 확정 복기 수(어김 없음 포함) */
+	reviewed: number;
+	/** 읽기 상한(900건)에 닿아 일부만 셌는지 */
+	truncated: boolean;
+	rows: Array<{ id: string; section: number; title: string; broken: number }>;
 };

@@ -191,6 +191,8 @@ async function readNoteWindow(
 		q = withOwnerFilter(q, ownerId);
 		const { data, error } = await q
 			.order('created_at', { ascending: false })
+			// B6 Nit: 같은 시각 행이 페이지 경계에서 빠지거나 겹치지 않게 id로 순서를 고정한다
+			.order('id', { ascending: true })
 			.range(page * FX_NOTE_PAGE, (page + 1) * FX_NOTE_PAGE - 1);
 		if (error) return { rows: [], error: error as Error };
 		const got = (data ?? []) as NoteRow[];

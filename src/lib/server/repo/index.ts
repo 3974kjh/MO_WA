@@ -49,6 +49,7 @@ export * from './botClients.repo';
 export * from './webLoads.repo';
 export * from './assetTrend.repo';
 export * from './journalWeb.repo';
+export * from './journalReview.repo';
 export * from './archiveWeb.repo';
 export * from './stocks.repo';
 export * from './principles.repo';

@@ -8,6 +8,10 @@
  * - A buy/sell entry is a record, never a position change. No position mutation happens here;
  *   the bot gets an R-PERM-02 WARN pointing at the proposal flow instead.
  * - Bots may only modify/archive journal rows they created (R-PERM-01).
+ * - B7 (Q7): optional review_md / principle_checks are bot *drafts* — reviewed_at stays null (only the
+ *   user confirms in the app). Bots may never send 'broken' (R-PERM-19) and may not change a review the
+ *   user already confirmed (R-PERM-19, CONFLICT). Clause ids come from PRINCIPLE_CLAUSES only (R-VAL-J11).
+ *   Before the B7 migration the columns do not exist: sending them returns VALIDATION R-SYS-01 (not 500).
  */
 import { z } from 'zod';
 import {
@@ -30,6 +34,14 @@ import {
 	type ValidationRule
 } from '$lib/server/domain/validation';
 import type { InstrumentRow, JournalEntryRow } from '$lib/types/mowa.contract';
+import {
+	PRINCIPLE_CHECK_VALUES,
+	PRINCIPLE_CLAUSE_IDS,
+	REVIEW_MD_MAX,
+	checkPrincipleChecks,
+	checkReviewMd
+} from '$lib/journal/review';
+import { isReviewSchemaMissing } from '$lib/server/repo/journalReview.repo';
 import { McpToolError } from '../errors';
 import { filterToolsByScopes } from '../scopes';
 import type { McpContext, McpRuleIssue } from '../types';
@@ -72,8 +84,12 @@ const PATCH_KEYS = [
 	'currency',
 	'source_url',
 	'memo_md',
-	'report_id'
+	'report_id',
+	'review_md',
+	'principle_checks'
 ] as const;
+
+const REVIEW_KEYS = ['review_md', 'principle_checks'] as const;
 
 const TRADE_KEYS = new Set(['kind', 'instrument_id', 'price', 'qty', 'currency']);
 
@@ -220,6 +236,20 @@ function validateFields(c: IssueCollector, input: Obj, touched: ReadonlySet<stri
 			c.error('R-SYS-01', 'memo_md must be a string', 'memo_md');
 		} else cols.memo_md = input.memo_md;
 	}
+	// B7: 복기 초안(봇). 사용자 확정(reviewed_at)은 웹에서만 찍힌다.
+	if (has('review_md') && input.review_md !== undefined) {
+		const r = checkReviewMd(input.review_md);
+		if (!r.ok) for (const i of r.issues) c.error(i.rule, i.message, i.field);
+		else cols.review_md = r.value;
+	}
+	if (has('principle_checks') && input.principle_checks !== undefined) {
+		if (input.principle_checks === null) cols.principle_checks = {};
+		else {
+			const r = checkPrincipleChecks(input.principle_checks, 'bot');
+			if (!r.ok) for (const i of r.issues) c.error(i.rule, i.message, i.field);
+			else cols.principle_checks = r.value;
+		}
+	}
 	if (has('report_id') && input.report_id !== undefined) {
 		const r = input.report_id;
 		if (r !== null && (typeof r !== 'string' || !UUID_RE.test(r))) {
@@ -343,6 +373,21 @@ function checkTradeShape(c: IssueCollector, merged: Merged, mode: ValidationMode
 	}
 }
 
+/** 마이그레이션 전에 복기 칸을 보냈을 때: 500 대신 알아볼 수 있는 VALIDATION */
+function throwReviewAware(err: unknown, cols: Obj): never {
+	const touchedReview = REVIEW_KEYS.some((k) => k in cols);
+	if (touchedReview && isReviewSchemaMissing(err as { code?: string; message?: string })) {
+		throw new McpToolError('VALIDATION', [
+			issue(
+				'R-SYS-01',
+				'review_md / principle_checks are not available yet (B7 migration pending) — resend without them',
+				'review_md'
+			)
+		]);
+	}
+	throwMappedDbError(err);
+}
+
 async function loadInstruments(repo: RepoClient): Promise<InstrumentRow[]> {
 	return unwrapDb(await listInstruments(repo, { includeArchived: true }));
 }
@@ -456,7 +501,7 @@ export async function addJournalEntryHandler(input: ToolHandlerInput): Promise<T
 	}
 
 	const result = await createJournalEntry(repo, cols as never);
-	if (result.error) throwMappedDbError(result.error);
+	if (result.error) throwReviewAware(result.error, cols);
 	const row = result.data;
 	if (!row) throw new Error('createJournalEntry returned no row');
 
@@ -504,6 +549,17 @@ export async function updateJournalEntryHandler(
 	}
 
 	const touched = new Set(Object.keys(patch).filter((k) => patch[k] !== undefined));
+	// B7 Q7: 사용자가 확정한 복기(reviewed_at)는 봇이 바꾸지 못한다
+	const reviewedAt = (row as JournalEntryRow & { reviewed_at?: string | null }).reviewed_at;
+	if (REVIEW_KEYS.some((k) => touched.has(k)) && reviewedAt) {
+		throw new McpToolError('CONFLICT', [
+			issue(
+				'R-PERM-19',
+				'The user already confirmed this review; bots cannot change review_md / principle_checks',
+				'patch'
+			)
+		]);
+	}
 	const cols = validateFields(c, patch, touched);
 	const tickers = touched.has('tickers') ? stringList(c, patch, 'tickers') : undefined;
 	const tags = touched.has('tags') ? stringList(c, patch, 'tags') : undefined;
@@ -566,7 +622,7 @@ export async function updateJournalEntryHandler(
 	}
 
 	const result = await updateJournalEntry(repo, id, cols as Partial<JournalEntryRow>);
-	if (result.error) throwMappedDbError(result.error);
+	if (result.error) throwReviewAware(result.error, cols);
 	if (!result.data) throw new Error('updateJournalEntry returned no row');
 
 	const warnings = [...c.warnings];
@@ -624,7 +680,22 @@ const entryFields = {
 	currency: z.enum(CURRENCIES).nullable().optional(),
 	source_url: z.string().nullable().optional(),
 	memo_md: z.string().nullable().optional(),
-	report_id: z.string().nullable().optional()
+	report_id: z.string().nullable().optional(),
+	review_md: z
+		.string()
+		.nullable()
+		.optional()
+		.describe(
+			`B7 복기 초안(결과·배운 점, ≤${REVIEW_MD_MAX}자). 봇이 쓴 복기는 사용자가 앱에서 확정하기 전까지 '초안'이다(reviewed_at은 서버·사용자만). 사용자가 확정한 뒤에는 바꿀 수 없다(R-PERM-19)`
+		),
+	principle_checks: z
+		// 키·값은 핸들러가 검사한다(R-VAL-J11·R-PERM-19로 알아볼 수 있게 — zod enum이면 SDK 일반 오류가 된다)
+		.record(z.string(), z.string())
+		.nullable()
+		.optional()
+		.describe(
+			`B7 원칙 체크 초안 {조항 ID: 'kept'|'na'} (값 목록 ${PRINCIPLE_CHECK_VALUES.join('|')} 중 봇은 kept·na만) — 조항 ID는 ${PRINCIPLE_CLAUSE_IDS.join(', ')}만(R-VAL-J11). 'broken'(어김)은 사용자만 표시할 수 있어 봇이 보내면 R-PERM-19로 거부된다. 보낸 객체가 기존 값을 통째로 바꾼다(null = 비움)`
+		)
 };
 
 function registerAddJournalEntry(reg: ToolRegistrationContext): void {
@@ -632,7 +703,7 @@ function registerAddJournalEntry(reg: ToolRegistrationContext): void {
 		name: 'add_journal_entry',
 		title: 'Add journal entry',
 		description:
-			'매매일지/메모를 추가한다. kind=buy|sell은 instrument(또는 ticker), price, qty, currency 필수. client_ref가 같으면 재시도로 간주해 created:false로 기존 행을 돌려준다(내용이 다르면 CONFLICT). buy/sell 기록은 포지션을 바꾸지 않는다 — 수량/평단 변경은 propose_position_change로 제안해야 한다(R-PERM-02 WARN). kind=sell이면 avg_price(매도 시점 평균 단가)도 함께 보낸다 — 없으면 R-VAL-J09 WARN이 오고(저장은 됨) 웹 실현손익·승률에서 빠진다.',
+			'매매일지/메모를 추가한다. kind=buy|sell은 instrument(또는 ticker), price, qty, currency 필수. client_ref가 같으면 재시도로 간주해 created:false로 기존 행을 돌려준다(내용이 다르면 CONFLICT). buy/sell 기록은 포지션을 바꾸지 않는다 — 수량/평단 변경은 propose_position_change로 제안해야 한다(R-PERM-02 WARN). kind=sell이면 avg_price(매도 시점 평균 단가)도 함께 보낸다 — 없으면 R-VAL-J09 WARN이 오고(저장은 됨) 웹 실현손익·승률에서 빠진다. 선택: review_md·principle_checks(B7 복기 초안 — 봇은 초안만, broken 금지 R-PERM-19).',
 		inputSchema: {
 			entry_date: z.string().describe('YYYY-MM-DD'),
 			kind: z.enum(KINDS),
@@ -651,7 +722,7 @@ function registerUpdateJournalEntry(reg: ToolRegistrationContext): void {
 		name: 'update_journal_entry',
 		title: 'Update journal entry',
 		description:
-			'자신(봇)이 작성한 일지를 수정한다. patch에 바꿀 필드만 담는다. 다른 봇/사용자 소유는 R-PERM-01로 거부. client_ref는 변경할 수 없다. 매도(sell) 일지에 avg_price가 없으면 R-VAL-J09 WARN(저장은 됨).',
+			'자신(봇)이 작성한 일지를 수정한다. patch에 바꿀 필드만 담는다. 다른 봇/사용자 소유는 R-PERM-01로 거부. client_ref는 변경할 수 없다. 매도(sell) 일지에 avg_price가 없으면 R-VAL-J09 WARN(저장은 됨). B7: patch에 review_md·principle_checks(복기 초안)를 넣을 수 있다 — broken 금지, 사용자가 확정한 복기는 바꿀 수 없음(R-PERM-19).',
 		inputSchema: {
 			id: z.string().describe('journal entry uuid'),
 			patch: z

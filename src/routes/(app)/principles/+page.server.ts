@@ -2,6 +2,7 @@ import { redirect } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import { isReportDate } from '$lib/routing/briefings';
 import { forUser, getPrincipleBodies, listPrincipleVersions } from '$lib/server/repo';
+import { loadPrincipleStats } from '$lib/server/principles/stats';
 import {
 	EMPTY_PRINCIPLES,
 	REDIRECT_TO_CURRENT,
@@ -21,13 +22,14 @@ import { requireUser } from '$lib/server/web/requireUser';
  * - Q-P1: 투자 성향 분석이 현행에 없으면 그 절이 있는 가장 최근 판에서 잘라 부록으로(PROFILE_APPENDIX_ON_CURRENT).
  */
 const HOME = '/principles';
-
 export const load: PageServerLoad = async ({ locals, url }) => {
 	const user = requireUser(locals.user);
 	const v = url.searchParams.get('v');
 	if (v !== null && !isReportDate(v)) redirect(303, HOME);
 	const repo = forUser(locals.supabase, user.id);
 
+	// 집계는 판 목록과 함께 읽는다(직렬로 기다리지 않음). 현행 화면에서만 싣는다.
+	const statsP = v === null ? loadPrincipleStats(repo) : Promise.resolve(null);
 	const { data, error: err } = await listPrincipleVersions(repo);
 	if (err) {
 		return {
@@ -48,5 +50,5 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		}
 	);
 	if (view === REDIRECT_TO_CURRENT) redirect(303, HOME);
-	return { ...view, title: '투자 원칙' };
+	return { ...view, title: '투자 원칙', principleStats: await statsP };
 };

@@ -22,7 +22,7 @@
 	import { TIER_LABEL, isAllowedMapLink, isLocated, type ComplexItem } from '$lib/maps/points';
 	import { afterNavigate } from '$app/navigation';
 	import { onMount, tick, untrack } from 'svelte';
-	import { readCanIds } from '$lib/realestate/budgetFlag';
+	import { canAgeLabel, readCanState } from '$lib/realestate/budgetFlag';
 	import ComplexInfo from './ComplexInfo.svelte';
 	import WeeklyCard from './WeeklyCard.svelte';
 	import type { WeeklyModel } from '$lib/realestate/weekly';
@@ -60,9 +60,13 @@
 	} = $props();
 
 	// B6: 예산 탭이 이 기기에 남긴 '지금 가능' 단지(7일 안). 하이드레이션 뒤에 읽어 서버 화면과 어긋나지 않게 한다.
+	// B6 Nit: 예산 탭을 다시 열어야 갱신되므로 계산한 날을 함께 적는다('n일 전 예산 탭 계산').
 	let canIds = $state<Set<string>>(new Set());
+	let canAge = $state('');
 	onMount(() => {
-		canIds = readCanIds(localStorage);
+		const c = readCanState(localStorage);
+		canIds = c.ids;
+		canAge = canAgeLabel(c.at);
 	});
 
 	const nf = new Intl.NumberFormat('ko-KR');
@@ -261,7 +265,12 @@
 							</dl>
 							{#if it.priceAsOf}<p class="asof">{it.priceAsOf} 기준</p>{/if}
 							{#if canIds.has(it.id)}<p class="asof can" data-testid="budget-can">
-									내 예산으로 지금 가능 · 가정 기반 · 예상
+									내 예산으로 지금 가능 · 가정 기반 · 예상{#if canAge}<span
+											class="can-age"
+											data-testid="budget-can-age"
+										>
+											· {canAge}</span
+										>{/if}
 								</p>{/if}
 							{#if it.gone}<p class="asof gnote">{it.goneNote}</p>{/if}
 							<div class="acts above">
@@ -572,6 +581,9 @@
 	}
 	.asof.can {
 		color: var(--color-accent);
+	}
+	.can-age {
+		color: var(--color-muted);
 	}
 	.vals dd {
 		margin: 2px 0 0;

@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { buildCandidates, buildHhBudget } from './budgetData';
-import { readCanIds, CAN_STORAGE_KEY, CAN_MAX_AGE_DAYS } from './budgetFlag';
+import {
+	readCanIds,
+	readCanState,
+	canAgeLabel,
+	CAN_STORAGE_KEY,
+	CAN_MAX_AGE_DAYS
+} from './budgetFlag';
 import type { ComplexRow, SnapshotRow } from '$lib/maps/points';
 
 describe('B6 가계 요약 만들기', () => {
@@ -113,5 +119,19 @@ describe('B6 관심 단지 카드의 가능 표시 읽기', () => {
 				now
 			).size
 		).toBe(0);
+	});
+});
+
+describe('B6 Nit(B7): 가능 표시의 계산 시점', () => {
+	it('계산 시각을 함께 돌려주고, 날짜 차이를 사람 말로 적는다', () => {
+		const now = new Date(2026, 11, 10, 9, 0).getTime();
+		const at = new Date(2026, 11, 8, 23, 0).getTime();
+		const st = readCanState({ getItem: () => JSON.stringify({ at, ids: ['a'] }) }, now);
+		expect(st.at).toBe(at);
+		expect([...st.ids]).toEqual(['a']);
+		expect(canAgeLabel(at, now)).toBe('2일 전 예산 탭 계산');
+		expect(canAgeLabel(new Date(2026, 11, 10, 0, 5).getTime(), now)).toBe('오늘 예산 탭 계산');
+		expect(canAgeLabel(null, now)).toBe('');
+		expect(readCanState(null, now).at).toBeNull();
 	});
 });

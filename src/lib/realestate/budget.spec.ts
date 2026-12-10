@@ -315,3 +315,39 @@ describe('B6 표시 글', () => {
 		expect([fmtMonths(8), fmtMonths(12), fmtMonths(14)]).toEqual(['8개월', '1년', '1년 2개월']);
 	});
 });
+
+describe('B6 이월 Nit(B7)', () => {
+	it('10조 원을 넘는 한도도 숫자로 계산한다(제한 없음 아님)', () => {
+		// 자기자금 1조(1억 만 원), LTV 99%, 부대비용 0 → 한도 = 1e8 / 0.01 = 100조
+		const p = P({ ownMan: '100000000', ltvPct: '99' });
+		const l = limitOf(p);
+		expect(Number.isFinite(l.price)).toBe(true);
+		expect(l.price).toBeCloseTo(1e10, -2);
+		expect(fmtMan(l.price)).toBe('100조 원');
+		// 금액 대출 + 큰 자기자금도
+		expect(
+			maxPrice(P({ ownMan: '100000000', loanMode: 'amount', loanMan: '100000000' }))
+		).toBeCloseTo(2e8, 3);
+	});
+	it('조 단위 표시', () => {
+		expect(fmtMan(1e8)).toBe('1조 원');
+		expect(fmtMan(123_456_789)).toBe('1조 2,345억 6,789만 원');
+		expect(fmtMan(100_000_500)).toBe('1조 500만 원');
+	});
+	it('음수는 "숫자로" 대신 "0보다 작을 수 없어요"', () => {
+		const r = resolveParams(form({ ltvPct: '-10' }), hh());
+		expect(r.issues.join(' ')).toContain('0보다 작을 수 없어요');
+		expect(r.issues.join(' ')).not.toContain('숫자로');
+		const m = resolveParams(form({ ownMan: '-5,000' }), hh());
+		expect(m.issues.join(' ')).toContain('자기자금은(는) 0보다 작을 수 없어요');
+	});
+	it("비율 칸의 '1,0'은 10%가 되지 않는다(소수점 안내), 금액 칸 쉼표는 천 단위", () => {
+		for (const k of ['ltvPct', 'ratePct', 'acqPct', 'brokerPct'] as const) {
+			const r = resolveParams(form({ [k]: '1,0' }), hh());
+			expect(r.params, k).toBeNull();
+			expect(r.issues.join(' ')).toContain("소수점을 '.'으로");
+		}
+		expect(resolveParams(form({ ratePct: '1.0', years: '30' }), hh()).params?.ratePct).toBe(1);
+		expect(resolveParams(form({ ownMan: '15,000' }), hh()).params?.own).toBe(15000);
+	});
+});

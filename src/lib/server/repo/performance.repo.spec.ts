@@ -292,6 +292,12 @@ describe('B5 리뷰 M-1 — listEstimatedFxDates', () => {
 		expect([...r.data]).toEqual(['2026-12-02']);
 		expect(requests).toHaveLength(3);
 	});
+	it('B6 Nit: 쪽 읽기는 created_at 다음 id로 순서를 고정한다(같은 시각 행이 쪽 경계에서 빠지거나 겹치지 않음)', async () => {
+		const { repo, requests } = stub({ mcp_audit_log: [] });
+		await listEstimatedFxDates(repo, ['2026-12-02']);
+		expect(requests.length).toBeGreaterThan(0);
+		for (const q of requests) expect(q.params.get('order')).toBe('created_at.desc,id.asc');
+	});
 	it('이어 읽을 수 있는 쪽 수를 넘으면 error(추정 여부를 모르니 환산하지 않는다)', async () => {
 		const page = Array.from({ length: FX_NOTE_PAGE }, () => ({
 			created_at: '2026-12-09T09:00:00Z',
