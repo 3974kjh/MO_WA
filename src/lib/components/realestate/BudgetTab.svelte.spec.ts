@@ -97,7 +97,11 @@ describe('B6 예산 탭', () => {
 		expect(inputByLabel('지역').value).toBe('서울, 경기');
 		expect(inputByLabel('가격 상한').value).toBe('70000');
 		expect(inputByLabel('최소 세대수').value).toBe('500');
-		const rows = [...document.querySelectorAll('[data-testid="budget-cands"] li')];
+		const rows = [...document.querySelectorAll('[data-testid="budget-cands"] li.cand')];
+		// B16: 기준 밖이 시작되는 줄에 구분 머리(li.out-head)
+		expect(q('[data-testid="budget-out-head"]').nextElementSibling).toBe(
+			document.querySelectorAll('[data-testid="budget-cands"] li.cand')[2]
+		);
 		expect(rows.map((x) => x.querySelector('.c-name')?.textContent)).toEqual([
 			'지금단지',
 			'나중단지',
@@ -348,6 +352,95 @@ describe('B6 관심 단지 카드 "가능" 표시', () => {
 		const r = render(WatchTab, { items: [item('a')], mapHref: () => '#' });
 		await tick();
 		expect(document.querySelector('[data-testid="budget-can"]')).toBeNull();
+		r.unmount();
+	});
+});
+
+describe('B16(t575) 내 기준만 보기', () => {
+	// 운영 자료처럼 거의 다 기준 안(서울·경기·500세대 이상·7억 이하)이고 기준 밖은 40번째 뒤에만 있는 경우
+	const many = (): BudgetPageData['candidates'] => [
+		...Array.from({ length: 45 }, (_, i) => ({
+			id: `m${i}`,
+			name: `기준단지${String(i).padStart(2, '0')}`,
+			region: '경기도 파주시',
+			households: 900,
+			medMan: 30000 + i * 100,
+			askMan: null,
+			priceAsOf: '2026-12-01'
+		})),
+		{
+			id: 'x1',
+			name: '가격없음단지',
+			region: '경기도 파주시',
+			households: 900,
+			medMan: null,
+			askMan: null,
+			priceAsOf: null
+		},
+		{
+			id: 'x2',
+			name: '비싼단지',
+			region: '서울특별시 노원구',
+			households: 900,
+			medMan: 70001,
+			askMan: null,
+			priceAsOf: '2026-12-01'
+		},
+		{
+			id: 'x3',
+			name: '작은단지',
+			region: '서울특별시 노원구',
+			households: 499,
+			medMan: 30000,
+			askMan: null,
+			priceAsOf: '2026-12-01'
+		}
+	];
+	const names = () =>
+		[...document.querySelectorAll('[data-testid="budget-cands"] li.cand .c-name')].map(
+			(n) => n.textContent
+		);
+	const check = () =>
+		[...document.querySelectorAll('label.chk')]
+			.find((l) => l.textContent?.includes('내 기준만 보기'))!
+			.querySelector('input') as HTMLInputElement;
+	const more = () =>
+		[...document.querySelectorAll('button.more')][0] as HTMLButtonElement | undefined;
+
+	it('체크하면 숨긴 수가 보이고, 더 보기에서 기준 밖이 빠지며, 펼친 목록에도 기준 밖이 없다', async () => {
+		const r = render(BudgetTab, { data: data({ candidates: many() }) });
+		expect(q('[data-testid="budget-count"]').textContent).toContain('전체 48곳 중 내 기준 45곳');
+		expect(more()!.textContent).toMatch(/8곳 더 보기\s*· 기준 밖 3곳 포함/);
+		more()!.click();
+		flushSync();
+		expect(names()).toHaveLength(48);
+		expect(q('[data-testid="budget-out-head"]').textContent).toContain('기준 밖 3곳');
+		await userEvent.click(check());
+		await new Promise((res) => setTimeout(res, 0));
+		flushSync();
+		expect(check().checked).toBe(true);
+		expect(stored()).toMatchObject({ onlyMatch: true });
+		expect(q('[data-testid="budget-count"]').textContent).toContain('기준 밖 3곳 숨김');
+		// 체크를 바꾸면 '더 보기'는 다시 접힌다
+		expect(names()).toHaveLength(40);
+		expect(more()!.textContent?.trim()).toBe('5곳 더 보기');
+		more()!.click();
+		flushSync();
+		expect(names()).toHaveLength(45);
+		expect(names()).not.toContain('가격없음단지');
+		expect(names()).not.toContain('비싼단지');
+		expect(names()).not.toContain('작은단지');
+		expect(document.querySelector('[data-testid="budget-out-head"]')).toBeNull();
+		await userEvent.click(check());
+		flushSync();
+		expect(names()).toHaveLength(40);
+		expect(q('[data-testid="budget-count"]').textContent).not.toContain('숨김');
+		r.unmount();
+	});
+
+	it('모두 기준 안이면 그렇다고 적는다', () => {
+		const r = render(BudgetTab, { data: data({ candidates: many().slice(0, 3) }) });
+		expect(q('[data-testid="budget-count"]').textContent).toContain('모두 기준 안');
 		r.unmount();
 	});
 });

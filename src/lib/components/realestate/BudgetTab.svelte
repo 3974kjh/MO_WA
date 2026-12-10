@@ -5,7 +5,8 @@
 	 * - 입력값은 이 기기(localStorage)에만 저장한다. 서버·DB로 보내지 않는다.
 	 * - 모든 숫자는 '가정 기반 · 예상'(저축은 매달 같고, 단지 가격은 지금 그대로).
 	 */
-	import { untrack } from 'svelte';
+	import { tick, untrack } from 'svelte';
+	import { revealListTop } from '$lib/nav/listTop';
 	import Card from '$lib/components/ui/Card.svelte';
 	import ErrorState from '$lib/components/ui/ErrorState.svelte';
 	import SegmentedControl from '$lib/components/ui/SegmentedControl.svelte';
@@ -57,6 +58,19 @@
 	const matchCount = $derived(views.filter((v) => v.match).length);
 	const LIMIT_ROWS = 40;
 	const rows = $derived(showAll ? shown : shown.slice(0, LIMIT_ROWS));
+	// B16(t575): 후보는 '내 기준 먼저'로 정렬되고 40곳까지만 그려서, 기준 밖 단지가 40번째 뒤에만 있으면
+	// 체크해도 보이는 목록이 그대로였다(필터는 됐지만 티가 안 남). 기준 밖이 시작되는 줄에 구분 머리를 달고,
+	// 체크를 바꾸면 '더 보기'를 접고 목록 시작으로 돌아가며, 머리 문구에 숨긴 수를 적는다.
+	const outCount = $derived(views.length - matchCount);
+	const firstOut = $derived(form.onlyMatch ? -1 : rows.findIndex((v) => !v.match));
+	const hiddenOut = $derived(showAll ? 0 : shown.slice(LIMIT_ROWS).filter((v) => !v.match).length);
+	let candsEl = $state<HTMLElement>();
+	async function toggleOnlyMatch(on: boolean) {
+		set('onlyMatch', on);
+		showAll = false;
+		await tick();
+		if (candsEl) revealListTop(candsEl);
+	}
 
 	const stockOn = $derived(form.withStock ?? hh?.stockDefaultOn ?? false);
 
@@ -392,14 +406,16 @@
 				<p class="empty">후보 단지가 없어요. 관심 단지를 먼저 추가해 주세요.</p>
 			{:else}
 				<div class="cand-head">
-					<p class="hint" data-testid="budget-count">
-						{basisLabel} 기준 · 전체 {views.length}곳 중 내 기준 {matchCount}곳
+					<p class="hint" data-testid="budget-count" aria-live="polite">
+						{basisLabel} 기준 · 전체 {views.length}곳 중 내 기준 {matchCount}곳{#if form.onlyMatch && outCount > 0}
+							· 기준 밖 {outCount}곳 숨김{:else if outCount === 0}
+							· 모두 기준 안{/if}
 					</p>
 					<label class="chk">
 						<input
 							type="checkbox"
 							checked={form.onlyMatch}
-							onchange={(e) => set('onlyMatch', e.currentTarget.checked)}
+							onchange={(e) => toggleOnlyMatch(e.currentTarget.checked)}
 						/>
 						<span>내 기준만 보기</span>
 					</label>
@@ -407,8 +423,13 @@
 				{#if shown.length === 0}
 					<p class="empty">조건에 맞는 단지가 없어요.</p>
 				{:else}
-					<ul class="cands" data-testid="budget-cands">
-						{#each rows as v (v.c.id)}
+					<ul class="cands" data-testid="budget-cands" tabindex="-1" bind:this={candsEl}>
+						{#each rows as v, i (v.c.id)}
+							{#if i === firstOut}
+								<li class="out-head" data-testid="budget-out-head">
+									기준 밖 {outCount}곳
+								</li>
+							{/if}
 							<li class="cand" data-status={v.status.kind} data-match={v.match}>
 								<div class="c-main">
 									<strong class="c-name">{v.c.name}</strong>
@@ -440,7 +461,8 @@
 					</ul>
 					{#if !showAll && shown.length > LIMIT_ROWS}
 						<button type="button" class="ghost more" onclick={() => (showAll = true)}>
-							{shown.length - LIMIT_ROWS}곳 더 보기
+							{shown.length - LIMIT_ROWS}곳 더 보기{#if !form.onlyMatch && hiddenOut > 0}
+								· 기준 밖 {hiddenOut}곳 포함{/if}
 						</button>
 					{/if}
 				{/if}
@@ -634,6 +656,16 @@
 		gap: 4px 12px;
 		padding: 12px 0;
 		border-top: 1px solid var(--color-line);
+	}
+	.cands:focus {
+		outline: none;
+	}
+	.out-head {
+		padding: 16px 0 8px;
+		border-top: 1px solid var(--color-line);
+		font-size: var(--text-xs);
+		font-weight: 700;
+		color: var(--color-muted);
 	}
 	.cand[data-match='false'] .c-name {
 		color: var(--color-muted);

@@ -225,6 +225,37 @@ describe('B6 후보 단지 판정·정렬', () => {
 		expect(miss.nohh).toEqual(['households']);
 		expect(miss.noprice).toEqual(['price']);
 	});
+	it('B16(t575) 경계값: 정확히 7억·500세대는 맞음, 7억+1만 원·499세대·누락·서울·경기 밖은 기준 밖', () => {
+		const v = evaluateCandidates(
+			[
+				C({ id: 'p7', medMan: 70000 }),
+				C({ id: 'p7+1', medMan: 70001 }),
+				C({ id: 'h500', households: 500 }),
+				C({ id: 'h499', households: 499 }),
+				C({ id: 'noprice', medMan: null }),
+				C({ id: 'nohh', households: null }),
+				C({ id: 'seoul', region: '서울특별시 노원구' }),
+				C({ id: 'gg', region: '경기도 파주시' }),
+				C({ id: 'incheon', region: '인천광역시 연수구' }),
+				C({ id: 'gw', region: '강원특별자치도 춘천시' })
+			],
+			p,
+			DEFAULT_FORM
+		);
+		const m = Object.fromEntries(v.map((x) => [x.c.id, x.match]));
+		expect(m).toEqual({
+			p7: true,
+			'p7+1': false,
+			h500: true,
+			h499: false,
+			noprice: false,
+			nohh: false,
+			seoul: true,
+			gg: true,
+			incheon: false,
+			gw: false
+		});
+	});
 	it('기준 칸을 비우면 그 기준은 안 건다', () => {
 		const f = { regions: '', maxPriceMan: '', minHouseholds: '' };
 		const v = evaluateCandidates([C({ region: '부산', households: 10, medMan: 999999 })], p, f);
