@@ -124,6 +124,18 @@ describe('journalTextFilter', () => {
 		expect(long).toContain(`review_md.ilike."%${'가'.repeat(JOURNAL_SEARCH_MAX)}%"`);
 		expect(long).not.toContain('가'.repeat(JOURNAL_SEARCH_MAX + 1));
 	});
+	it('B11 Nit-3: 100번째 자리가 이모지(서로게이트 쌍)여도 반으로 자르지 않는다 — U+FFFD가 검색어에 안 들어간다', () => {
+		const q = '가'.repeat(JOURNAL_SEARCH_MAX - 1) + '😀' + '나나';
+		const f = journalTextFilter(q)!;
+		expect(f).not.toContain('\uFFFD');
+		// 코드포인트 100개 = 가×99 + 😀 (뒤의 나나는 잘림)
+		expect(f).toContain(`title.ilike."%${'가'.repeat(JOURNAL_SEARCH_MAX - 1)}😀%"`);
+		expect(f).not.toContain('나');
+		// 외톨이 서로게이트가 없다(모든 서로게이트는 쌍을 이룬다)
+		expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(f)).toBe(
+			false
+		);
+	});
 	it('B11: review=false(복기 칸 없는 DB 재시도)면 review_md를 빼고 나머지는 같다', () => {
 		expect(journalTextFilter('추가', false)).toBe(
 			'search_tsv.wfts(simple)."추가",title.ilike."%추가%",memo_md.ilike."%추가%"'

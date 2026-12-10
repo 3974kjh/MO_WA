@@ -2316,6 +2316,28 @@ describe('submit_daily_market_feed — portfolio snapshot (B1)', () => {
 		expect(Number(snaps()[0]!.total_value)).toBeCloseTo(expectedTotal, 2);
 	});
 
+	it('B11 L-6: 같은 날 홈 행의 합계가 피드 합계와 같아도 출처를 피드로 바꿔 쓴다(unchanged로 남지 않는다)', async () => {
+		holdings();
+		switchOn();
+		snaps().push({
+			id: 1,
+			owner_id: OWNER_A,
+			as_of: '2026-11-30',
+			currency: 'KRW',
+			total_value: expectedTotal,
+			extra: { source: 'web_home_view', holdings: 2 }
+		});
+		const out = ok(await feed(validPayload()));
+		// 합계가 같아 값은 그대로지만 출처가 web_home_view로 남으면 홈 백업이 이 행을 다시 덮을 수 있다
+		expect(out.snapshot).toEqual({ as_of: '2026-11-30', recorded: true, reason: 'recorded' });
+		expect(snaps()).toHaveLength(1);
+		expect(snaps()[0]!.extra).toMatchObject({ source: 'mcp_feed', feed_id: 'fm-20261130-1' });
+		expect(Number(snaps()[0]!.total_value)).toBeCloseTo(expectedTotal, 2);
+		// 같은 피드를 다시 보내면 이제는 피드 행이라 unchanged
+		const again = ok(await feed(validPayload()));
+		expect(again.snapshot).toMatchObject({ recorded: false, reason: 'unchanged' });
+	});
+
 	it('skips (no partial total) when a holding has no price', async () => {
 		holdings();
 		switchOn();

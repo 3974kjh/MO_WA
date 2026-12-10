@@ -7,6 +7,7 @@ import {
 	getJournalReviewRow,
 	isReviewSchemaMissing,
 	listConfirmedPrincipleChecks,
+	listPrincipleCheckRows,
 	PRINCIPLE_STATS_CAP,
 	saveJournalReview
 } from './journalReview.repo';
@@ -95,6 +96,28 @@ describe('B7 journalReview.repo', () => {
 		expect(q.params.get('order')).toBe('entry_date.desc,id.asc');
 		expect(q.params.get('limit')).toBe(String(PRINCIPLE_STATS_CAP + 1));
 		expect(q.params.get('owner_id')).toBe(`eq.${OWNER}`);
+	});
+	it('B11 Nit-4: 상한 경계 — 정확히 900건이면 잘림 아님(전부 반환), 901건째가 오면 잘림(900건만)', async () => {
+		const mk = (n: number) =>
+			Array.from({ length: n }, (_, i) => ({
+				entry_date: '2026-12-01',
+				reviewed_at: '2026-12-01T00:00:00Z',
+				principle_checks: { i }
+			}));
+		for (const fn of [
+			(repo: Parameters<typeof listPrincipleCheckRows>[0]) =>
+				listConfirmedPrincipleChecks(repo, '2026-09-11'),
+			(repo: Parameters<typeof listPrincipleCheckRows>[0]) => listPrincipleCheckRows(repo)
+		]) {
+			const exact = await fn(stub({ status: 200, body: mk(PRINCIPLE_STATS_CAP) }).repo);
+			expect(exact.truncated).toBe(false);
+			expect(exact.data).toHaveLength(PRINCIPLE_STATS_CAP);
+			const over = await fn(stub({ status: 200, body: mk(PRINCIPLE_STATS_CAP + 1) }).repo);
+			expect(over.truncated).toBe(true);
+			expect(over.data).toHaveLength(PRINCIPLE_STATS_CAP);
+			const short = await fn(stub({ status: 200, body: mk(PRINCIPLE_STATS_CAP - 1) }).repo);
+			expect(short.truncated).toBe(false);
+		}
 	});
 	it('마이그레이션 전이면 세 함수 모두 missing(오류 아님)', async () => {
 		const { repo } = stub(MISSING);

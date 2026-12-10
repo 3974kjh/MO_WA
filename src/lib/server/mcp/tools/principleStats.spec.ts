@@ -148,6 +148,23 @@ describe('B11 get_principle_stats', () => {
 		expect(s.oldest_counted).toBe(many[PRINCIPLE_STATS_CAP - 1]!.entry_date);
 	});
 
+	it('B11 Nit-4: 정확히 cap건이면 truncated=false(전부 셌다)', async () => {
+		const exact = Array.from({ length: PRINCIPLE_STATS_CAP }, (_, i) => ({
+			entry_date: new Date(Date.UTC(2026, 11, 9) - i * 86_400_000).toISOString().slice(0, 10),
+			reviewed_at: '2026-12-01T00:00:00Z',
+			principle_checks: { 'TR-12-STOP-LINE': 'kept' }
+		}));
+		const s = (await call(stub({ status: 200, body: exact }).repo)).data as unknown as Stats;
+		expect(s.truncated).toBe(false);
+		expect(s.reviews.confirmed).toBe(PRINCIPLE_STATS_CAP);
+	});
+
+	it('B11 L-5: 도구 설명이 oldest_counted의 다음 날을 from으로 하라고 안내한다', () => {
+		const def = READ_TOOL_DEFS.find((d) => d.name === 'get_principle_stats')!;
+		expect(def.description).toContain('oldest_counted의 다음 날을 from');
+		expect(def.description).toContain('일부만 셌을 수 있');
+	});
+
 	it('같은 데이터면 같은 답(결정적)', async () => {
 		const a = (await call(stub({ status: 200, body: ROWS }).repo)).data;
 		const b = (await call(stub({ status: 200, body: ROWS }).repo)).data;

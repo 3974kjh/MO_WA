@@ -72,7 +72,8 @@ export const JOURNAL_SEARCH_MAX = 100;
  * 그대로다(로컬 PG 1만 행 측정은 B11 DESIGN). review=false는 복기 칸이 아직 없는 DB(마이그레이션 전) 대비 재시도용.
  */
 export function journalTextFilter(q: string, review = true): string | null {
-	const v = ilikeValue(q.slice(0, JOURNAL_SEARCH_MAX));
+	// 코드포인트 단위로 자른다: UTF-16 slice는 100번째 자리의 이모지(서로게이트 쌍)를 반으로 잘라 U+FFFD가 검색어에 들어간다(B11 Nit-3)
+	const v = ilikeValue(Array.from(q).slice(0, JOURNAL_SEARCH_MAX).join(''));
 	if (!v) return null;
 	const term = v.slice(2, -2);
 	return [

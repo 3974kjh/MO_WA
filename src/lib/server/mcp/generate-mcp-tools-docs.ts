@@ -166,6 +166,9 @@ function shapeToJsonSchema(
 	// Drop $schema noise for readable committed docs.
 	const rest = { ...schema };
 	delete rest.$schema;
+	// z.object()가 붙이는 최상위 additionalProperties:false는 실제 tools/list 스키마에 없고(모르는 입력 키는 거절이 아니라 무시된다)
+	// 문서만 거절처럼 읽히게 하므로 뺀다(B11 리뷰 Nit-1). 중첩 객체의 값은 그대로 둔다.
+	if (rest.additionalProperties === false) delete rest.additionalProperties;
 	return rest;
 }
 
@@ -378,6 +381,9 @@ export function renderMcpToolsDocs(repoRoot = REPO_ROOT): string {
 		'> Source: live zod `inputSchema` shapes registered by `registerAllMcpTools`,',
 		'> converted with `z.toJSONSchema`. Drift is gated by',
 		'> `src/lib/server/mcp/generate-mcp-tools-docs.spec.ts`.',
+		'>',
+		'> Input keys a tool does not list are **ignored**, not rejected (the schemas below',
+		'> carry no top-level `additionalProperties`, same as the live `tools/list`).',
 		'',
 		renderOperatorGuide(),
 		'## Tools',

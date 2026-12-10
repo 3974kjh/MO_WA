@@ -7,6 +7,9 @@
 > Source: live zod `inputSchema` shapes registered by `registerAllMcpTools`,
 > converted with `z.toJSONSchema`. Drift is gated by
 > `src/lib/server/mcp/generate-mcp-tools-docs.spec.ts`.
+>
+> Input keys a tool does not list are **ignored**, not rejected (the schemas below
+> carry no top-level `additionalProperties`, same as the live `tools/list`).
 
 ## Operator connection guide
 
@@ -255,8 +258,7 @@ Registered tools: **45** (must match `ALL_MCP_TOOL_NAMES`).
     "kind",
     "state",
     "title"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -284,8 +286,7 @@ Registered tools: **45** (must match `ALL_MCP_TOOL_NAMES`).
   },
   "required": [
     "id"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -314,8 +315,7 @@ Registered tools: **45** (must match `ALL_MCP_TOOL_NAMES`).
   },
   "required": [
     "id"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -345,8 +345,7 @@ Registered tools: **45** (must match `ALL_MCP_TOOL_NAMES`).
   },
   "required": [
     "id"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -377,8 +376,7 @@ Registered tools: **45** (must match `ALL_MCP_TOOL_NAMES`).
   },
   "required": [
     "id"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -408,8 +406,7 @@ Registered tools: **45** (must match `ALL_MCP_TOOL_NAMES`).
       "description": "서버 표시 ID (예: R-0001)",
       "type": "string"
     }
-  },
-  "additionalProperties": false
+  }
 }
 ```
 
@@ -439,8 +436,7 @@ Registered tools: **45** (must match `ALL_MCP_TOOL_NAMES`).
       "description": "서버 표시 ID (예: P-0412)",
       "type": "string"
     }
-  },
-  "additionalProperties": false
+  }
 }
 ```
 
@@ -491,8 +487,7 @@ Registered tools: **45** (must match `ALL_MCP_TOOL_NAMES`).
     "as_of",
     "expected_count",
     "dry_run"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -575,8 +570,7 @@ Registered tools: **45** (must match `ALL_MCP_TOOL_NAMES`).
   },
   "required": [
     "currency"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -598,8 +592,7 @@ Registered tools: **45** (must match `ALL_MCP_TOOL_NAMES`).
 ```json
 {
   "type": "object",
-  "properties": {},
-  "additionalProperties": false
+  "properties": {}
 }
 ```
 
@@ -630,8 +623,7 @@ Registered tools: **45** (must match `ALL_MCP_TOOL_NAMES`).
       "minimum": 1,
       "maximum": 40
     }
-  },
-  "additionalProperties": false
+  }
 }
 ```
 
@@ -646,7 +638,7 @@ Registered tools: **45** (must match `ALL_MCP_TOOL_NAMES`).
 - **Required scope:** `read`
 - **Annotations:** readOnlyHint=true, idempotentHint=true
 
-B11 원칙 조항별 지킴(kept)·어김(broken)·해당 없음(na) 수. 사용자의 확정 복기(confirmed)와 초안(draft, 확정 전)을 따로, 합계(total)도. from/to(entry_date, KST, 포함)로 기간 선택. 보관된 일지 제외. 읽기 전용·이 키 소유자 일지만. 최근 날짜부터 최대 cap(900)건을 센다 — 넘으면 truncated=true이고 oldest_counted 이전은 빠진다(기간을 좁혀 다시). 마이그레이션 전이면 available=false. 'broken'은 사용자가 확정·저장한 표시이며 봇은 쓸 수 없다(R-PERM-19).
+B11 원칙 조항별 지킴(kept)·어김(broken)·해당 없음(na) 수. 사용자의 확정 복기(confirmed)와 초안(draft, 확정 전)을 따로, 합계(total)도. from/to(entry_date, KST, 포함)로 기간 선택. 보관된 일지 제외. 읽기 전용·이 키 소유자 일지만. 최근 날짜부터 최대 cap(900)건을 센다 — 넘으면 truncated=true이고 oldest_counted 이전은 빠진다. oldest_counted 날짜 자체도 일부만 셌을 수 있으니, 기간을 좁힐 때는 oldest_counted의 다음 날을 from으로 한다(from=oldest_counted면 같은 곳에서 또 잘린다). 마이그레이션 전이면 available=false. 'broken'은 사용자가 확정·저장한 표시이며 봇은 쓸 수 없다(R-PERM-19).
 
 #### Input JSON Schema
 
@@ -664,8 +656,7 @@ B11 원칙 조항별 지킴(kept)·어김(broken)·해당 없음(na) 수. 사용
       "type": "string",
       "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
     }
-  },
-  "additionalProperties": false
+  }
 }
 ```
 
@@ -687,8 +678,7 @@ B11 원칙 조항별 지킴(kept)·어김(broken)·해당 없음(na) 수. 사용
 ```json
 {
   "type": "object",
-  "properties": {},
-  "additionalProperties": false
+  "properties": {}
 }
 ```
 
@@ -726,8 +716,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
   "required": [
     "id",
     "include_body"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -774,8 +763,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
   "required": [
     "include_archived",
     "limit"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -841,8 +829,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
   "required": [
     "include_archived",
     "limit"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -874,8 +861,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
     "include_archived": {
       "type": "boolean"
     }
-  },
-  "additionalProperties": false
+  }
 }
 ```
 
@@ -932,8 +918,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
     "watchlist_only",
     "include_archived",
     "limit"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -1012,8 +997,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
     "include_body",
     "include_archived",
     "limit"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -1060,8 +1044,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
   "required": [
     "include_archived",
     "limit"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -1111,8 +1094,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
   "required": [
     "status",
     "limit"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -1168,8 +1150,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
   "required": [
     "status",
     "limit"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -1250,8 +1231,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
     "include_body",
     "include_archived",
     "limit"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -1321,8 +1301,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
     "change_type",
     "proposed_values",
     "evidence"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -1396,8 +1375,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
     "proposed_body_md",
     "reason_md",
     "evidence"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -1476,8 +1454,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
   "required": [
     "cells",
     "dry_run"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -1512,8 +1489,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
   },
   "required": [
     "rows"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -1568,8 +1544,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
   },
   "required": [
     "as_of"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -1604,8 +1579,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
   },
   "required": [
     "rows"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -1663,8 +1637,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
     "q",
     "include_archived",
     "limit"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -1978,8 +1951,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
     "feed_date",
     "feed_id",
     "dry_run"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -2076,8 +2048,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
   },
   "required": [
     "dry_run"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -2248,8 +2219,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
   "required": [
     "id",
     "patch"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -2325,8 +2295,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
   },
   "required": [
     "position_id"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -2378,8 +2347,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
   },
   "required": [
     "title"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -2453,8 +2421,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
     "title",
     "domain",
     "kind"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -2547,8 +2514,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
     "annual_rate_pct",
     "maturity_month",
     "sort_order"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -2659,8 +2625,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
     "account_id",
     "grows",
     "sort_order"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -2720,8 +2685,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
   },
   "required": [
     "ticker"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -2989,8 +2953,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
     "as_of",
     "items",
     "dry_run"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -3094,8 +3057,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
   "required": [
     "stats",
     "dry_run"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -3261,8 +3223,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
     "as_of",
     "items",
     "dry_run"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -3427,8 +3388,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
     "summary",
     "body_md",
     "sources"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -3487,8 +3447,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
     "schema_version",
     "dry_run",
     "profile"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -3510,8 +3469,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
 ```json
 {
   "type": "object",
-  "properties": {},
-  "additionalProperties": false
+  "properties": {}
 }
 ```
 

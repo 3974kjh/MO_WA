@@ -41,8 +41,8 @@
 	let Panel = $state<PanelComp | null>(null);
 	let panelOpen = $state(untrack(() => open));
 	// 일지 refClient와 같은 GET(읽기 전용). 일지 첫 화면 청크를 쪼개지 않으려고 여기서 직접 부른다.
-	// 화면에 그리지 않는 조회 결과 보관(반응성 불필요) — SvelteMap은 값이 바뀔 때 다시 그릴 일이 없어 무게만 더한다
-	// eslint-disable-next-line svelte/prefer-svelte-reactivity
+	// 화면에 그리지 않는 조회 결과 보관(반응성 불필요)
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- 값이 바뀌어도 다시 그릴 일이 없어 SvelteMap은 무게만 더한다
 	const cache = new Map<string, JournalRef>();
 	async function fetchRef(id: string): Promise<JournalRef> {
 		const hit = cache.get(id);
