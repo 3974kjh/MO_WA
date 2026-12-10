@@ -258,7 +258,9 @@
 					<span class="k">{r.name}</span>
 					<span class="v">{label(r.last!)}</span>
 					{#if t}
-						<span class="c {t.dir}"><span class="sr-only">{t.sr} </span>{t.text}</span>
+						<span class="c {t.dir}"
+							>{#if t.dir !== 'flat'}<span class="sr-only">{t.sr} </span>{/if}{t.text}</span
+						>
 					{/if}
 				</li>
 			{/each}

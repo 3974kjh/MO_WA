@@ -923,9 +923,50 @@ describe('ComplexMap 카드 본문·하단·도킹(디자이너 F3)', () => {
 		expect(t.bd.scrollTop).toBe(0);
 		expect(row.top).toBeGreaterThanOrEqual(bdr.top);
 		expect(row.bottom).toBeLessThanOrEqual(bdr.bottom + 0.5);
+		// 접힌 칸 안에서 한 줄이 위 테두리 1px만큼 넘치지 않는다(B13 리뷰 Nit-8). 테스트 환경엔 tokens.css가 없어 테두리 색을 심는다
+		sp.style.setProperty('--color-line', '#DCE0E7');
+		expect(getComputedStyle(sp).borderTopWidth).toBe('1px');
+		const line = sp.querySelector('.row')!.getBoundingClientRect();
+		expect(line.bottom).toBeLessThanOrEqual(sp.getBoundingClientRect().bottom + 0.05);
 		// (같은 단지의 기록은 앞선 시험이 받아 둔 60초 보관을 쓸 수 있어 요청 횟수는 보지 않는다)
 		void spy;
 		t.r.unmount();
+		vi.restoreAllMocks();
+	});
+	it('B13 리뷰 L-4: 상한까지 올려도 시세 줄이 본문에 안 들어가는 낮은 지도에서는 그 줄을 빼고(스크롤에 반쯤 걸치지 않게) 본문을 원래 최소로 잰다', async () => {
+		vi.spyOn(globalThis, 'fetch').mockImplementation(
+			async () =>
+				new Response(
+					JSON.stringify({
+						points: [
+							{ d: '2026-12-01', med: 58000, askMin: null, askMax: null },
+							{ d: '2026-12-09', med: 59600, askMin: null, askMax: null }
+						],
+						capped: false
+					}),
+					{ status: 200, headers: { 'content-type': 'application/json' } }
+				)
+		);
+		const at = async (h: number) => {
+			const t = await mountSized(380, h, fakeSdk(), 126.567, { spark: true });
+			await new Promise((r) => setTimeout(r, 300));
+			await frames();
+			flushSync();
+			const res = {
+				dock: t.card.classList.contains('dock'),
+				spark: t.card.querySelector('[data-testid="spark-slot"]') != null,
+				over: t.bd.scrollHeight - t.bd.clientHeight
+			};
+			t.r.unmount();
+			return res;
+		};
+		// 넉넉한 지도: 줄이 있고 스크롤 없이 다 보인다(B10 L-2 그대로)
+		expect(await at(450)).toEqual({ dock: true, spark: true, over: 0 });
+		// 줄만 몇 px 밀려나는 높이(1280×800에 해당)·본문이 눌린 높이(720에 해당): 줄을 빼고 나머지는 스크롤 없이
+		expect(await at(430)).toEqual({ dock: true, spark: false, over: 0 });
+		const low = await at(360);
+		expect(low.dock).toBe(true);
+		expect(low.spark).toBe(false);
 		vi.restoreAllMocks();
 	});
 	it('Nit-1·Info-1: 지도 크기가 바뀌면 넘침(탭 정지·페이드)을 다시 재고 카드를 다시 놓는다(한 번 — 되풀이 없음)', async () => {

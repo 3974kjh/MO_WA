@@ -162,6 +162,8 @@ describe('B11 get_principle_stats', () => {
 	it('B11 L-5: 도구 설명이 oldest_counted의 다음 날을 from으로 하라고 안내한다', () => {
 		const def = READ_TOOL_DEFS.find((d) => d.name === 'get_principle_stats')!;
 		expect(def.description).toContain('oldest_counted의 다음 날을 from');
+		// B13 리뷰 Nit-5: 더 오래된 쪽을 마저 세는 법
+		expect(def.description).toContain('더 오래된 쪽은 to=oldest_counted');
 		expect(def.description).toContain('일부만 셌을 수 있');
 	});
 

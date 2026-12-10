@@ -760,7 +760,7 @@ export const READ_TOOL_DEFS: readonly ReadToolDef[] = [
 		description:
 			'B11 원칙 조항별 지킴(kept)·어김(broken)·해당 없음(na) 수. 사용자의 확정 복기(confirmed)와 초안(draft, 확정 전)을 따로, 합계(total)도. ' +
 			'from/to(entry_date, KST, 포함)로 기간 선택. 보관된 일지 제외. 읽기 전용·이 키 소유자 일지만. ' +
-			'최근 날짜부터 최대 cap(900)건을 센다 — 넘으면 truncated=true이고 oldest_counted 이전은 빠진다. oldest_counted 날짜 자체도 일부만 셌을 수 있으니, 기간을 좁힐 때는 oldest_counted의 다음 날을 from으로 한다(from=oldest_counted면 같은 곳에서 또 잘린다). ' +
+			'최근 날짜부터 최대 cap(900)건을 센다 — 넘으면 truncated=true이고 oldest_counted 이전은 빠진다. oldest_counted 날짜 자체도 일부만 셌을 수 있으니, 기간을 좁힐 때는 oldest_counted의 다음 날을 from으로 한다(from=oldest_counted면 같은 곳에서 또 잘린다). 더 오래된 쪽은 to=oldest_counted(같은 from)로 다시 부른다 — 그날 전체와 그 이전을 세므로 from=그 다음 날로 다시 부른 결과와 겹치지 않아 조항별 수를 더하면 되고(처음 잘린 결과는 그날을 일부만 셌으니 더하지 않는다), 또 잘리면 같은 방법을 되풀이한다. ' +
 			"마이그레이션 전이면 available=false. 'broken'은 사용자가 확정·저장한 표시이며 봇은 쓸 수 없다(R-PERM-19).",
 		shape: principleStatsShape,
 		handler: getPrincipleStatsHandler

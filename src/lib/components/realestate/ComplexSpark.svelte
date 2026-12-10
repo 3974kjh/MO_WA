@@ -124,7 +124,7 @@
 		<div class="row">
 			<span class="k">시세 추이 · 실거래 중앙값</span>
 			<span class="c {dir}" data-testid="spark-change"
-				><span class="sr-only">{dirWord[dir]} </span>{chgText}</span
+				>{#if dir !== 'flat'}<span class="sr-only">{dirWord[dir]} </span>{/if}{chgText}</span
 			>
 		</div>
 		{#if compact}
@@ -153,9 +153,11 @@
 		border-top: 1px solid var(--color-line);
 		overflow: hidden;
 	}
-	/* 접힌 한 줄(B10 L-2): 칸 28px = 위 8px + 한 줄 20px. 위 간격 10px은 그대로라 블록 38px(SPARK_COMPACT_BLOCK) */
+	/* 접힌 한 줄(B10 L-2): 칸 28px = 위 테두리 1 + 위 7px + 한 줄 20px(B13 리뷰 Nit-8: 테두리 1px만큼 넘치던 것).
+	   위 간격 10px은 그대로라 블록 38px(SPARK_COMPACT_BLOCK) */
 	.sp.compact {
 		height: 28px;
+		padding-top: 7px;
 	}
 	.sp.compact .note {
 		height: 20px;

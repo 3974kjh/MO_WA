@@ -16,6 +16,7 @@ import {
 	DOCK_GAP,
 	DOCK_LAB_GAP,
 	dockBodyShort,
+	dockSparkFold,
 	dockMaxH,
 	dockPanBy,
 	FADE_H,
@@ -465,6 +466,13 @@ describe('카드 자리·자동 이동(PC)', () => {
 		expect(dockBodyShort(dockMaxH(368, 58, 170), 170)).toBe(true);
 		expect(dockMaxH(368, 58, 124)).toBe(244); // 링크를 본문으로 옮기면(−46) 들어감
 		expect(dockBodyShort(244, 124)).toBe(false);
+		// B13 리뷰 L-4: 시세 줄(38)만 밀려났거나 본문이 120보다 눌렸으면 줄을 뺀다 · 넘침 없음/긴 상세(넉넉한 본문)는 그대로
+		expect(dockSparkFold(0, 100)).toBe(false);
+		expect(dockSparkFold(1, 100)).toBe(false);
+		expect(dockSparkFold(2, 98)).toBe(true);
+		expect(dockSparkFold(39, 200)).toBe(true);
+		expect(dockSparkFold(40, 200)).toBe(false);
+		expect(dockSparkFold(80, 11)).toBe(true);
 		const dot = { tear: false, pinH: 0 };
 		const m = { w: 415, h: 468 };
 		// 카운터·컨트롤이 없으면: 시트 위 남은 영역 8 … 468 − 34 − 257 = 177의 가운데로(세로만)

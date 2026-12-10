@@ -209,6 +209,7 @@ ID 형식: `R-<영역>-<번호>` (예: `R-VAL-R12`, `R-PERM-04`, `R-SYS-05`).
 - 입력: `from`·`to`(선택, `entry_date` KST 날짜, 양끝 포함, 실제 달력 날짜만, `from ≤ to`). 둘 다 없으면 전체 기간.
 - 출력: `{available, from, to, reviews:{confirmed, draft}, truncated, cap, oldest_counted, clauses:[{id, section, title, confirmed:{kept,broken,na}, draft:{…}, total:{…}}]}`.
   - 최근 날짜부터 최대 `cap`(900)건을 센다. 넘으면 `truncated=true`이고 `oldest_counted`보다 오래된 복기는 빠졌다. `oldest_counted` 날짜 자체도 상한이 그날 중간에서 잘려 **일부만 셌을 수 있다** → 기간을 좁혀 다시 부를 때는 **`oldest_counted`의 다음 날을 `from`으로** 한다(`from=oldest_counted`로 부르면 같은 자리에서 또 잘린다).
+  - 더 오래된 쪽은 **`to=oldest_counted`**(같은 `from`)로 다시 부른다. 그날 전체와 그 이전을 세므로 앞 호출(`from=oldest_counted 다음 날`)과 겹치지 않아 조항별 수를 그대로 더하면 된다(처음 잘린 결과는 그날을 일부만 셌으니 더하지 않는다). 또 `truncated`면 그 결과의 `oldest_counted`로 같은 방법을 되풀이한다.
   - 같은 데이터면 같은 답(날짜 내림차순 + id 순서 고정). 마이그레이션 전이면 `available=false`(오류 아님).
 - 이렇게 말하면 → 이 툴 호출: "요즘 손절선 원칙 얼마나 어겼어?", "11월 복기에서 원칙별로 지킨 횟수 알려줘"(`from:"2026-11-01", to:"2026-11-30"`).
 - 봇 안내: `broken`은 사용자가 앱에서 표시한 것이다(봇은 쓸 수 없음, `R-PERM-19`). 초안 수치는 확정 전이라 바뀔 수 있으니 요약할 때 확정과 구분해서 말한다. 복기 원문은 이 툴이 주지 않는다 — 필요하면 `list_journal_entries`(`include_body=true`).

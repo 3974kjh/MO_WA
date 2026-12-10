@@ -43,6 +43,7 @@
 		DOCK_BODY_MIN_SPARK,
 		dockBodyShort,
 		dockMaxH,
+		dockSparkFold,
 		dockPanBy,
 		isDir,
 		labelPlace,
@@ -142,6 +143,8 @@
 	let dockMax = $state(0);
 	/** 시트를 카운터·컨트롤 한도까지 올려도 본문이 120px보다 작으면 [네이버 지도에서 보기] 줄을 본문 안으로(L-1) */
 	let dockLinkIn = $state(false);
+	/** 낮은 지도에서 시트 본문에 시세 줄이 안 들어가면 뺀다(B13 리뷰 L-4, 한 방향 — 되풀이 없음) */
+	let dockSparkOff = $state(false);
 	/**
 	 * 낮은 PC 지도의 앵커 카드: 보통 모양에서 점수·실거래 중앙값이 페이드 아래로 숨으면(또는 보이는 본문 < 120)
 	 * 시트와 같은 F3-4 머리(제목 1줄 + 점수, 다음 줄 등급 칩 + 가격)로(디자이너 §25 보충 4 F4-2).
@@ -155,9 +158,10 @@
 	let outRetry = 0;
 	/** 마지막 자동 팬 시각 — 팬 직후에는 핀 DOM이 아직 옛 자리라(SDK가 다음 그리기에 옮김) 다시 재면 두 번 민다 */
 	let lastPanAt = -Infinity;
+	/** 시트에서는 시세 선을 한 줄로 접고(B10 L-2) 그 줄만큼 본문 최소 높이를 올린다. 줄을 뺐으면(L-4) 원래 최소 */
+	const sparkOn = $derived(spark && !(docked && dockSparkOff));
+	const dockBodyMin = $derived(sparkOn ? DOCK_BODY_MIN_SPARK : DOCK_BODY_MIN);
 	/** 머리 행에 점수·둘째 줄을 올린 모양(시트 또는 F4-2 앵커 카드) */
-	/** 시트에서는 시세 선을 한 줄로 접고(B10 L-2) 그 줄만큼 본문 최소 높이를 올린다 */
-	const dockBodyMin = $derived(spark ? DOCK_BODY_MIN_SPARK : DOCK_BODY_MIN);
 	const headUp = $derived(docked || compact);
 	/** 카드 본문 스크롤 영역(F3-1): 넘치면 tabindex=0, 아래에 더 있으면 24px 페이드 */
 	let bdEl = $state<HTMLDivElement>();
@@ -731,6 +735,7 @@
 	function resetCard() {
 		docked = false;
 		dockLinkIn = false;
+		dockSparkOff = false;
 		compact = false;
 		fullM = null;
 		coverRetry = 0;
@@ -1077,6 +1082,18 @@
 					dockBodyShort(dockMax, dockChrome(), dockBodyMin)
 				) {
 					dockLinkIn = true;
+					await tick();
+					placeCardNow();
+				}
+				// 그래도 본문에 시세 줄이 안 들어가면(낮은 지도, L-4) 줄을 빼고 원래 최소 높이로 다시
+				if (
+					docked &&
+					spark &&
+					!dockSparkOff &&
+					bdEl &&
+					dockSparkFold(bdEl.scrollHeight - bdEl.clientHeight, bdEl.clientHeight)
+				) {
+					dockSparkOff = true;
 					await tick();
 					placeCardNow();
 				}
@@ -1514,7 +1531,7 @@
 							item={cardItem}
 							link={false}
 							part={headUp ? 'body' : 'all'}
-							{spark}
+							spark={sparkOn}
 							sparkCompact={docked}
 						/>
 						{#if linkInBody}<div class="lkrow"><NaverLink item={cardItem} /></div>{/if}

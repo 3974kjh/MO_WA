@@ -93,7 +93,9 @@ describe('ComplexSpark', () => {
 		const flat = b.container.querySelector('[data-testid="spark-change"]')!;
 		expect(flat.classList.contains('flat')).toBe(true);
 		expect(getComputedStyle(flat).color).toBe(resolved('--color-flat'));
-		expect(flat.textContent).toContain('변동 없음');
+		// 보이는 글자와 같은 말을 스크린리더용으로 한 번 더 붙이지 않는다(B13 리뷰 Nit-4: "변동 없음변동 없음")
+		expect(flat.textContent).toBe('변동 없음');
+		expect(flat.querySelector('.sr-only')).toBeNull();
 		// 값이 모두 같으면 가운데 가로선
 		const d = b.container.querySelector('path.ln')!.getAttribute('d')!;
 		const ys = [...d.matchAll(/[ML][\d.]+ ([\d.]+)/g)].map((m) => m[1]);
@@ -221,6 +223,38 @@ describe('ComplexInfo spark 켜기', () => {
 		// 같은 단지는 60초 안에 한 번만 받는다(보관 공유)
 		expect(spy).toHaveBeenCalledTimes(1);
 		expect(String(spy.mock.calls[0]![0])).toBe(`/realestate/complex/${info.id}/history`);
+	});
+
+	it('B13 리뷰 Nit-1: 불러오는 동안의 자리 높이가 다 그린 칸과 같다(접힌 칸 28 · 보통 88)', async () => {
+		let release!: () => void;
+		const gate = new Promise<void>((r) => (release = r));
+		vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+			await gate;
+			return ok([pt('2026-12-01', 58000), pt('2026-12-09', 59000)]);
+		});
+		for (const [compact, h] of [
+			[true, 28],
+			[false, 88]
+		] as const) {
+			const id = nextId();
+			const { container, unmount } = render(ComplexInfo, {
+				item: { ...info, id },
+				part: 'body',
+				spark: true,
+				sparkCompact: compact
+			});
+			const slot = container.querySelector('[data-testid="spark-slot"]') as HTMLElement;
+			// 칸 조각을 받기 전(LazyBlock 자리) — 그 뒤(조각의 불러오는 중 상태)까지 높이가 같다
+			const ph = slot.querySelector('.slot') as HTMLElement | null;
+			expect(ph).not.toBeNull();
+			expect(Math.round(ph!.getBoundingClientRect().height)).toBe(h);
+			await vi.waitFor(() =>
+				expect(slot.querySelector('[data-testid="complex-spark"]')).not.toBeNull()
+			);
+			expect(Math.round(slot.getBoundingClientRect().height)).toBe(h);
+			unmount();
+		}
+		release();
 	});
 
 	it('큰 차트(history)와 같은 단지를 나란히 열어도 요청은 한 번', async () => {

@@ -294,6 +294,13 @@ export function dockMaxH(
 /** 상한까지 올려도 본문이 DOCK_BODY_MIN보다 작은가 — 그러면 하단 링크 줄을 본문 안으로 옮긴다(L-1) */
 export const dockBodyShort = (maxH: number, chrome: number, bodyMin = DOCK_BODY_MIN) =>
 	maxH - chrome < bodyMin;
+/**
+ * 시트에서 접힌 시세 줄을 뺄까(B13 리뷰 L-4) — 상한까지 올려도 본문이 모자란 낮은 지도(1280×800·720 등).
+ * overflow = 본문 scrollHeight − clientHeight. 시세 줄만 밀려난 경우(넘침 ≤ 그 줄 높이)나 본문이 DOCK_BODY_MIN보다
+ * 눌린 경우에만 뺀다. 넘침이 그보다 크고 본문이 넉넉하면(긴 상세) 줄은 스크롤로 닿으니 그대로 둔다.
+ */
+export const dockSparkFold = (overflow: number, bodyH: number) =>
+	overflow > 1 && (overflow <= SPARK_COMPACT_BLOCK + 1 || bodyH < DOCK_BODY_MIN);
 /** 핀 터치 영역(버튼 폭 44px) — 컨트롤·카운터와의 간격 기준(디자이너 §25 보충 4 (a)) */
 export const TOUCH = 44;
 /** 핀 터치 영역과 카운터·줌·전체 보기 사이 최소 간격. CtlZone·CounterBox·map.top이 이미 이 8px을 품고 있다 */

@@ -115,7 +115,9 @@ describe('historyClient', () => {
 
 	it('B10 Nit-1: 보관은 항목 수 상한이 있고 가장 오래 안 쓴 것부터 버린다(적중하면 최근으로)', async () => {
 		vi.spyOn(globalThis, 'fetch').mockImplementation(async () => okRes());
-		const ids = Array.from({ length: CACHE_MAX_ENTRIES }, () => uid());
+		// 상한 값 자체도 고정한다(B13 리뷰 Nit-2: 상수를 가져다 쓰면 값이 바뀌어도 통과)
+		expect(CACHE_MAX_ENTRIES).toBe(100);
+		const ids = Array.from({ length: 100 }, () => uid());
 		for (const id of ids) await fetchHistory(id);
 		// ids[0]을 읽어 최근으로 옮기고, 하나 더 넣으면 ids[1]이 밀려난다
 		expect(cachedHistory(ids[0]!)).not.toBeNull();
