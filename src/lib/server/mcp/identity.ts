@@ -57,9 +57,15 @@ export type SanitizeIdentityResult = {
 	ruleIds: string[];
 	/**
 	 * B8: 버린 위험 키(__proto__·constructor·prototype)의 경로('patch.principle_checks.constructor').
+	 * B9 L-1: 버린 신원 키(owner_id·ownerId·user_id·source_bot_id·created_by …)의 경로도 같은 목록에 남긴다(값은 남기지 않는다).
 	 * 공통 동작(조용히 버림)은 그대로이고, 기록만 해서 원하는 도구가 거부할 수 있게 한다(최대 DROPPED_KEYS_MAX개).
 	 */
 	droppedKeys: string[];
+	/**
+	 * B9 L-1 안전망: 원래는 키가 1개 이상 있었는데 정리 뒤 빈 객체가 된 객체의 경로('patch.principle_checks').
+	 * 무엇 때문에 비었는지(위험 키·신원 키·앞으로 추가될 규칙)와 상관없이 구조만 보고 남긴다(최대 DROPPED_KEYS_MAX개).
+	 */
+	emptiedPaths: string[];
 };
 
 export const DROPPED_KEYS_MAX = 20;
@@ -126,6 +132,10 @@ export function sanitizeIdentityFields(
 ): SanitizeIdentityResult {
 	let identityMismatch = false;
 	const droppedKeys: string[] = [];
+	const emptiedPaths: string[] = [];
+	const note = (list: string[], p: string) => {
+		if (list.length < DROPPED_KEYS_MAX) list.push(p);
+	};
 
 	const walk = (value: unknown, path = ''): unknown => {
 		if (Array.isArray(value)) {
@@ -136,9 +146,12 @@ export function sanitizeIdentityFields(
 		}
 		const obj = value as Record<string, unknown>;
 		const out: Record<string, unknown> = Object.create(null);
-		for (const [key, child] of Object.entries(obj)) {
+		const entries = Object.entries(obj);
+		let kept = 0;
+		for (const [key, child] of entries) {
+			const at = path ? `${path}.${key}` : key;
 			if (DANGEROUS_KEYS.has(key)) {
-				if (droppedKeys.length < DROPPED_KEYS_MAX) droppedKeys.push(path ? `${path}.${key}` : key);
+				note(droppedKeys, at);
 				continue;
 			}
 			if (isIdentityKey(key)) {
@@ -147,10 +160,13 @@ export function sanitizeIdentityFields(
 				if (identityValuesDiffer(child, expected)) {
 					identityMismatch = true;
 				}
+				note(droppedKeys, at);
 				continue;
 			}
-			out[key] = walk(child, path ? `${path}.${key}` : key);
+			out[key] = walk(child, at);
+			kept++;
 		}
+		if (entries.length > 0 && kept === 0) note(emptiedPaths, path);
 		return out;
 	};
 
@@ -159,6 +175,7 @@ export function sanitizeIdentityFields(
 		args: stripped,
 		identityMismatch,
 		ruleIds: identityMismatch ? ['R-PERM-03'] : [],
-		droppedKeys
+		droppedKeys,
+		emptiedPaths
 	};
 }

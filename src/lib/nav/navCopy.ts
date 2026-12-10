@@ -14,7 +14,7 @@ export interface NavCopy {
 
 const BUILD = '화면 구성 중';
 
-/** 이동이 끝나 게이지가 100%를 채우는 동안(완료 연출) 바 위 문구 */
+/** 이동이 끝나 완료 연출(반복 애니메이션이 가라앉고 사라짐)을 하는 동안의 문구 */
 export const NAV_DONE_TEXT = '준비됐어요';
 
 const journal: NavCopy = {

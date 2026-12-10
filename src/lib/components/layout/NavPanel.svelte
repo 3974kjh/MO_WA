@@ -11,16 +11,12 @@
 		kind,
 		name,
 		step,
-		percent,
-		bars,
 		done = false,
 		leaving = false
 	}: {
 		kind: 'overlay' | 'card';
 		name: string;
 		step: string;
-		percent: number;
-		bars: number;
 		done?: boolean;
 		leaving?: boolean;
 	} = $props();
@@ -28,9 +24,9 @@
 
 <div class="scrim" class:leaving={leaving || (kind === 'card' && done)} aria-hidden="true"></div>
 {#if kind === 'overlay'}
-	<NavOverlay {name} {step} {bars} {done} {leaving} />
+	<NavOverlay {name} {step} {done} {leaving} />
 {:else}
-	<NavLoading {name} {step} {percent} {done} />
+	<NavLoading {name} {step} {done} />
 {/if}
 
 <style>

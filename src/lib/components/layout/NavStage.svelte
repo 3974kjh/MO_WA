@@ -9,7 +9,8 @@
 	 * 패널·오버레이는 스크롤과 상관없이 보이는 본문 영역 가운데에 고정된다(t507). 사이드바·상단바는 이 영역 밖이라 계속 눌린다.
 	 * 카드·오버레이·scrim은 NavPanel 한 덩어리로 화면이 한가할 때 받는다(첫 화면 번들에서 뺌). 아직 못 받았으면 받는 동안 표시가 늦을 뿐 겹쳐 뜨지 않는다.
 	 * 알려진 동작: 목적지 __data.json이 끝내 오지 않으면 타임아웃 없이 패널이 멈춘다. 다른 메뉴를 누르면 새 이동으로 바뀌어 복구된다.
-	 * 새 이동이 시작되면 이미 뜬 표시는 유지한 채 단계만 다시 센다. 진행률 규칙은 $lib/nav/navProgress.ts, 문구는 navCopy.ts.
+	 * 새 이동이 시작되면 이미 뜬 표시는 유지한 채 문구 단계만 다시 센다. 표시 규칙은 $lib/nav/navProgress.ts, 문구는 navCopy.ts.
+	 * B9: 움직임은 진행률에 묶지 않는다 — 카드·오버레이가 끝날 때까지 CSS 반복 애니메이션을 돌리고, 끝나면 완료 연출 뒤 사라진다.
 	 * 서버 load·훅은 건드리지 않는다.
 	 */
 	import { onMount, tick, type Component, type Snippet } from 'svelte';
@@ -32,8 +33,6 @@
 		kind: 'overlay' | 'card';
 		name: string;
 		step: string;
-		percent: number;
-		bars: number;
 		done?: boolean;
 		leaving?: boolean;
 	};
@@ -105,7 +104,7 @@
 		const from = navigating.from;
 		const type = navigating.type;
 		if (!to) {
-			// 이동이 끝났다: 성공이면 100%, 취소·실패면 흔적 없이 정리.
+			// 이동이 끝났다: 성공이면 완료 연출, 취소·실패면 흔적 없이 정리.
 			if (tracked) {
 				stop();
 				if (completed) {
@@ -155,13 +154,7 @@
 		<View
 			kind={nav.overlay ? 'overlay' : 'card'}
 			{name}
-			step={nav.phase === 'done'
-				? NAV_DONE_TEXT
-				: nav.overlay
-					? steps[Math.min(2, Math.max(0, nav.bars - 1))]
-					: steps[nav.step]}
-			percent={nav.percent}
-			bars={nav.bars}
+			step={nav.phase === 'done' ? NAV_DONE_TEXT : steps[nav.step]}
 			done={nav.phase === 'done'}
 			leaving={nav.leaving}
 		/>

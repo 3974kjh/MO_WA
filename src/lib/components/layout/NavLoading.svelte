@@ -1,45 +1,31 @@
 <script lang="ts">
 	/**
-	 * 메뉴 이동 로딩 패널. 본문 영역(사이드바·상단바는 그대로)에 뜬다.
-	 * 문구는 바 위(aria-live), 퍼센트는 바 오른쪽 위. 게이지는 transform으로만 움직인다(레이아웃 없음).
-	 * 색은 기존 토큰만 쓰고 면·테두리·그림자는 전역 .card를 재사용한다. 동작 줄이기: 전환·애니메이션은 tokens.css 전역 규칙이 끄고, 무한 광택만 여기서 숨긴다.
+	 * 같은 메뉴 안 이동 로딩 카드. 본문 영역(사이드바·상단바는 그대로)에 뜬다.
+	 * B9: 퍼센트·채움 게이지를 없앴다. 얼마나 됐는지 대신, 막대 안을 accent 띠가 끝날 때까지 부드럽게 오가며 쓸고 간다
+	 * (CSS keyframes 반복, transform만 → 레이아웃 없음). 끝나면(done) 띠가 멈추고 막대가 한 번 차오르며 카드가 흐려진다.
+	 * 색은 기존 토큰만 쓰고 면·테두리·그림자는 전역 .card를 재사용한다. 동작 줄이기: 반복을 끄고 띠는 가운데에 멈춘다.
 	 */
 	let {
 		name,
 		step,
-		percent,
 		done = false
 	}: {
 		/** 목적지 화면 이름 */
 		name: string;
 		/** 지금 단계 문구 */
 		step: string;
-		/** 0~100 정수 */
-		percent: number;
-		/** 완료 연출(100%를 채운 뒤 서서히 사라짐) */
+		/** 완료 연출(막대가 차오른 뒤 서서히 사라짐) */
 		done?: boolean;
 	} = $props();
-	// 스크린리더가 이동 한 번에 수십 번 읽지 않도록 보조기술 값은 10% 단위(완료 100%만 예외). 화면 숫자는 그대로 정확하다.
-	let ariaPercent = $derived(percent >= 100 ? 100 : Math.floor(percent / 10) * 10);
 </script>
 
 <div class="wrap" class:done data-testid="nav-loading">
 	<section class="panel card">
 		<p class="name">{name}</p>
-		<div class="row">
-			<p class="step" aria-live="polite" aria-atomic="true">{step}</p>
-			<span class="pct num" aria-hidden="true">{percent}%</span>
-		</div>
-		<div
-			class="track"
-			role="progressbar"
-			aria-label="{name} 화면 준비"
-			aria-valuemin={0}
-			aria-valuemax={100}
-			aria-valuenow={ariaPercent}
-			aria-valuetext="{name} 화면 준비 {ariaPercent}%"
-		>
-			<div class="fill" style:transform="translateX({percent - 100}%)"></div>
+		<p class="step" aria-live="polite" aria-atomic="true">{step}</p>
+		<!-- 값 없는(indeterminate) progressbar -->
+		<div class="track" role="progressbar" aria-label="{name} 화면 준비" aria-valuetext={step}>
+			<div class="glide"></div>
 		</div>
 		<!-- 내용 자리 표시(스켈레톤): 장식, 읽히지 않는다 -->
 		<div class="sk" aria-hidden="true">
@@ -90,34 +76,27 @@
 		font-weight: 500;
 		color: var(--color-muted);
 	}
-	.row {
-		display: flex;
-		justify-content: space-between;
-		gap: 12px;
-		margin-bottom: 12px;
+	.step {
+		margin: 0 0 12px;
 		font-size: var(--text-md);
 		font-weight: 600;
 	}
-	.step {
-		margin: 0;
-	}
-	.pct {
-		font-weight: 700;
-		color: var(--color-accent);
-	}
-	/* t506: 더 가늘고(5px) 둥근 막대. 채움은 부드럽게 따라오고, 광택이 지나간다(오버레이와 같은 accent) */
+	/* t506: 가늘고(5px) 둥근 막대. B9: 안에서 accent 띠(폭 36%)가 1.4초 주기로 왼쪽 밖 → 오른쪽 밖을 반복해 쓸고 간다 */
 	.track {
+		position: relative;
 		height: 5px;
 		border-radius: var(--radius-full);
 		background: color-mix(in srgb, var(--color-muted) 22%, transparent);
 		overflow: hidden;
 	}
-	.fill {
-		height: 100%;
+	.glide {
+		position: absolute;
+		inset: 0 auto 0 0;
+		width: 36%;
 		border-radius: var(--radius-full);
 		background: var(--color-accent);
-		transition: transform 520ms cubic-bezier(0.22, 0.8, 0.24, 1);
-		overflow: hidden;
+		transform: translateX(-100%);
+		animation: nl-sweep 1400ms cubic-bezier(0.45, 0, 0.55, 1) infinite;
 	}
 	.sk {
 		display: flex;
@@ -152,29 +131,18 @@
 			background-position: 0 0;
 		}
 	}
-	/* 은은한 광택: 게이지 안에서만 지나간다 */
-	.fill::after {
-		content: '';
-		display: block;
-		height: 100%;
-		background: linear-gradient(
-			90deg,
-			transparent,
-			color-mix(in srgb, var(--color-on-accent) 38%, transparent),
-			transparent
-		);
-		transform: translateX(-100%);
-		animation: nl-sheen 1.6s ease-in-out infinite;
-	}
-	/* 완료: 막대와 숫자가 같은 프레임에 100%(전환 없음) → 120ms 두었다가 120ms 페이드(FINISH_HOLD_MS 안). 본문은 그 뒤에 보인다 */
+	/* 완료: 띠 반복을 멈추고 막대 전체가 120ms에 차오른다 → 120ms 두었다가 120ms 페이드(FINISH_HOLD_MS 250 안) */
 	.done .sk span {
 		animation-play-state: paused;
 	}
 	.done {
 		animation: nl-out 120ms var(--ease-out) 120ms forwards;
 	}
-	.done .fill {
-		transition: none;
+	.done .glide {
+		width: 100%;
+		transform: none;
+		transform-origin: 0 50%;
+		animation: nl-fill 120ms var(--ease-out) both;
 	}
 	@keyframes nl-fade {
 		from {
@@ -186,14 +154,21 @@
 			opacity: 0;
 		}
 	}
-	@keyframes nl-sheen {
+	@keyframes nl-sweep {
 		to {
-			transform: translateX(100%);
+			transform: translateX(280%);
+		}
+	}
+	@keyframes nl-fill {
+		from {
+			transform: scaleX(0.36);
 		}
 	}
 	@media (prefers-reduced-motion: reduce) {
-		.fill::after {
-			display: none;
+		/* 전역 규칙(tokens.css)이 길이를 0.01ms로 줄이므로 반복은 끄고 띠를 가운데에 멈춘다 */
+		.glide {
+			animation: none;
+			transform: translateX(89%);
 		}
 		.sk span {
 			animation: none;

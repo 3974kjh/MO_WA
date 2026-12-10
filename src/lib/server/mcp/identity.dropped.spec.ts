@@ -30,3 +30,43 @@ describe('sanitizeIdentityFields droppedKeys', () => {
 		expect(sanitizeIdentityFields(many, ctx).droppedKeys).toHaveLength(DROPPED_KEYS_MAX);
 	});
 });
+
+describe('B9 L-1 신원 키 경로·빈 객체 안전망', () => {
+	it('버린 신원 키의 경로(값 아님)를 남기고, 결과 인자·R-PERM-03 판단은 예전과 같다', () => {
+		const r = sanitizeIdentityFields(
+			{
+				owner_id: ctx.ownerId,
+				title: 't',
+				patch: {
+					principle_checks: { ownerId: 'kept', 'TR-12-STOP-LINE': 'na' },
+					created_by: ctx.botClientId
+				}
+			},
+			ctx
+		);
+		expect(r.droppedKeys).toEqual([
+			'owner_id',
+			'patch.principle_checks.ownerId',
+			'patch.created_by'
+		]);
+		expect(JSON.stringify(r.droppedKeys)).not.toContain(ctx.ownerId);
+		expect(JSON.parse(JSON.stringify(r.args))).toEqual({
+			title: 't',
+			patch: { principle_checks: { 'TR-12-STOP-LINE': 'na' } }
+		});
+		// ownerId:'kept'는 ctx와 다른 값 → 예전과 똑같이 R-PERM-03
+		expect(r.identityMismatch).toBe(true);
+		expect(r.ruleIds).toEqual(['R-PERM-03']);
+	});
+
+	it('키가 있던 객체가 정리 뒤 비면 그 경로를 남긴다. 원래 빈 {}·일부만 남은 객체는 남기지 않는다', () => {
+		const r = sanitizeIdentityFields(
+			JSON.parse(
+				'{"patch":{"principle_checks":{"user_id":null,"constructor":"kept"},"meta":{}},"keep":{"a":1,"owner_id":null}}'
+			),
+			ctx
+		);
+		expect(r.emptiedPaths).toEqual(['patch.principle_checks']);
+		expect(sanitizeIdentityFields({ a: { b: {} } }, ctx).emptiedPaths).toEqual([]);
+	});
+});

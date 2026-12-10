@@ -34,6 +34,8 @@ export type AuditedToolHandler = (input: {
 	ruleIds: string[];
 	/** B8: 신원 정리 단계가 버린 위험 키 경로(읽기 전용 정보 — 쓰는 도구만 본다, 다른 도구는 무시) */
 	droppedKeys?: string[];
+	/** B9 L-1: 정리 전엔 키가 있었는데 정리 뒤 빈 객체가 된 경로(안전망 — 쓰는 도구만 본다) */
+	emptiedPaths?: string[];
 	/**
 	 * Store an audit row BEFORE the handler writes data (fail-closed): rejects with an
 	 * McpToolError when the audit row cannot be stored, so the handler must not write.
@@ -129,6 +131,7 @@ export async function runAuditedToolCall(options: {
 			ctx,
 			ruleIds: identityRuleIds,
 			droppedKeys: sanitized.droppedKeys,
+			emptiedPaths: sanitized.emptiedPaths,
 			auditIntent
 		});
 		const warnings = collectWarnings(outcome.data, outcome.warnings);

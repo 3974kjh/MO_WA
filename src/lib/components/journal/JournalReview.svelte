@@ -74,7 +74,17 @@
 		}
 	}
 
+	/**
+	 * N-1: 고치기 시작하면 지난 저장 결과 문구('복기를 저장했어요.' 등)는 지운다.
+	 * 길이 안내는 저장을 눌렀을 때만 켜고, 한도 안으로 줄이면 끈다 — 다시 넘겨도 저장을 다시 누르기 전엔 안 보인다.
+	 */
+	function edited(text = md) {
+		msg = '';
+		if (lenNotice && [...text].length <= REVIEW_MD_MAX) lenNotice = false;
+	}
+
 	function pick(c: (typeof PRINCIPLE_CLAUSE_IDS)[number], v: PrincipleCheckValue) {
+		edited();
 		const next = { ...checks };
 		if (next[c] === v) delete next[c];
 		else next[c] = v;
@@ -84,7 +94,7 @@
 	async function save() {
 		if (saving) return;
 		if (len > REVIEW_MD_MAX) {
-			// R1-1: 길이 안내는 저장 때 한 번 찍지 않고 지금 길이로 계산해 보인다(줄이면 사라지고 숫자도 따라간다)
+			// R1-1: 안내 숫자는 지금 길이로 계산해 보인다. N-1: 안내를 켜는 건 저장을 눌렀을 때뿐
 			lenNotice = true;
 			msg = '';
 			return;
@@ -105,6 +115,7 @@
 			} | null;
 			if (j?.ok && j.review) {
 				take(j.review);
+				lenNotice = false;
 				msg = j.review.reviewed_at ? '복기를 저장했어요.' : '복기를 비웠어요.';
 				msgBad = false;
 			} else {
@@ -157,6 +168,7 @@
 			rows="4"
 			placeholder="무엇이 계획대로였고 무엇이 달랐는지"
 			bind:value={md}
+			oninput={(e) => edited(e.currentTarget.value)}
 			aria-describedby="rv-len-{id}"
 		></textarea>
 		<p class="len" class:over={len > REVIEW_MD_MAX} id="rv-len-{id}">

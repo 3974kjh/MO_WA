@@ -30,6 +30,8 @@ export type ToolHandlerInput = {
 	ruleIds: string[];
 	/** B8: 신원 정리 단계가 버린 위험 키 경로(tool-gate) */
 	droppedKeys?: string[];
+	/** B9 L-1: 정리 뒤 빈 객체가 된 경로(tool-gate) */
+	emptiedPaths?: string[];
 	repo: RepoClient | null;
 	/** Fail-closed audit row written before data writes (see AuditedToolHandler). */
 	auditIntent: (notes: McpRuleIssue[]) => Promise<void>;

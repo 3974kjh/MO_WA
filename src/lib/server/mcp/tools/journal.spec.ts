@@ -824,3 +824,92 @@ describe('B8 위험 키·보관 경쟁', () => {
 		expect(Object.keys(parsed.patch.principle_checks)).toEqual(['__proto__']);
 	});
 });
+
+describe('B9 L-1 신원 키만 든 principle_checks', () => {
+	const draftRow = () => ({
+		id: 'je-d',
+		source_bot_id: BOT_ID,
+		archived_at: null,
+		kind: 'thought',
+		tickers: [],
+		review_md: '초안',
+		reviewed_at: null,
+		principle_checks: { 'TR-12-STOP-LINE': 'kept' }
+	});
+	const IDENTITY_ONLY = [
+		{ owner_id: 'kept' },
+		{ ownerId: 'kept' },
+		{ user_id: 'na' },
+		{ source_bot_id: 'kept' },
+		{ created_by: 'kept' },
+		{ createdBy: 'na', OWNER_ID: 'kept' },
+		{ owner_id: 'kept', 'TR-09-NO-MERGE': 'kept' }
+	];
+
+	it('update: 신원 키가 들어 있으면 R-VAL-J11(조용히 지워 {}로 덮지 않는다), 기존 초안 체크는 그대로', async () => {
+		for (const pc of IDENTITY_ONLY) {
+			db.journal = [draftRow()];
+			db.updated = [];
+			const h = await harness();
+			const res = await h.call('update_journal_entry', {
+				id: 'je-d',
+				patch: { principle_checks: pc }
+			});
+			const label = JSON.stringify(pc);
+			expect(errorOf(res).code, label).toBe('VALIDATION');
+			expect(ruleIds(res), label).toContain('R-VAL-J11');
+			expect(db.updated, label).toHaveLength(0);
+			expect(db.journal[0].principle_checks).toEqual({ 'TR-12-STOP-LINE': 'kept' });
+		}
+	});
+
+	it('add: 신원 키도 R-VAL-J11, 메시지는 키 이름만(값은 싣지 않는다), 저장 없음', async () => {
+		const h = await harness();
+		const res = await h.call(
+			'add_journal_entry',
+			thoughtArgs({ principle_checks: { owner_id: 'kept' } })
+		);
+		expect(ruleIds(res)).toContain('R-VAL-J11');
+		expect(errorOf(res).errors[0].message).toContain("'owner_id'");
+		expect(db.created).toHaveLength(0);
+	});
+
+	it('principle_checks 밖의 신원 키는 예전처럼 조용히 버리고 진행', async () => {
+		db.journal = [draftRow()];
+		const h = await harness();
+		dataOf(
+			await h.call('update_journal_entry', {
+				id: 'je-d',
+				source_bot_id: BOT_ID,
+				patch: { title: '새 제목', source_bot_id: BOT_ID }
+			})
+		);
+		expect(db.updated).toHaveLength(1);
+		expect(db.updated[0].patch).toEqual({ title: '새 제목' });
+	});
+
+	it('안전망: 키가 있던 principle_checks가 정리 뒤 {}가 됐다는 신호만 와도(이유 불문) R-VAL-J11, 저장 시도 없음', async () => {
+		const { updateJournalEntryHandler, addJournalEntryHandler } = await import('./journal');
+		const base = {
+			ctx: createStubMcpContext({ scopes: ALL_SCOPES, botClientId: BOT_ID }),
+			ruleIds: [],
+			droppedKeys: [],
+			repo: null,
+			auditIntent: async () => {}
+		};
+		await expect(
+			updateJournalEntryHandler({
+				...base,
+				args: { id: 'je-d', patch: { principle_checks: {} } },
+				emptiedPaths: ['patch.principle_checks']
+			})
+		).rejects.toMatchObject({ code: 'VALIDATION', errors: [{ rule: 'R-VAL-J11' }] });
+		await expect(
+			addJournalEntryHandler({
+				...base,
+				args: thoughtArgs({ principle_checks: {} }),
+				emptiedPaths: ['principle_checks']
+			})
+		).rejects.toMatchObject({ code: 'VALIDATION', errors: [{ rule: 'R-VAL-J11' }] });
+	});
+});

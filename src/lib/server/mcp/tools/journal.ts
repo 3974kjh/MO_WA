@@ -396,21 +396,37 @@ function throwReviewAware(err: unknown, cols: Obj): never {
  * principle_checks 안에서 버려졌다면 그대로 두면 '{}'로 기존 초안 체크를 지우게 되므로, 웹 경로처럼 R-VAL-J11로 거부한다.
  * (다른 칸·다른 도구의 동작은 바꾸지 않는다.)
  */
-function rejectDroppedClauseKeys(dropped: readonly string[] | undefined, prefix: string): void {
-	const hits = (dropped ?? []).filter((p) => p.startsWith(`${prefix}.`));
-	if (hits.length === 0) return;
-	throw new McpToolError(
-		'VALIDATION',
-		hits
-			.slice(0, 3)
-			.map((p) =>
-				issue(
-					'R-VAL-J11',
-					`unknown principle clause '${p.slice(prefix.length + 1, prefix.length + 41)}' (allowed: ${PRINCIPLE_CLAUSE_IDS.join(', ')})`,
-					p
+/**
+ * B8/B9: 공용 신원 정리(tool-gate)가 principle_checks 안에서 조용히 버린 키를 거부한다(R-VAL-J11).
+ *  - 위험 키(__proto__·constructor·prototype, B8)와 신원 키(owner_id·ownerId·user_id·created_by …, B9 L-1)
+ *  - 안전망(B9 L-1): 보낸 principle_checks에 키가 있었는데 정리 뒤 빈 객체가 됐다 → 이유와 상관없이 거부.
+ *    그대로 두면 update가 기존 점검을 {}로 지운다.
+ */
+function rejectDroppedClauseKeys(input: ToolHandlerInput, prefix: string): void {
+	const hits = (input.droppedKeys ?? []).filter((p) => p.startsWith(`${prefix}.`));
+	if (hits.length > 0) {
+		throw new McpToolError(
+			'VALIDATION',
+			hits
+				.slice(0, 3)
+				.map((p) =>
+					issue(
+						'R-VAL-J11',
+						`unknown principle clause '${p.slice(prefix.length + 1, prefix.length + 41)}' (allowed: ${PRINCIPLE_CLAUSE_IDS.join(', ')})`,
+						p
+					)
 				)
+		);
+	}
+	if ((input.emptiedPaths ?? []).includes(prefix)) {
+		throw new McpToolError('VALIDATION', [
+			issue(
+				'R-VAL-J11',
+				`principle_checks had keys but none are clause ids (allowed: ${PRINCIPLE_CLAUSE_IDS.join(', ')}); send null to clear`,
+				prefix
 			)
-	);
+		]);
+	}
 }
 
 function confirmedConflict(): McpToolError {
@@ -470,7 +486,7 @@ async function loadOwnRow(
 
 export async function addJournalEntryHandler(input: ToolHandlerInput): Promise<ToolHandlerOutcome> {
 	const { ctx, args } = input;
-	rejectDroppedClauseKeys(input.droppedKeys, 'principle_checks');
+	rejectDroppedClauseKeys(input, 'principle_checks');
 	const repo = requireRepo(input.repo);
 	const mode = validationMode(ctx);
 	const c = new IssueCollector();
@@ -556,7 +572,7 @@ export async function updateJournalEntryHandler(
 	input: ToolHandlerInput
 ): Promise<ToolHandlerOutcome> {
 	const { ctx, args } = input;
-	rejectDroppedClauseKeys(input.droppedKeys, 'patch.principle_checks');
+	rejectDroppedClauseKeys(input, 'patch.principle_checks');
 	const id = requireId(args);
 	const repo = requireRepo(input.repo);
 	const mode = validationMode(ctx);

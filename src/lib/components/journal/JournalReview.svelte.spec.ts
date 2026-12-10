@@ -176,4 +176,57 @@ describe('B7 JournalReview', () => {
 		expect(f).toHaveBeenCalledTimes(1); // 처음 읽기만, 넘친 저장은 보내지 않음
 		r.unmount();
 	});
+
+	it('N-1: 길이 안내는 저장을 눌렀을 때만 — 한도 안으로 줄였다가 다시 넘기면 저장 전엔 안 보인다', async () => {
+		const f = vi.spyOn(globalThis, 'fetch').mockResolvedValue(res({ ok: true, review: review() }));
+		const r = render(JournalReview, { id: ID });
+		await wait(() => expect(document.querySelector('textarea')).not.toBeNull());
+		const ta = document.querySelector('textarea') as HTMLTextAreaElement;
+		const msg = () => document.querySelector('[data-testid="review-msg"]')!.textContent!.trim();
+		const type = (v: string) => {
+			ta.value = v;
+			ta.dispatchEvent(new Event('input', { bubbles: true }));
+		};
+		type('a'.repeat(4001));
+		await userEvent.click(document.querySelector('[data-testid="review-save"]')!);
+		await wait(() => expect(msg()).toContain('지금 4,001자'));
+		type('a'.repeat(3999));
+		await wait(() => expect(msg()).toBe(''));
+		type('a'.repeat(4100));
+		await new Promise((r) => setTimeout(r, 50));
+		expect(msg()).toBe(''); // 저장을 다시 누르기 전엔 안내 없음
+		expect(document.querySelector('.len.over')).not.toBeNull(); // 글자 수 표시는 넘침을 계속 보여 준다
+		await userEvent.click(document.querySelector('[data-testid="review-save"]')!);
+		await wait(() => expect(msg()).toContain('지금 4,100자'));
+		expect(f).toHaveBeenCalledTimes(1);
+		r.unmount();
+	});
+
+	it('N-1: 저장 성공 문구는 다시 고치기 시작하면(글·체크) 사라진다', async () => {
+		vi.spyOn(globalThis, 'fetch').mockImplementation(async (_u, init) =>
+			init?.method === 'POST'
+				? res({
+						ok: true,
+						review: review({ review_md: '계획대로', reviewed_at: '2026-12-10T01:00:00Z' })
+					})
+				: res({ ok: true, review: review() })
+		);
+		const r = render(JournalReview, { id: ID });
+		await wait(() => expect(document.querySelector('textarea')).not.toBeNull());
+		const ta = document.querySelector('textarea') as HTMLTextAreaElement;
+		const msg = () => document.querySelector('[data-testid="review-msg"]')!.textContent!.trim();
+		const save = () => userEvent.click(document.querySelector('[data-testid="review-save"]')!);
+		ta.value = '계획대로';
+		ta.dispatchEvent(new Event('input', { bubbles: true }));
+		await save();
+		await wait(() => expect(msg()).toBe('복기를 저장했어요.'));
+		ta.value = '계획대로 했다';
+		ta.dispatchEvent(new Event('input', { bubbles: true }));
+		await wait(() => expect(msg()).toBe(''));
+		await save();
+		await wait(() => expect(msg()).toBe('복기를 저장했어요.'));
+		await userEvent.click(btn('TR-12-STOP-LINE', '지킴'));
+		await wait(() => expect(msg()).toBe(''));
+		r.unmount();
+	});
 });

@@ -31,6 +31,7 @@ vi.mock('$lib/nav/dataSignal', () => ({
 
 import NavStage from './NavStage.svelte';
 import { fakeNav } from './navStage.fixture.svelte';
+import { navCopyFor } from '$lib/nav/navCopy';
 import {
 	FINISH_HOLD_MS,
 	OVERLAY_FADE_MS,
@@ -54,13 +55,29 @@ const scrimEl = () => document.querySelector<HTMLElement>('.scrim');
 const shown = () =>
 	panel() && overlay() ? 'both' : panel() ? 'card' : overlay() ? 'overlay' : 'none';
 const overlay = () => document.querySelector<HTMLElement>('[data-testid="nav-overlay"]');
-const barsOn = () => document.querySelectorAll('.ov .bar.on').length;
 const bar = () => document.querySelector<HTMLElement>('[role="progressbar"]');
-const now = () => parseInt(document.querySelector('.pct')?.textContent ?? 'NaN');
+/** B9: 진행 값이 화면·보조기술 어디에도 없다(퍼센트 숫자·aria-valuenow·켜진 막대 수) */
+const noProgressValue = () =>
+	document.querySelector('.pct') === null &&
+	!bar()?.hasAttribute('aria-valuenow') &&
+	!/\d+%/.test(document.body.textContent ?? '');
+const looping = (sel: string) =>
+	[...document.querySelectorAll<HTMLElement>(sel)].every(
+		(el) => getComputedStyle(el).animationIterationCount === 'infinite'
+	);
 const step = () => document.querySelector('.step')?.textContent;
+const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
 const advance = async (ms: number) => {
 	await vi.advanceTimersByTimeAsync(ms);
 	flushSync();
+	// B9: 주기 틱(60ms)이 없어져 가짜 시간 사이의 비동기 턴이 줄었다. 표시가 켜졌는데(aria-busy) 지연 로드 NavPanel의
+	// import()가 아직 안 풀렸으면 실제 프레임을 몇 개 기다린다(운영도 받는 동안 표시가 늦을 뿐). rAF는 가짜 타이머 대상이 아니다
+	for (let i = 0; i < 60; i++) {
+		const busy = document.querySelector('.stage')?.getAttribute('aria-busy') === 'true';
+		if (!busy || panel() || overlay()) return;
+		await frame();
+		flushSync();
+	}
 };
 
 beforeAll(async () => {
@@ -159,26 +176,24 @@ describe('NavStage', () => {
 			await advance(10);
 		});
 
-		it('단계: 시작(1) → 화면 코드(2) → 데이터 응답(3) → 완료(4). 막대는 줄지 않고 퍼센트 숫자는 없다', async () => {
+		it('B9: 문구는 시작 → 화면 코드 → 데이터 응답 → 완료로 바뀌고, 막대는 내내 같은 물결을 반복한다(진행 값 없음)', async () => {
 			mount();
 			fakeNav.start('/', '/stocks', '/(app)/stocks');
 			await advance(SHOW_DELAY_MS + 80);
-			expect(barsOn()).toBe(1);
 			expect(step()).toBe('보유 종목 불러오는 중');
-			expect(document.querySelector('.pct')).toBeNull();
+			expect(looping('.ov .bar')).toBe(true);
+			expect(noProgressValue()).toBe(true);
 			hoisted.onCode!();
 			await advance(20);
-			expect(barsOn()).toBe(2);
 			expect(step()).toBe('시세 기준 시각 확인 중');
+			expect(looping('.ov .bar')).toBe(true);
 			hoisted.onData!();
 			await advance(20);
-			expect(barsOn()).toBe(3);
 			expect(step()).toBe('화면 구성 중');
-			expect(bar()!.getAttribute('aria-valuenow')).toBe('3');
-			expect(bar()!.getAttribute('aria-valuemax')).toBe('4');
+			expect(looping('.ov .bar')).toBe(true);
+			expect(noProgressValue()).toBe(true);
 			fakeNav.complete();
 			await advance(OVERLAY_MIN_BEFORE_POP_MS + 20);
-			expect(barsOn()).toBe(4);
 			expect(step()).toBe('준비됐어요');
 			expect(document.querySelector('.ov.done')).not.toBeNull();
 			await advance(OVERLAY_POP_MS + OVERLAY_FADE_MS + 40);
@@ -188,13 +203,13 @@ describe('NavStage', () => {
 			expect(bodyShown()).toBe(true);
 		});
 
-		it('코드 신호가 없어도 데이터 응답이 오면 2·3단계가 함께 채워진다', async () => {
+		it('코드 신호가 없어도 데이터 응답이 오면 곧바로 "화면 구성 중"', async () => {
 			mount();
 			fakeNav.start('/', '/stocks', '/(app)/stocks');
 			await advance(SHOW_DELAY_MS + 80);
 			hoisted.onData!();
 			await advance(20);
-			expect(barsOn()).toBe(3);
+			expect(step()).toBe('화면 구성 중');
 			fakeNav.cancel();
 			await advance(10);
 		});
@@ -212,17 +227,17 @@ describe('NavStage', () => {
 			expect(shown()).toBe('none');
 		});
 
-		it('연속 클릭: 오버레이는 유지된 채 새 목적지 문구·1단계부터 다시 센다(옛 타이머가 지우지 않는다)', async () => {
+		it('연속 클릭: 오버레이는 유지된 채 새 목적지 문구를 처음부터 다시 센다(옛 타이머가 지우지 않는다)', async () => {
 			mount();
 			fakeNav.start('/', '/stocks', '/(app)/stocks');
 			await advance(SHOW_DELAY_MS + 80);
 			hoisted.onData!();
 			await advance(20);
-			expect(barsOn()).toBe(3);
+			expect(step()).toBe('화면 구성 중');
 			fakeNav.start('/', '/portfolio', '/(app)/portfolio');
 			await advance(20);
 			expect(overlay()).not.toBeNull();
-			expect(barsOn()).toBe(1);
+			expect(step()).toBe(navCopyFor('/(app)/portfolio').steps[0]);
 			expect(document.querySelector('.ov .name')!.textContent).toBe('포트폴리오');
 			await advance(2000);
 			expect(overlay()).not.toBeNull(); // 응답이 없으면 계속 기다린다
@@ -411,20 +426,21 @@ describe('NavStage', () => {
 			await advance(10);
 		});
 
-		it('카드 진행: 라우트 문구·퍼센트가 보이고, 완료하면 100%를 채운 뒤 FINISH_HOLD 안에 카드·scrim이 사라진다', async () => {
+		it('B9 카드: 라우트 문구와 끝없이 쓸고 가는 띠(진행 값 없음), 완료하면 차오른 뒤 FINISH_HOLD 안에 카드·scrim이 사라진다', async () => {
 			mount();
 			fakeNav.start('/stocks', '/stocks?f=hold', '/(app)/stocks');
 			await advance(SHOW_DELAY_MS + 80);
 			expect(step()).toBe('보유 종목 불러오는 중');
-			expect(Number(bar()!.getAttribute('aria-valuenow')) % 10).toBe(0);
-			expect(now()).toBeGreaterThan(4);
-			expect(now()).toBeLessThan(100);
+			expect(looping('.glide')).toBe(true);
+			expect(noProgressValue()).toBe(true);
 			expect(document.querySelector('.stage')!.getAttribute('aria-busy')).toBe('true');
 			hoisted.onData!();
 			await advance(20);
 			fakeNav.complete();
 			await advance(10);
-			expect(now()).toBe(100);
+			expect(getComputedStyle(document.querySelector('.glide')!).animationName).toContain(
+				'nl-fill'
+			);
 			expect(step()).toBe('준비됐어요');
 			await advance(FINISH_HOLD_MS + 20);
 			expect(shown()).toBe('none');
