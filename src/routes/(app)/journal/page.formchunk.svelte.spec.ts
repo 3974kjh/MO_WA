@@ -10,7 +10,8 @@ const nav = vi.hoisted(() => ({
 	replaceState: vi.fn(),
 	goto: vi.fn<(url: string, opts?: unknown) => Promise<void>>(async () => {}),
 	invalidateAll: vi.fn(async () => {}),
-	beforeNavigate: () => {}
+	beforeNavigate: () => {},
+	afterNavigate: () => {}
 }));
 vi.mock('$app/navigation', () => nav);
 vi.mock('$app/forms', () => ({ deserialize: (t: string) => JSON.parse(t) }));

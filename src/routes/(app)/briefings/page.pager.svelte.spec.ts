@@ -43,7 +43,10 @@ beforeEach(async () => {
 	});
 	document.documentElement.style.scrollPaddingTop = '68px';
 });
-afterEach(() => {
+afterEach(async () => {
+	await cdp().send('Emulation.setEmulatedMedia', {
+		features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }]
+	});
 	document.documentElement.style.scrollPaddingTop = '';
 	window.scrollTo({ top: 0, behavior: 'instant' });
 });

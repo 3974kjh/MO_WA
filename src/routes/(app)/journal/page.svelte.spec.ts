@@ -858,6 +858,9 @@ describe('B16(t571) 쪽 링크 → 목록 시작', () => {
 			expect(Math.round(list.getBoundingClientRect().top)).toBe(68);
 			expect(document.activeElement).toBe(list);
 		} finally {
+			await cdp().send('Emulation.setEmulatedMedia', {
+				features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }]
+			});
 			document.removeEventListener('click', stop);
 			document.documentElement.style.scrollPaddingTop = '';
 			window.scrollTo({ top: 0, behavior: 'instant' });
