@@ -1,6 +1,6 @@
 <script lang="ts">
 	/**
-	 * 포트폴리오 › 자산·현금흐름 (t502). 예금·적금·보험·연금·현금·부동산·기타 자산과 대출, 수입·고정지출·변동지출·저축,
+	 * 자산 › 자산·현금흐름 (t502; B16 t576: 포트폴리오 탭에서 새 대메뉴 '자산' `/assets`로 옮김). 예금·적금·보험·연금·현금·부동산·기타 자산과 대출, 수입·고정지출·변동지출·저축,
 	 * 구글 시트 같은 월별 입력, 자산 추이·수입 지출·미래 예상 그래프. 주식은 포트폴리오 평가금액을 한 줄로(읽기만).
 	 * 무거운 부분(그래프·시트·예상·등록 시트)은 지연 청크. 실제 그래프는 입력한 값만, 예정·예상은 표시해서 구분한다.
 	 */
@@ -16,8 +16,6 @@
 	import ChartPending from '$lib/components/charts/ChartPending.svelte';
 	import LazyChart from '$lib/components/charts/LazyChart.svelte';
 	import { lazyImport } from '$lib/lazyImport';
-	import { slideIndicator } from '$lib/actions/slideIndicator';
-	import { tabFade } from '$lib/actions/tabFade';
 	import {
 		addMonths,
 		ACCOUNT_KINDS,
@@ -77,12 +75,12 @@
 	function go(v: View) {
 		view = v;
 		// 얕은 이동(다시 불러오기 없음): 주소의 #만 바꾼다
-		const base = resolve('/portfolio/household');
+		const base = resolve('/assets');
 		// eslint-disable-next-line svelte/no-navigation-without-resolve -- resolve 결과에 #만 붙인다
 		replaceState(v === 'summary' ? base : `${base}#${v}`, page.state);
 	}
 
-	const action = resolve('/portfolio/household');
+	const action = resolve('/assets');
 	let month = $derived(data.month);
 	let hh = $derived(
 		data.hh ?? {
@@ -207,12 +205,6 @@
 			.map((i) => ({ label: i.flow.name, value: i.value }))
 	);
 	let cashSum = $derived(cashItems.reduce((s, i) => s + i.value, 0));
-
-	const PORTFOLIO_TABS = [
-		{ href: '/portfolio#holdings', label: '보유·매수 계획' },
-		{ href: '/portfolio#weights', label: '자산 비중' },
-		{ href: '/portfolio#queue', label: '변경 요청' }
-	] as const;
 </script>
 
 <svelte:head><title>자산·현금흐름 · MO_WA</title></svelte:head>
@@ -263,20 +255,6 @@
 {/snippet}
 
 <div class="hh">
-	<nav
-		class="tabs"
-		aria-label="포트폴리오 구역"
-		data-tabfade
-		use:slideIndicator={'bar'}
-		use:tabFade
-	>
-		{#each PORTFOLIO_TABS as t (t.href)}
-			<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
-			<a href={resolve('/portfolio') + t.href.slice('/portfolio'.length)}>{t.label}</a>
-		{/each}
-		<a href={action} aria-current="true">자산·현금흐름</a>
-	</nav>
-
 	{#if data.hhMissing}
 		<Banner tone="info"
 			>자산·현금흐름 저장소를 <b>준비하고 있어요</b>. 준비가 끝나면 예금·적금·보험·고정지출 같은
@@ -751,44 +729,6 @@
 		display: flex;
 		flex-direction: column;
 		gap: 16px;
-	}
-	.tabs {
-		display: flex;
-		gap: 4px;
-		border-bottom: 1px solid var(--color-line);
-		overflow-x: auto;
-		position: sticky;
-		top: var(--size-topbar);
-		z-index: 6;
-		background: var(--color-canvas);
-	}
-	.tabs a {
-		padding: 10px 14px;
-		color: var(--color-muted);
-		font-weight: 500;
-		border-bottom: 3px solid transparent;
-		white-space: nowrap;
-		min-height: 44px;
-		display: inline-flex;
-		align-items: center;
-		text-decoration: none;
-	}
-	.tabs a:hover {
-		color: var(--color-text);
-	}
-	.tabs a[aria-current='true'] {
-		color: var(--color-accent);
-		font-weight: 700;
-		border-bottom-color: var(--color-accent);
-	}
-	@media (max-width: 639px) {
-		.tabs {
-			top: var(--size-topbar-m);
-			gap: 0;
-		}
-		.tabs a {
-			padding: 10px 10px;
-		}
 	}
 	.hero {
 		display: grid;

@@ -59,7 +59,9 @@ describe('navKind (t527 로딩 표시 종류: 최상위 메뉴로 가른다)', (
 		expect(navKind(nav('/journal?q=a', '/journal?q=ab'))).toBe('in-menu');
 		expect(navKind(nav('/journal', '/journal/abc'))).toBe('in-menu');
 		expect(navKind(nav('/settings', '/settings/audit'))).toBe('in-menu');
-		expect(navKind(nav('/portfolio', '/portfolio/household'))).toBe('in-menu');
+		expect(navKind(nav('/assets', '/assets?m=2026-11'))).toBe('in-menu');
+		// B16 t576: 자산·현금흐름은 포트폴리오와 다른 메뉴
+		expect(navKind(nav('/portfolio', '/assets'))).toBe('menu');
 		expect(navKind(nav('/realestate', '/realestate/briefs/2026-12-08/x'))).toBe('in-menu');
 		expect(navKind(nav('/?a=1', '/?a=2'))).toBe('in-menu');
 	});

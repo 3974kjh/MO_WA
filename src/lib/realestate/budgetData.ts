@@ -1,6 +1,6 @@
 /**
  * B6 예산 탭 서버 쪽 자료 만들기(순수). 읽기만 한다 — DB 쓰기·스키마 변경 없음.
- * - 가계 요약: `/portfolio/household`와 같은 계산(latestBalances·totals·monthCash)을 서버에서 한 번 돌려 숫자만 내려 보낸다.
+ * - 가계 요약: `/assets`(예전 `/portfolio/household`)와 같은 계산(latestBalances·totals·monthCash)을 서버에서 한 번 돌려 숫자만 내려 보낸다.
  * - 후보 단지: 관심 단지(없어진 매물 제외)의 최신 실거래 중앙값(med_price)과 호가 하단(ask_min), 만 원 단위.
  */
 import { cellMap, latestBalances, monthCash, totals } from '$lib/household/calc';

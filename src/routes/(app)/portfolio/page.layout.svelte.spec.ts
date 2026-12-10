@@ -117,3 +117,17 @@ describe('거절 확인 버튼 (Nit-2)', () => {
 		}
 	});
 });
+
+describe('B16(t576) 포트폴리오 탭에서 자산·현금흐름 제거', () => {
+	it('탭은 보유·매수 계획 / 자산 비중 / 변경 요청 셋뿐이고 /assets·household 링크가 없다', () => {
+		const { container } = render(Page, { data: base as never });
+		const tabs = [...container.querySelectorAll('nav.tabs a')].map((a) => a.textContent?.trim());
+		expect(tabs.map((t) => t?.replace(/\d+$/, '').trim())).toEqual([
+			'보유·매수 계획',
+			'자산 비중',
+			'변경 요청'
+		]);
+		expect(container.querySelector('[data-testid="tab-household"]')).toBeNull();
+		expect(container.querySelector('a[href*="household"], a[href*="assets"]')).toBeNull();
+	});
+});

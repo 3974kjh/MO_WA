@@ -9,6 +9,7 @@ export type SectionId =
 	| 'dashboard'
 	| 'briefings'
 	| 'portfolio'
+	| 'assets'
 	| 'journal'
 	| 'stocks'
 	| 'realestate'
@@ -20,6 +21,7 @@ export type NavIcon =
 	| 'house'
 	| 'file-text'
 	| 'chart-pie'
+	| 'wallet'
 	| 'notebook'
 	| 'chart-line'
 	| 'building'
@@ -36,6 +38,7 @@ export interface NavEntry {
 		| '/'
 		| '/briefings'
 		| '/portfolio'
+		| '/assets'
 		| '/journal'
 		| '/archive'
 		| '/settings'
@@ -56,6 +59,7 @@ export const PRIMARY_NAV: NavEntry[] = [
 		href: '/portfolio',
 		pendingBadge: true
 	},
+	{ id: 'assets', label: '자산', icon: 'wallet', href: '/assets' },
 	{ id: 'journal', label: '매매일지', icon: 'notebook', href: '/journal' }
 ];
 
@@ -77,6 +81,12 @@ export const ACCOUNT_NAV: NavEntry[] = [
 	{ id: 'archive', label: '보관함', icon: 'archive', href: '/archive' },
 	{ id: 'settings', label: '설정', icon: 'settings', href: '/settings' }
 ];
+
+/**
+ * B16(t576) 모바일 하단 탭: 탭 4 + 더보기를 지키려고 '자산'은 탭에서 빼고 더보기 시트 첫 그룹에 둔다(PC·태블릿 사이드바는 PRIMARY_NAV 그대로 포트폴리오 바로 옆).
+ */
+export const TAB_NAV: NavEntry[] = PRIMARY_NAV.filter((n) => n.id !== 'assets');
+export const MORE_ASSETS_NAV: NavEntry[] = PRIMARY_NAV.filter((n) => n.id === 'assets');
 
 export const ALL_NAV: NavEntry[] = [...PRIMARY_NAV, ...INVEST_NAV, ...SOON_NAV, ...ACCOUNT_NAV];
 

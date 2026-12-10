@@ -24,6 +24,7 @@
 		DEV_DOCS_URL,
 		LOGOUT_PATH,
 		PRIMARY_NAV,
+		TAB_NAV,
 		SOON_NAV,
 		type NavEntry,
 		type SectionId
@@ -81,7 +82,7 @@
 	const badgeOf = (n: NavEntry) => (n.pendingBadge ? pendingCount : 0);
 	let pageTitle = $derived(title ?? ALL_NAV.find((n) => n.id === current)?.label ?? 'MO_WA');
 	// 더보기 안 화면(종목·보관함·설정 등)에 있으면 하단 '더보기'에 현재 표시
-	let moreCurrent = $derived(current !== null && !PRIMARY_NAV.some((n) => n.id === current));
+	let moreCurrent = $derived(current !== null && !TAB_NAV.some((n) => n.id === current));
 </script>
 
 <a class="skip" href="#main">본문으로 건너뛰기</a>
@@ -152,7 +153,7 @@
 </div>
 
 <nav class="tabbar" aria-label="하단 메뉴">
-	{#each PRIMARY_NAV as n (n.id)}
+	{#each TAB_NAV as n (n.id)}
 		<NavItem
 			href={hrefOf(n)}
 			icon={n.icon}

@@ -42,6 +42,10 @@ const TABLE: Record<string, NavCopy> = {
 		name: '브리핑',
 		steps: ['브리핑을 불러오는 중', '본문 확인 중', BUILD]
 	},
+	'/assets': {
+		name: '자산',
+		steps: ['자산·현금흐름 불러오는 중', '월별 입력·주식 평가금액 확인 중', BUILD]
+	},
 	'/portfolio': {
 		name: '포트폴리오',
 		steps: ['보유 종목 불러오는 중', '확인 대기·시세 기준 시각 확인 중', BUILD]

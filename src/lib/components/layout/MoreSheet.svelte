@@ -15,6 +15,7 @@
 		ACCOUNT_NAV,
 		DEV_DOCS_URL,
 		INVEST_NAV,
+		MORE_ASSETS_NAV,
 		LOGOUT_PATH,
 		SOON_NAV,
 		type SectionId
@@ -29,7 +30,7 @@
 
 <Sheet {open} {onclose} variant="bottom" title="더보기">
 	<nav class="more-nav" aria-label="더보기 메뉴">
-		{#each [{ label: '투자', items: INVEST_NAV }, { label: '곧 열려요', items: SOON_NAV }, { label: '관리', items: ACCOUNT_NAV }].filter((g) => g.items.length) as g (g.label)}
+		{#each [{ label: '자산', items: MORE_ASSETS_NAV }, { label: '투자', items: INVEST_NAV }, { label: '곧 열려요', items: SOON_NAV }, { label: '관리', items: ACCOUNT_NAV }].filter((g) => g.items.length) as g (g.label)}
 			<div class="nav-label">{g.label}</div>
 			{#each g.items as n (n.id)}
 				<NavItem

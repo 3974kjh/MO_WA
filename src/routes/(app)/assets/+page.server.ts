@@ -22,7 +22,7 @@ const HH_BALANCE_MONTHS = 120;
 const HH_VALUE_MONTHS = 36;
 
 /**
- * 포트폴리오 › 자산·현금흐름 `/portfolio/household` (t502).
+ * 자산 › 자산·현금흐름 `/assets` (t502; B16 t576: `/portfolio/household`에서 이동, 옛 주소는 308).
  * 계좌·항목·월별 칸·가정값(hh_*) + 주식 평가금액(기존 valuation, 읽기만) + 주식 월별 기록(portfolio_snapshots 달마다 마지막 날).
  * 보유 기록은 읽기만 하고 쓰지 않는다. 표가 없으면 hhMissing=true(화면은 '준비 중').
  */

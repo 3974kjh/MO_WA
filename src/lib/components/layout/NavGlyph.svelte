@@ -7,6 +7,7 @@
 	import FileText from '@lucide/svelte/icons/file-text';
 	import House from '@lucide/svelte/icons/house';
 	import Notebook from '@lucide/svelte/icons/notebook';
+	import Wallet from '@lucide/svelte/icons/wallet';
 	import Settings from '@lucide/svelte/icons/settings';
 	import ShieldCheck from '@lucide/svelte/icons/shield-check';
 	import type { NavIcon } from './nav';
@@ -17,6 +18,7 @@
 		house: House,
 		'file-text': FileText,
 		'chart-pie': ChartPie,
+		wallet: Wallet,
 		notebook: Notebook,
 		'chart-line': ChartLine,
 		building: Building2,
