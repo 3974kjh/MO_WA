@@ -7,6 +7,7 @@ import { render } from 'vitest-browser-svelte';
 import { page, userEvent } from 'vitest/browser';
 import { flushSync } from 'svelte';
 import { BUDGET_STORAGE_KEY, CAN_STORAGE_KEY, DEFAULT_FORM } from '$lib/realestate/budget';
+import { unpackCanInputs } from '$lib/realestate/budgetFlag';
 import type { BudgetPageData } from '$lib/realestate/budgetData';
 import type { ComplexItem } from '$lib/maps/points';
 import BudgetTab from './BudgetTab.svelte';
@@ -192,6 +193,12 @@ describe('B6 예산 탭', () => {
 		const can = JSON.parse(localStorage.getItem(CAN_STORAGE_KEY)!);
 		expect(can.ids).toEqual(['c-now', 'c-out']); // 지금 가능 판정(기준 일치 여부와 별개)
 		expect(typeof can.at).toBe('number');
+		// B10: 가능 여부를 가르는 입력(숫자 7개)도 남긴다 — 관심 단지 탭이 지금 가격으로 다시 가르는 데 쓴다
+		expect(Object.keys(can.p).sort()).toEqual(
+			['basis', 'cost', 'loanFixed', 'ltv', 'mode', 'own', 'payCap'].sort()
+		);
+		expect(can.p.own).toBe(30000);
+		expect(unpackCanInputs(can.p)).not.toBeNull();
 		r.unmount();
 	});
 
@@ -248,6 +255,90 @@ describe('B6 관심 단지 카드 "가능" 표시', () => {
 		expect(cards[0].textContent).toContain('내 예산으로 지금 가능 · 가정 기반 · 예상');
 		expect(cards[1].textContent).not.toContain('내 예산으로');
 		r.unmount();
+	});
+	describe('B10 예산 탭을 열지 않아도 가격이 바뀌면 따라간다', () => {
+		const inputs = {
+			own: 30000,
+			mode: 'ltv',
+			ltv: 0.5,
+			loanFixed: 0,
+			payCap: null,
+			cost: 0.02,
+			basis: 'med'
+		};
+		const store = (p: unknown, ids: string[] = []) =>
+			localStorage.setItem(CAN_STORAGE_KEY, JSON.stringify({ at: Date.now(), ids, p }));
+		const cards = () => [...document.querySelectorAll('[data-testid="watch-card"]')];
+
+		it('저장된 입력으로 지금 가격을 가르고(id 목록은 무시), 계산 기준 문구를 붙인다', async () => {
+			store(inputs, ['b']); // 옛 id 목록은 b만 가능이라 해도 지금 가격(a=25000 가능, b=90000 불가)이 이긴다
+			const r = render(WatchTab, {
+				items: [item('a'), { ...item('b'), medPrice: 90000 }],
+				mapHref: () => '#'
+			});
+			await tick();
+			expect(cards()[0].textContent).toContain('내 예산으로 지금 가능');
+			expect(cards()[0].textContent).toContain('오늘 예산 입력 기준');
+			expect(cards()[1].textContent).not.toContain('내 예산으로');
+			r.unmount();
+		});
+
+		it('가격이 오르면 가능이 사라지고, 내리면 생긴다(같은 저장값)', async () => {
+			store(inputs);
+			const r1 = render(WatchTab, {
+				items: [{ ...item('a'), medPrice: 70000 }],
+				mapHref: () => '#'
+			});
+			await tick();
+			expect(document.querySelector('[data-testid="budget-can"]')).toBeNull();
+			r1.unmount();
+			const r2 = render(WatchTab, {
+				items: [{ ...item('a'), medPrice: 55000 }],
+				mapHref: () => '#'
+			});
+			await tick();
+			expect(document.querySelector('[data-testid="budget-can"]')).not.toBeNull();
+			r2.unmount();
+		});
+
+		it('가격 기준이 호가 하단이면 호가로 가르고, 호가가 없으면 붙이지 않는다', async () => {
+			store({ ...inputs, basis: 'ask' });
+			const r = render(WatchTab, {
+				items: [
+					{ ...item('a'), askPrice: 40000 },
+					{ ...item('b'), askPrice: 120000 },
+					{ ...item('c'), askPrice: null }
+				],
+				mapHref: () => '#'
+			});
+			await tick();
+			const c = cards();
+			expect(c[0].textContent).toContain('내 예산으로 지금 가능');
+			expect(c[1].textContent).not.toContain('내 예산으로');
+			expect(c[2].textContent).not.toContain('내 예산으로');
+			r.unmount();
+		});
+
+		it('입력이 깨졌으면 옛 id 목록으로 돌아간다(옛 문구)', async () => {
+			store({ ...inputs, ltv: 7 }, ['a']);
+			const r = render(WatchTab, { items: [item('a'), item('b')], mapHref: () => '#' });
+			await tick();
+			expect(cards()[0].textContent).toContain('내 예산으로 지금 가능');
+			expect(cards()[0].textContent).toContain('예산 탭 계산');
+			expect(cards()[1].textContent).not.toContain('내 예산으로');
+			r.unmount();
+		});
+
+		it('8일 지난 입력은 쓰지 않는다', async () => {
+			localStorage.setItem(
+				CAN_STORAGE_KEY,
+				JSON.stringify({ at: Date.now() - 8 * 86_400_000, ids: [], p: inputs })
+			);
+			const r = render(WatchTab, { items: [item('a')], mapHref: () => '#' });
+			await tick();
+			expect(document.querySelector('[data-testid="budget-can"]')).toBeNull();
+			r.unmount();
+		});
 	});
 	it('8일 지난 기록·기록 없음이면 붙지 않는다', async () => {
 		localStorage.setItem(

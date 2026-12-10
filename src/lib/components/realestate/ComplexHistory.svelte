@@ -1,10 +1,3 @@
-<script lang="ts" module>
-	import type { HistoryModel } from '$lib/realestate/history';
-	/** 같은 단지를 닫았다 다시 열 때 깜빡이지 않게 잠깐(60초) 들고 있는다. 로그인 사용자별 화면이라 탭 안에서만 산다. */
-	const CACHE_MS = 60_000;
-	const cache: Record<string, { at: number; model: HistoryModel }> = Object.create(null);
-</script>
-
 <script lang="ts">
 	/**
 	 * B3-7 단지별 시세 추이(관심 단지 시트·지도 카드에서 단지를 열 때만 불러온다 — 지연 청크 + 열었을 때 GET).
@@ -14,6 +7,8 @@
 	 * - 상태: 불러오는 중(같은 높이 뼈대) · 실패(다시 시도) · 기록 없음. 값은 만 원 정수 → formatWon으로만 표시.
 	 */
 	import { untrack } from 'svelte';
+	import { cachedHistory, fetchHistory } from '$lib/realestate/historyClient';
+	import type { HistoryModel } from '$lib/realestate/history';
 	import { formatWon } from '$lib/format/money';
 	import { exactPopover } from '$lib/components/ui/exactValue.svelte';
 	import {
@@ -53,31 +48,23 @@
 	$effect(() => {
 		const cid = id;
 		void attempt;
-		const hit = cache[cid];
-		if (hit && Date.now() - hit.at < CACHE_MS) {
+		const hit = cachedHistory(cid);
+		if (hit) {
 			untrack(() => {
-				model = hit.model;
+				model = hit;
 				status = 'ready';
 			});
 			return;
 		}
 		untrack(() => (status = 'loading'));
 		const ac = new AbortController();
-		fetch(`/realestate/complex/${encodeURIComponent(cid)}/history`, {
-			headers: { accept: 'application/json' },
-			signal: ac.signal
-		})
-			.then(async (res) => {
-				if (!res.ok) throw new Error(String(res.status));
-				const body = (await res.json()) as HistoryModel;
-				if (!body || !Array.isArray(body.points)) throw new Error('shape');
-				cache[cid] = { at: Date.now(), model: body };
+		fetchHistory(cid, ac.signal)
+			.then((body) => {
 				model = body;
 				status = 'ready';
 			})
-			.catch((e: unknown) => {
+			.catch(() => {
 				if (ac.signal.aborted) return;
-				void e;
 				status = 'error';
 			});
 		return () => ac.abort();

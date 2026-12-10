@@ -89,6 +89,7 @@
 		onstack,
 		onbackstack,
 		watchHref,
+		spark = false,
 		loader,
 		tileTimeoutMs = LOAD_TIMEOUT_MS,
 		observe = true,
@@ -114,6 +115,8 @@
 		onbackstack?: () => void;
 		/** 카드의 '점수 근거 보기' 이동 주소 */
 		watchHref?: (id: string) => string;
+		/** B10: 카드 본문에 작은 시세 선(고정 높이 칸)을 붙인다. 기본 꺼짐 */
+		spark?: boolean;
 		/** 시험용 주입. 기본은 페이지 공용 로더 */
 		loader?: NaverLoader;
 		tileTimeoutMs?: number;
@@ -994,6 +997,14 @@
 		if (p.maxW != null) lab.style.maxWidth = `${p.maxW}px`;
 	}
 
+	/**
+	 * 선택 핀 확대(rm-sel-in 1 → 1.14, 120ms) 도중에 fitLabel이 돌면 핀 몸통 자리가 최종과 달라 이름표가 1px쯤 어긋난다
+	 * (핀 위 자리가 몸통에 걸림 — 예전 플래키의 뿌리). 확대가 끝나면 최종 자리로 한 번 더 맞춘다.
+	 */
+	function onPinAnimEnd(e: AnimationEvent) {
+		if (e.animationName === 'rm-sel-in') fitLabel();
+	}
+
 	function placeCardSoon() {
 		if (!hasCard) return;
 		void tick().then(() => requestAnimationFrame(placeCardNow));
@@ -1410,6 +1421,7 @@
 		bind:this={box}
 		bind:clientHeight={boxH}
 		onkeydown={onKey}
+		onanimationend={onPinAnimEnd}
 	>
 		<div class="canvas" bind:this={canvas}></div>
 		{#if mapState === 'idle' || mapState === 'loading' || mapState === 'ready'}
@@ -1484,7 +1496,7 @@
 						bind:this={bdEl}
 						onscroll={updMore}
 					>
-						<ComplexInfo item={cardItem} link={false} part={headUp ? 'body' : 'all'} />
+						<ComplexInfo item={cardItem} link={false} part={headUp ? 'body' : 'all'} {spark} />
 						{#if linkInBody}<div class="lkrow"><NaverLink item={cardItem} /></div>{/if}
 					</div>
 				</div>

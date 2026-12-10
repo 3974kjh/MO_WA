@@ -1076,4 +1076,51 @@ describe('B6 이월 Nit(B7): 탭 줄·지연 탭', () => {
 		localStorage.removeItem('mowa.re.budget.can.v1');
 		r.unmount();
 	});
+
+	it('B10: 예산 입력이 남아 있으면 관심 단지 탭이 예산 탭을 열지 않고도 지금 가격으로 "가능"을 가른다', async () => {
+		localStorage.setItem(
+			'mowa.re.budget.can.v1',
+			JSON.stringify({
+				at: Date.now() - 2 * 86_400_000,
+				ids: [],
+				p: {
+					own: 30000,
+					mode: 'ltv',
+					ltv: 0.5,
+					loanFixed: 0,
+					payCap: null,
+					cost: 0.02,
+					basis: 'med'
+				}
+			})
+		);
+		// 샘플 데이터의 중위가는 59,600만 원: 필요한 자기자금 0.52 × 59,600 = 30,992 > 30,000 → 아직 아님
+		const r = render(Page, { data: data({ query: { tab: 'watch', c: null } }) });
+		await vi.waitFor(() => expect(text()).toContain('가단지'));
+		await new Promise((res) => setTimeout(res, 50));
+		expect(document.querySelector('[data-testid="budget-can"]')).toBeNull();
+		r.unmount();
+		// 가격이 내린 새 자료(57,000만 원 → 29,640 ≤ 30,000)면 같은 저장값으로 가능
+		const r2 = render(Page, {
+			data: data({
+				query: { tab: 'watch', c: null },
+				...buildComplexMapModel(ROWS, [
+					{
+						complex_id: '00000000-0000-4000-8000-000000000001',
+						as_of: '2026-11-20',
+						med_price: 57000
+					}
+				])
+			})
+		});
+		await vi.waitFor(() =>
+			expect(document.querySelector('[data-testid="budget-can"]')).not.toBeNull()
+		);
+		const t = document
+			.querySelector('[data-testid="budget-can"]')!
+			.textContent!.replace(/\s+/g, ' ');
+		expect(t).toMatch(/예상 · 2일 전 예산 입력 기준/);
+		localStorage.removeItem('mowa.re.budget.can.v1');
+		r2.unmount();
+	});
 });

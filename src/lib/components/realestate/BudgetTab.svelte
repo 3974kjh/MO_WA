@@ -10,11 +10,13 @@
 	import ErrorState from '$lib/components/ui/ErrorState.svelte';
 	import SegmentedControl from '$lib/components/ui/SegmentedControl.svelte';
 	import type { BudgetPageData } from '$lib/realestate/budgetData';
+	import { packCanInputs } from '$lib/realestate/budgetFlag';
 	import {
 		BUDGET_STORAGE_KEY,
 		CAN_STORAGE_KEY,
 		DEFAULT_FORM,
 		HORIZON_MONTHS,
+		canInputsOf,
 		evaluateCandidates,
 		fmtMan,
 		fmtMonths,
@@ -65,7 +67,8 @@
 		saveFailed = !saveForm(store, snapshot);
 	});
 
-	// 관심 단지 카드의 '가능' 표시용: 지금 가능한 단지 id를 이 기기에 남긴다(7일 안에서만 쓴다).
+	// 관심 단지 카드의 '가능' 표시용(7일 안에서만 쓴다). B10: 가능 여부를 가르는 입력(p)을 남겨 관심 단지 탭이 지금 가격으로
+	// 직접 다시 가르게 하고, 옛 방식 id 목록도 함께 남긴다(입력을 못 읽는 경우의 대비).
 	$effect(() => {
 		if (!store || !data || data.candError) return;
 		try {
@@ -74,7 +77,14 @@
 						.filter((v) => v.status.kind === 'now')
 						.map((v) => v.c.id)
 				: [];
-			store.setItem(CAN_STORAGE_KEY, JSON.stringify({ at: Date.now(), ids }));
+			store.setItem(
+				CAN_STORAGE_KEY,
+				JSON.stringify({
+					at: Date.now(),
+					ids,
+					p: params ? packCanInputs(canInputsOf(params)) : null
+				})
+			);
 		} catch {
 			/* 저장 불가(사생활 보호 모드 등)면 표시만 건너뛴다 */
 		}

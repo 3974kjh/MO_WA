@@ -2,6 +2,8 @@
 	import { lazyImport } from '$lib/lazyImport';
 	/** B3-7 시세 추이는 단지를 열었을 때만 청크·자료를 불러온다(첫 화면 번들에 넣지 않는다). */
 	const historyChunk = lazyImport(() => import('./ComplexHistory.svelte'));
+	/** B10 지도 카드의 작은 시세 선도 같은 방식(카드를 열었을 때만 청크·자료) */
+	const sparkChunk = lazyImport(() => import('./ComplexSpark.svelte'));
 </script>
 
 <script lang="ts">
@@ -26,13 +28,16 @@
 		item,
 		link = true,
 		part = 'all',
-		history = false
+		history = false,
+		spark = false
 	}: {
 		item: ComplexItem;
 		link?: boolean;
 		part?: 'all' | 'score' | 'sub' | 'body';
 		/** B3-7: 단지별 시세 추이(지연 청크 + 열었을 때 조회). 관심 단지 점수 시트에서만 켠다 */
 		history?: boolean;
+		/** B10: 지도 카드용 작은 시세 선(고정 높이 칸, 지연 청크). 지도 카드만 켠다 */
+		spark?: boolean;
 	} = $props();
 	const nf = new Intl.NumberFormat('ko-KR');
 	let meta = $derived(
@@ -63,6 +68,12 @@
 	{#if item.priceAsOf}<p class="asof">{item.priceAsOf} 기준</p>{/if}
 {/snippet}
 
+{#snippet sparkBlock()}
+	<div class="skw" data-testid="spark-slot">
+		<LazyBlock load={() => sparkChunk.load()} height={88} props={{ id: item.id }} />
+	</div>
+{/snippet}
+
 {#snippet historyBlock()}
 	<LazyBlock load={() => historyChunk.load()} height={168} props={{ id: item.id }} />
 {/snippet}
@@ -82,6 +93,7 @@
 {:else if part === 'body'}
 	{@render details()}
 	{@render asof()}
+	{#if spark}{@render sparkBlock()}{/if}
 {:else}
 	{@render chip()}
 	{@render details()}
@@ -100,6 +112,7 @@
 		<dd>{@render price()}</dd>
 	</dl>
 	{@render asof()}
+	{#if spark}{@render sparkBlock()}{/if}
 	{#if history}<div class="hw" data-testid="history-slot">{@render historyBlock()}</div>{/if}
 	{#if link}<div class="lk"><NaverLink {item} /></div>{/if}
 {/if}

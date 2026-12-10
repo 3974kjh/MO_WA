@@ -84,6 +84,8 @@ export interface ComplexItem {
 	tier: ComplexTier;
 	/** 최근 실거래 중앙값(만 원 정수) */
 	medPrice: number | null;
+	/** B10: 호가 하단(만 원 정수) — 관심 단지 카드의 '가능' 표시가 예산 기준이 '호가 하단'일 때 쓴다. 자료가 없으면 null·생략 */
+	askPrice?: number | null;
 	priceAsOf: string | null;
 	/** 네이버 지도 검색 링크(키 불필요) */
 	naverUrl: string;
@@ -185,6 +187,7 @@ export function buildComplexMapModel(
 		const s = snap.get(r.id);
 		const gone = isGone(r.last_seen_date, syncAsOf);
 		const med = s ? toNum(s.med_price) : null;
+		const ask = s ? toNum(s.ask_min) : null;
 		return {
 			id: r.id,
 			rank: 0,
@@ -200,6 +203,7 @@ export function buildComplexMapModel(
 			rating: toNum(r.rating),
 			tier: tierOf(r),
 			medPrice: med != null && Number.isInteger(med) && med > 0 ? med : null,
+			askPrice: ask != null && Number.isInteger(ask) && ask > 0 ? ask : null,
 			priceAsOf: s?.as_of ?? null,
 			naverUrl: naverSearchUrl(r.name, r.sigungu),
 			gone,

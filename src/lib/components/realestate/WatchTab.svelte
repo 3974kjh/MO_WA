@@ -22,7 +22,12 @@
 	import { TIER_LABEL, isAllowedMapLink, isLocated, type ComplexItem } from '$lib/maps/points';
 	import { afterNavigate } from '$app/navigation';
 	import { onMount, tick, untrack } from 'svelte';
-	import { canAgeLabel, readCanState } from '$lib/realestate/budgetFlag';
+	import {
+		canAgeLabel,
+		deriveCanIds,
+		readCanState,
+		type CanState
+	} from '$lib/realestate/budgetFlag';
 	import ComplexInfo from './ComplexInfo.svelte';
 	import WeeklyCard from './WeeklyCard.svelte';
 	import type { WeeklyModel } from '$lib/realestate/weekly';
@@ -59,15 +64,18 @@
 		onsheetclose?: () => void;
 	} = $props();
 
-	// B6: 예산 탭이 이 기기에 남긴 '지금 가능' 단지(7일 안). 하이드레이션 뒤에 읽어 서버 화면과 어긋나지 않게 한다.
-	// B6 Nit: 예산 탭을 다시 열어야 갱신되므로 계산한 날을 함께 적는다('n일 전 예산 탭 계산').
-	let canIds = $state<Set<string>>(new Set());
-	let canAge = $state('');
+	// B6: 예산 탭이 이 기기에 남긴 '지금 가능' 정보(7일 안). 하이드레이션 뒤에 읽어 서버 화면과 어긋나지 않게 한다.
+	// B10: 예산 탭이 남긴 '입력'(자기자금·대출 조건·부대비용률·가격 기준)으로 카드의 지금 가격에 대해 가능 여부를 여기서 직접 다시 가른다
+	//   (가격이 바뀌어도 예산 탭을 열 필요 없음 — 단지 수만큼의 덧셈·곱셈뿐이라 렌더에서 바로 계산해도 가볍다). 입력이 없으면(옛 저장값) id 목록 그대로.
+	// 가계·입력이 바뀐 것은 예산 탭을 열어야 반영되므로 계산한 날을 함께 적는다('n일 전 예산 입력 기준').
+	let can = $state<CanState | null>(null);
 	onMount(() => {
-		const c = readCanState(localStorage);
-		canIds = c.ids;
-		canAge = canAgeLabel(c.at);
+		can = readCanState(localStorage);
 	});
+	const canIds = $derived<Set<string>>(
+		can ? (can.inputs ? deriveCanIds(items, can.inputs) : can.ids) : new Set()
+	);
+	const canAge = $derived(can ? canAgeLabel(can.at, Date.now(), !!can.inputs) : '');
 
 	const nf = new Intl.NumberFormat('ko-KR');
 	/* t520u: 없어진 매물은 등급과 상관없이 맨 아래 한 묶음(items가 이미 그 순서) */

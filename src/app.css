@@ -39,6 +39,17 @@
 	}
 }
 
+/*
+ * B10: Skeleton의 `@utility sub`(첨자용: font-size xs · line-height 0 · vertical-align sub)가 클래스 이름 `.sub`와 겹쳐,
+ * 보조 줄에 `.sub`를 쓰는 컴포넌트가 line-height를 따로 정하지 않으면 줄 높이가 0이 되어 글자가 겹쳤다
+ * (B3 WeeklyCard에서 발견 → 거기선 .wsub로 바꿈). 이 앱의 `.sub`는 첨자가 아니라 보조 줄이므로 줄 높이만 부모 값을 따르게 한다.
+ * font-size·vertical-align은 그대로 둔다(컴포넌트마다 그 값에 맞춰 디자인돼 있음). 켜짐 순서와 상관없이 이기도록 레이어 밖에 둔다.
+ * 컴포넌트 안의 `.sub {…}`(범위 지정 클래스)는 선택자가 더 구체적이라 그대로 이긴다.
+ */
+.sub {
+	line-height: 1.4;
+}
+
 html {
 	scroll-padding-top: 68px;
 	scroll-padding-bottom: calc(52px + var(--inset-b) + 24px);

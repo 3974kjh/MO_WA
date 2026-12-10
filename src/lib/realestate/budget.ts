@@ -9,8 +9,9 @@
 export const HORIZON_MONTHS = 120;
 const MAN_PER_WON = 1e4;
 
-export type LoanMode = 'ltv' | 'amount';
-export type PriceBasis = 'med' | 'ask';
+import { loanFor, requiredOwn, type CanInputs, type LoanMode, type PriceBasis } from './budgetFlag';
+export { loanFor, requiredOwn };
+export type { LoanMode, PriceBasis };
 
 /** 화면 입력(문자열 그대로 저장). 빈 문자열 = 안 넣음. */
 export interface BudgetForm {
@@ -304,17 +305,6 @@ export function resolveParams(form: BudgetForm, hh: HhBudget | null): Resolved {
 
 /* ───────────── 계산 ───────────── */
 
-/** 가격(만 원)에서 받을 수 있는 대출(만 원): 비율 또는 금액, 월 상환 한도 상한, 가격을 넘지 않음 */
-export function loanFor(price: number, p: Params): number {
-	const base = p.mode === 'ltv' ? price * p.ltv : p.loanFixed;
-	return Math.max(0, Math.min(base, p.payCap, price));
-}
-
-/** 그 가격을 사려면 있어야 하는 자기자금 = 가격 + 부대비용 − 대출 */
-export function requiredOwn(price: number, p: Params): number {
-	return price * (1 + p.cost) - loanFor(price, p);
-}
-
 /**
  * 지금 자기자금으로 살 수 있는 가장 비싼 가격(만 원). 자기자금 + 대출 − 부대비용 = 가격이 되는 값.
  * requiredOwn이 가격에 따라 줄지 않으므로 이분법으로 푼다.
@@ -443,6 +433,19 @@ export function evaluateCandidates(
 /* ───────────── 저장(이 기기) ───────────── */
 
 export { CAN_STORAGE_KEY, CAN_MAX_AGE_DAYS } from './budgetFlag';
+
+/** 관심 단지 카드의 '가능' 표시가 쓰는 입력(예산 탭이 이 기기에 남김) — 판정 식은 budgetFlag.ts 한 곳 */
+export function canInputsOf(p: Params): CanInputs {
+	return {
+		own: p.own,
+		mode: p.mode,
+		ltv: p.ltv,
+		loanFixed: p.loanFixed,
+		payCap: p.payCap,
+		cost: p.cost,
+		basis: p.basis
+	};
+}
 
 export const BUDGET_STORAGE_KEY = 'mowa.re.budget.v1';
 

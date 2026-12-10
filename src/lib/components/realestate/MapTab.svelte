@@ -536,6 +536,7 @@
 						{hidden}
 						{asOfText}
 						{watchHref}
+						spark
 						onselect={onMapSelect}
 						ondeselect={onDeselect}
 						onstatus={(s: MapStatus) => (mapStatus = s)}

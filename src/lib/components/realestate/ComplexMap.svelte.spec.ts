@@ -594,6 +594,65 @@ describe('ComplexMap 카드', () => {
 	});
 });
 
+describe('ComplexMap 카드 시세 선(B10)', () => {
+	const hist = () =>
+		new Response(
+			JSON.stringify({
+				points: [
+					{ d: '2026-12-01', med: 58000, askMin: null, askMax: null },
+					{ d: '2026-12-09', med: 59600, askMin: null, askMax: null }
+				],
+				capped: false
+			}),
+			{ status: 200, headers: { 'content-type': 'application/json' } }
+		);
+	it('기본은 시세 선 자리·요청이 없고, spark를 켜면 카드 안 고정 높이 칸에 선이 붙는다 — 낮은 지도에서도 제목·버튼은 카드 안에 온전히', async () => {
+		await page.viewport(1280, 800);
+		const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => hist());
+		const off = await mount(
+			{ items: CROSS, selectedId: 'east', watchHref: (id: string) => `/w?c=${id}` },
+			fakeSdk()
+		);
+		await new Promise((res) => setTimeout(res, 40));
+		expect(root().querySelector('[data-testid="spark-slot"]')).toBeNull();
+		expect(fetchSpy).not.toHaveBeenCalled();
+		off.r.unmount();
+
+		const sdk = fakeSdk();
+		const { r } = await mount(
+			{ items: CROSS, selectedId: 'east', watchHref: (id: string) => `/w?c=${id}`, spark: true },
+			sdk
+		);
+		const host = root();
+		const box = host.querySelector('.box') as HTMLElement;
+		host.style.height = '420px';
+		box.style.height = '420px';
+		sdk.fire(sdk.map(), 'idle');
+		await frames();
+		flushSync();
+		const card = host.querySelector('[data-testid="complex-card"]') as HTMLElement;
+		const slot = card.querySelector('[data-testid="spark-slot"]') as HTMLElement;
+		expect(slot).not.toBeNull();
+		const before = card.offsetHeight;
+		await vi.waitFor(() => expect(card.querySelector('path.ln')).not.toBeNull());
+		await frames();
+		// 칸 높이가 처음부터 같아 선이 붙어도 카드 높이가 변하지 않는다
+		expect(card.offsetHeight).toBe(before);
+		expect(fetchSpy).toHaveBeenCalledTimes(1);
+		const cr = card.getBoundingClientRect();
+		const br = box.getBoundingClientRect();
+		expect(cr.top).toBeGreaterThanOrEqual(br.top);
+		expect(cr.bottom).toBeLessThanOrEqual(br.bottom);
+		const cta = [...card.querySelectorAll('a')].find((a) =>
+			a.textContent?.includes('점수 근거 보기')
+		)!;
+		expect(cta.getBoundingClientRect().bottom).toBeLessThanOrEqual(cr.bottom);
+		expect(card.querySelector('h3')!.getBoundingClientRect().top).toBeGreaterThanOrEqual(cr.top);
+		r.unmount();
+		vi.restoreAllMocks();
+	});
+});
+
 const frames = () => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
 /** PC 카드 하나를 지정한 지도 크기로 띄운다(가짜 SDK 좌표식에서 핀은 ~(201, 201)) */
 async function mountSized(
@@ -1070,6 +1129,32 @@ describe('ComplexMap 카드 본문·하단·도킹(디자이너 F3)', () => {
 			expect(getComputedStyle(pin.querySelector('svg .nm') as Element).visibility).toBe('visible');
 			r.unmount();
 		}
+	});
+	it('B10 플래키 뿌리: 선택 핀 확대(rm-sel-in)가 끝나면 이름표 자리를 최종 몸통 기준으로 다시 맞춘다', async () => {
+		// 예전: 확대 도중(120ms)에 맞춘 자리가 그대로 남아 핀 위 이름표가 몸통에 1px 걸리거나, 막힘 판정이 달랐다
+		const { r, host } = await mountSized(960, 900, fakeSdk(), 126.5 + 480 / 3000, {
+			lat: 38 - 110 / 3000,
+			extra: { name: LONG_NAME }
+		});
+		await labelSettled(host);
+		const pin = host.querySelector('.rm-pin[aria-pressed="true"]') as HTMLElement;
+		const lab = pin.querySelector('.rm-lab') as HTMLElement;
+		const settled = { side: lab.dataset.side, x: lab.style.getPropertyValue('--lab-x') };
+		expect(settled.side).toBe('above');
+		// 확대 도중에 맞춘 어긋난 자리를 흉내 낸다
+		lab.dataset.side = 'below';
+		lab.style.setProperty('--lab-x', '999px');
+		lab.classList.add('hid');
+		// 다른 애니메이션 이름은 무시한다
+		pin.dispatchEvent(new AnimationEvent('animationend', { animationName: 'x', bubbles: true }));
+		expect(lab.dataset.side).toBe('below');
+		pin.dispatchEvent(
+			new AnimationEvent('animationend', { animationName: 'rm-sel-in', bubbles: true })
+		);
+		expect(lab.dataset.side).toBe(settled.side);
+		expect(lab.style.getPropertyValue('--lab-x')).toBe(settled.x);
+		expect(lab.classList.contains('hid')).toBe(false);
+		r.unmount();
 	});
 	it('§25 보충 7·8: 선택 받침 — 선택 핀에만 28×10 타원(핀 끝이 중심보다 1px 위, 채움 --pin-ink 30%, 테두리 2px --pin-ink, 그림자 없음), 이름표 숨김과 무관, 다크도 같은 색', async () => {
 		// BLOCKED.y: 이름표 네 자리가 다 막혀 숨김, 600: 보임
