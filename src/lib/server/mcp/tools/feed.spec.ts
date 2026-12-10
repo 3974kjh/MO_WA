@@ -3411,6 +3411,22 @@ describe('B12 — usdkrw estimated flag column (market_indicators.estimated)', (
 			expect(fxRow()).toMatchObject({ value: 1360, feed_id: 'fm-20261130-3', estimated: null });
 		});
 
+		it('B12 R1 Nit-1: 추정 표시 쪽도 feed_id 조건이 붙는다 — 그 사이 다른 피드가 값을 덮었으면 늦은 true가 적히지 않는다', async () => {
+			ok(await feed(withValue(1350, undefined, 'fm-20261130-1')));
+			let raced = false;
+			db.hook = (table, op) => {
+				if (table === 'market_indicators' && op === 'update' && !raced) {
+					raced = true;
+					// 확정 값(false)을 다른 피드가 바꿔 쓰고 칸을 지웠다(트리거 대역과 같은 결과)
+					Object.assign(fxRow(), { value: 1360, feed_id: 'fm-20261130-3', estimated: null });
+				}
+			};
+			ok(await feed(withValue(1355, 'estimated', 'fm-20261130-2')));
+			expect(raced).toBe(true);
+			// 앞 호출의 true가 뒤 호출의 값 위에 적히지 않았다(칸은 null = 메모)
+			expect(fxRow()).toMatchObject({ value: 1360, feed_id: 'fm-20261130-3', estimated: null });
+		});
+
 		it('같은 값 재전송에 추정 표시만 더하는 경우는 feed_id 조건 없이 적는다(행의 feed_id는 옛 호출의 것)', async () => {
 			ok(await feed(withValue(1350, undefined, 'fm-20261130-1')));
 			ok(await feed(withValue(1350, 'estimated', 'fm-20261130-2')));
