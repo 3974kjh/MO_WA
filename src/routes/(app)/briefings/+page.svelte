@@ -3,7 +3,7 @@
 	import UpDownText from '$lib/components/ui/UpDownText.svelte';
 	// FE-10: 목록 검색·URL 상태(?q=&tag=&month=). FE-04: 월 그룹(sticky 헤더)·행 전체 링크·등락률(PC)·페이지 이동.
 	import { uniqueValues } from '$lib/format/unique';
-	import { beforeNavigate } from '$app/navigation';
+	import { afterNavigate, beforeNavigate } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { untrack } from 'svelte';
 	import type { PageData } from './$types';
@@ -17,6 +17,7 @@
 	import FilterDate from '$lib/components/ui/picker/FilterDate.svelte';
 	import { rangeLabel } from '$lib/components/ui/picker/calendar';
 	import { gotoListSearch } from '$lib/routing/listNav';
+	import { revealListTop, searchOf } from '$lib/nav/listTop';
 	import { createSearchSync } from '$lib/routing/searchSync';
 	import {
 		briefingSearch,
@@ -69,6 +70,8 @@
 		const search = briefingSearch({ ...data.query, ...next, q }, { page: pageNo });
 		const done = () => sync.settled(q);
 		sync.sent(q);
+		// B16: 쪽 버튼으로 간 이동만 끝난 뒤 목록 시작으로(필터·검색으로 쪽이 1로 돌아가는 건 그대로)
+		pagerTo = pageNo === undefined ? null : searchOf(search);
 		const nav = gotoListSearch(resolve('/briefings'), search, replaceState);
 		if (nav) nav.then(done, done);
 		else done();
@@ -83,6 +86,12 @@
 	let tagItems = $derived([{ id: '', label: '전체' }, ...tags.map((t) => ({ id: t, label: t }))]);
 	let groups = $derived(groupByMonth(data.briefings.items));
 	let pageNo = $derived(data.briefings.page);
+	let listEl = $state<HTMLDivElement>();
+	let pagerTo: string | null = null;
+	afterNavigate((nav) => {
+		if (pagerTo !== null && nav.to?.url.search === pagerTo && listEl) revealListTop(listEl);
+		pagerTo = null;
+	});
 	let totalPages = $derived(data.briefings.totalPages);
 	let filtered = $derived(
 		Boolean(data.query.q || data.query.tag || data.query.month || data.query.date)
@@ -193,7 +202,7 @@
 		{/snippet}
 	</EmptyState>
 {:else}
-	<div class="groups" data-testid="briefing-list">
+	<div class="groups" data-testid="briefing-list" tabindex="-1" bind:this={listEl}>
 		<MonthGroupList {groups} itemKey={(b) => b.id}>
 			{#snippet item(b: BriefingListItem)}
 				{@const path = briefingDetailPath(b)}
@@ -364,6 +373,9 @@
 		.hide-sm {
 			display: none;
 		}
+	}
+	.groups:focus {
+		outline: none;
 	}
 	.pager {
 		display: flex;

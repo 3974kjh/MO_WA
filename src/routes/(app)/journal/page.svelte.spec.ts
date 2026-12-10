@@ -10,7 +10,11 @@ const nav = vi.hoisted(() => ({
 	replaceState: vi.fn(),
 	goto: vi.fn<(url: string, opts?: unknown) => Promise<void>>(async () => {}),
 	invalidateAll: vi.fn(async () => {}),
-	beforeNavigate: () => {}
+	beforeNavigate: () => {},
+	afterNav: [] as ((n: { to: { url: URL } | null }) => void)[],
+	afterNavigate(cb: (n: { to: { url: URL } | null }) => void) {
+		nav.afterNav.push(cb);
+	}
 }));
 vi.mock('$app/navigation', () => nav);
 vi.mock('$app/forms', () => ({ deserialize: (t: string) => JSON.parse(t) }));
@@ -118,6 +122,7 @@ const chip = (c: Element, label: string) =>
 
 beforeEach(() => {
 	vi.clearAllMocks();
+	nav.afterNav.length = 0;
 	pageMock.url = new URL('http://x/journal');
 	pageMock.state = {};
 	mq.pc = false;
@@ -815,5 +820,47 @@ describe('묶음 5: 종목 코드 대신 이름(표시만, 값·주소는 코드
 		expect(text(chipEl)).toBe('라마종목QQQX');
 		expect(chipEl?.querySelector('.chip-code')?.textContent).toBe('QQQX');
 		view.unmount();
+	});
+});
+
+describe('B16(t571) 쪽 링크 → 목록 시작', () => {
+	it('쪽 링크는 SvelteKit 맨 위 이동 대신(noscroll) 이동이 끝나면 목록 시작으로, 다른 이동은 그대로', async () => {
+		const { page: vp, cdp } = await import('vitest/browser');
+		await vp.viewport(390, 844);
+		await cdp().send('Emulation.setEmulatedMedia', {
+			features: [{ name: 'prefers-reduced-motion', value: 'reduce' }]
+		});
+		document.documentElement.style.scrollPaddingTop = '68px';
+		const many = Array.from({ length: 30 }, (_, i) => ({
+			...items[i % 2],
+			id: `${I1.slice(0, -2)}${String(i).padStart(2, '0')}`,
+			entry_date: `2026-09-${String(i + 1).padStart(2, '0')}`
+		}));
+		const { container } = render(Page, {
+			data: makeData({ journal: { items: many, page: 2, pageSize: 30, total: 90, totalPages: 3 } })
+		});
+		const stop = (e: Event) => e.preventDefault();
+		document.addEventListener('click', stop);
+		try {
+			const pager = container.querySelector('[data-testid="journal-pager"]')!;
+			const links = [...pager.querySelectorAll('a')];
+			expect(links.map((a) => a.hasAttribute('data-sveltekit-noscroll'))).toEqual([true, true]);
+			const list = container.querySelector<HTMLElement>('.main')!;
+			window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' });
+			const y0 = window.scrollY;
+			links[1].click();
+			nav.afterNav.forEach((cb) => cb({ to: { url: new URL('http://x/journal?type=buy') } }));
+			expect(window.scrollY).toBe(y0);
+			links[1].click();
+			nav.afterNav.forEach((cb) =>
+				cb({ to: { url: new URL(`http://x${links[1].getAttribute('href')}`) } })
+			);
+			expect(Math.round(list.getBoundingClientRect().top)).toBe(68);
+			expect(document.activeElement).toBe(list);
+		} finally {
+			document.removeEventListener('click', stop);
+			document.documentElement.style.scrollPaddingTop = '';
+			window.scrollTo({ top: 0, behavior: 'instant' });
+		}
 	});
 });

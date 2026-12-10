@@ -11,7 +11,14 @@
 	 *   PC(≥1024) 우측 sticky 400px 패널 · 태블릿(640~1023) 중앙 모달 · 모바일 전체 시트('← 목록으로').
 	 *   이전/다음은 같은 쪽 목록 안에서 replaceState로 옮긴다(뒤로 가기 한 번이면 목록).
 	 */
-	import { beforeNavigate, goto, invalidateAll, pushState, replaceState } from '$app/navigation';
+	import {
+		afterNavigate,
+		beforeNavigate,
+		goto,
+		invalidateAll,
+		pushState,
+		replaceState
+	} from '$app/navigation';
 	import { deserialize } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -30,6 +37,7 @@
 	import Sheet from '$lib/components/ui/Sheet.svelte';
 	import { toast } from '$lib/components/ui/toast.svelte';
 	import { gotoListSearch } from '$lib/routing/listNav';
+	import { revealListTop, searchOf } from '$lib/nav/listTop';
 	import { createSearchSync } from '$lib/routing/searchSync';
 	import {
 		JOURNAL_TYPE_LABEL,
@@ -311,6 +319,17 @@
 	function pageHref(p: number): string {
 		return `${base}${journalSearch(data.query, { page: p })}`;
 	}
+	// B16: 쪽 링크로 간 이동만 끝난 뒤 목록 시작으로(SvelteKit 기본의 '페이지 맨 위' 대신, data-sveltekit-noscroll).
+	// 필터·검색으로 쪽이 1로 돌아가는 이동은 그대로 둔다.
+	let listEl = $state<HTMLDivElement>();
+	let pagerTo: string | null = null;
+	function pagerClick(p: number) {
+		pagerTo = searchOf(pageHref(p));
+	}
+	afterNavigate((nav) => {
+		if (pagerTo !== null && nav.to?.url.search === pagerTo && listEl) revealListTop(listEl);
+		pagerTo = null;
+	});
 
 	let countText = $derived(
 		`${data.journal.total}건` +
@@ -462,7 +481,7 @@
 {/if}
 
 <div class="split" class:with-panel={pc.current}>
-	<div class="main">
+	<div class="main" tabindex="-1" bind:this={listEl}>
 		{#if navFailed}
 			<ErrorState
 				title="목록을 불러오지 못했어요"
@@ -496,21 +515,27 @@
 
 		<!-- t491: 쪽 이동 줄은 목록과 한 묶음 — 새 목록을 기다리는 동안(진행 표시·오류)엔 숨기고, 목록이 그려질 때 같이 나타난다 -->
 		{#if data.journal.totalPages > 1 && !slow && !navFailed}
+			<!-- eslint-disable svelte/no-navigation-without-resolve -- 쪽 링크는 resolve('/journal') + 쿼리(pageHref) -->
 			<nav class="pager mw-panel-in" aria-label="쪽 이동" data-testid="journal-pager">
 				{#if data.journal.page > 1}
-					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolve('/journal') + 쿼리 -->
-					<a class="btn preset-outlined-surface-500" href={pageHref(data.journal.page - 1)}
-						>‹ 이전 쪽</a
+					<a
+						href={pageHref(data.journal.page - 1)}
+						class="btn preset-outlined-surface-500"
+						data-sveltekit-noscroll
+						onclick={() => pagerClick(data.journal.page - 1)}>‹ 이전 쪽</a
 					>
 				{/if}
 				<span class="num">{data.journal.page} / {data.journal.totalPages}</span>
 				{#if data.journal.page < data.journal.totalPages}
-					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolve('/journal') + 쿼리 -->
-					<a class="btn preset-outlined-surface-500" href={pageHref(data.journal.page + 1)}
-						>다음 쪽 ›</a
+					<a
+						href={pageHref(data.journal.page + 1)}
+						class="btn preset-outlined-surface-500"
+						data-sveltekit-noscroll
+						onclick={() => pagerClick(data.journal.page + 1)}>다음 쪽 ›</a
 					>
 				{/if}
 			</nav>
+			<!-- eslint-enable svelte/no-navigation-without-resolve -->
 		{/if}
 	</div>
 
@@ -742,6 +767,9 @@
 	}
 	.main {
 		min-width: 0;
+	}
+	.main:focus {
+		outline: none;
 	}
 	@media (min-width: 1600px) {
 		.split.with-panel {
