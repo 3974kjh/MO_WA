@@ -146,6 +146,16 @@ describe('B10 저장·읽기', () => {
 			readCanState({ getItem: () => JSON.stringify({ at, ids: [], p: null }) }, now).inputs
 		).toBeNull();
 	});
+	it('B10 F10: 계산 시각이 미래(1시간 넘게)면 쓰지 않고, 1시간 안의 시계 어긋남은 허용한다', () => {
+		const now = 1_800_000_000_000;
+		const at = (t: number) => ({
+			getItem: () => JSON.stringify({ at: t, ids: ['a'] })
+		});
+		expect(readCanState(at(now + 3_600_001), now).at).toBeNull();
+		expect(readCanState(at(now + 3_600_001), now).ids.size).toBe(0);
+		expect(readCanState(at(now + 3_600_000), now).at).toBe(now + 3_600_000);
+		expect(readCanState(at(now), now).ids.has('a')).toBe(true);
+	});
 	it('7일이 지난 값은 입력도 쓰지 않는다', () => {
 		const now = new Date(2026, 11, 20, 9, 0).getTime();
 		const at = now - 8 * 86_400_000;

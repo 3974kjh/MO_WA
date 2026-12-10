@@ -32,6 +32,16 @@ const slotH = (c: HTMLElement) =>
 
 afterEach(() => vi.restoreAllMocks());
 
+/** CSS 변수를 실제 색(rgb)으로 푼다 — 클래스 이름이 아니라 화면에 보이는 색을 비교하려고(B10 변이 F15: .c.up을 down 색으로 바꿔도 통과하던 구멍) */
+const resolved = (cssVar: string) => {
+	const probe = document.createElement('span');
+	probe.style.color = `var(${cssVar})`;
+	document.body.append(probe);
+	const c = getComputedStyle(probe).color;
+	probe.remove();
+	return c;
+};
+
 describe('ComplexSpark', () => {
 	it('오른 시세: 강조색 선 한 줄 + 회색 바탕선, 변화는 빨강(상승)·굵게, 스크린리더용 방향 글자', async () => {
 		const spy = vi
@@ -49,6 +59,9 @@ describe('ComplexSpark', () => {
 		expect(getComputedStyle(ln).stroke).not.toBe('none');
 		const c = container.querySelector('[data-testid="spark-change"]')!;
 		expect(c.classList.contains('up')).toBe(true);
+		// 상승 = 빨강, 하락 = 파랑(실제 색으로 확인): 두 색은 서로 달라야 한다
+		expect(resolved('--color-up')).not.toBe(resolved('--color-down'));
+		expect(getComputedStyle(c).color).toBe(resolved('--color-up'));
 		expect(c.textContent).toContain('+1,600만');
 		expect(c.textContent).toContain('+2.8%');
 		expect(c.querySelector('.sr-only')!.textContent).toContain('상승');
@@ -67,6 +80,7 @@ describe('ComplexSpark', () => {
 		await settled(a.container);
 		const down = a.container.querySelector('[data-testid="spark-change"]')!;
 		expect(down.classList.contains('down')).toBe(true);
+		expect(getComputedStyle(down).color).toBe(resolved('--color-down'));
 		expect(down.textContent).toContain('−2,000만');
 		expect(down.querySelector('.sr-only')!.textContent).toContain('하락');
 		a.unmount();
@@ -78,6 +92,7 @@ describe('ComplexSpark', () => {
 		await settled(b.container);
 		const flat = b.container.querySelector('[data-testid="spark-change"]')!;
 		expect(flat.classList.contains('flat')).toBe(true);
+		expect(getComputedStyle(flat).color).toBe(resolved('--color-flat'));
 		expect(flat.textContent).toContain('변동 없음');
 		// 값이 모두 같으면 가운데 가로선
 		const d = b.container.querySelector('path.ln')!.getAttribute('d')!;
