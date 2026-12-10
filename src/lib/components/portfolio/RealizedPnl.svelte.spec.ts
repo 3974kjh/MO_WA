@@ -200,4 +200,16 @@ describe('RealizedPnl', () => {
 			.poll(() => container.querySelector('[data-testid="realized-empty"]')?.textContent)
 			.toContain('맞지 않는 매도 1건은 제외했어요');
 	});
+
+	it('B5 재리뷰 Nit: 매도 일지가 한도를 넘어 잘렸으면 각주로 알린다 · .sub에 위 간격', async () => {
+		const { container } = render(RealizedPnl, {
+			fetchFn: reply(payload({ truncatedAt: 5000 }))
+		});
+		await expect.poll(() => container.querySelector('.head .big')).not.toBeNull();
+		expect(container.querySelector('p.note')?.textContent).toContain(
+			'매도 일지가 5,000건을 넘어 최근 5,000건만 계산했어요'
+		);
+		const sub = container.querySelector('.head .sub') as HTMLElement;
+		expect(getComputedStyle(sub).marginTop).toBe('2px');
+	});
 });

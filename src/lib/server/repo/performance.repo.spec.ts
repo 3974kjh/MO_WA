@@ -4,18 +4,26 @@ import { describe, expect, it } from 'vitest';
 import { forUser } from './client';
 import {
 	FX_DATES_PER_QUERY,
-	FX_NOTE_MAX_ROWS,
+	FX_NOTE_CONCURRENCY,
+	FX_NOTE_MAX_PAGES,
+	FX_NOTE_PAGE,
 	listBenchRows,
 	listEstimatedFxDates,
 	listSellEntries,
 	listUsdkrwOnDates,
-	noteWindows
+	noteWindows,
+	SELL_ROWS_MAX
 } from './performance.repo';
 
 const OWNER = '00000000-0000-4000-8000-0000000000aa';
 type Req = { method: string; table: string; params: URLSearchParams };
 
-function stub(byTable: Record<string, unknown[] | { status: number }>) {
+function stub(
+	byTable: Record<
+		string,
+		unknown[] | { status: number } | ((p: URLSearchParams) => unknown[] | Promise<unknown[]>)
+	>
+) {
 	const requests: Req[] = [];
 	const fetchStub = async (input: RequestInfo | URL, init?: RequestInit) => {
 		const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
@@ -25,7 +33,8 @@ function stub(byTable: Record<string, unknown[] | { status: number }>) {
 			table,
 			params: url.searchParams
 		});
-		const ans = byTable[table] ?? [];
+		const raw = byTable[table] ?? [];
+		const ans = typeof raw === 'function' ? await raw(url.searchParams) : raw;
 		if (!Array.isArray(ans))
 			return new Response(JSON.stringify({ message: 'boom' }), {
 				status: ans.status,
@@ -112,6 +121,45 @@ describe('listSellEntries', () => {
 		expect(owned(q)).toEqual(new Set([`eq.${OWNER}`]));
 		expect(requests.every((x) => x.method === 'GET')).toBe(true);
 	});
+	describe('B5 재리뷰 Nit — 1,000건을 넘는 매도 일지', () => {
+		const sellRow = (i: number) => ({
+			id: `j${String(i).padStart(5, '0')}`,
+			entry_date: '2026-12-01',
+			instrument_id: 'i1',
+			price: 2,
+			qty: 1,
+			avg_price: 1,
+			currency: 'KRW'
+		});
+		const inst = [{ id: 'i1', name: '삼성전자', ticker: '005930', asset_type: 'stock' }];
+		const serve = (total: number) => (p: URLSearchParams) => {
+			const off = Number(p.get('offset') ?? 0);
+			const lim = Number(p.get('limit') ?? 1000);
+			return Array.from({ length: Math.max(0, Math.min(lim, total - off)) }, (_, k) =>
+				sellRow(off + k)
+			);
+		};
+		it('1,000건을 넘으면 쪽으로 이어 읽어 전부 가져온다(잘림 아님)', async () => {
+			const { repo, requests } = stub({ journal_entries: serve(2300), instruments: inst });
+			const r = await listSellEntries(repo);
+			expect(r.error).toBeNull();
+			expect(r.data).toHaveLength(2300);
+			expect(r.truncated).toBe(false);
+			expect(requests.filter((q) => q.table === 'journal_entries')).toHaveLength(3);
+		});
+		it('딱 한도(5,000건)면 잘린 게 아니고, 한 건이라도 더 있으면 truncated', async () => {
+			const exact = await listSellEntries(
+				stub({ journal_entries: serve(SELL_ROWS_MAX), instruments: inst }).repo
+			);
+			expect(exact.data).toHaveLength(SELL_ROWS_MAX);
+			expect(exact.truncated).toBe(false);
+			const over = await listSellEntries(
+				stub({ journal_entries: serve(SELL_ROWS_MAX + 1), instruments: inst }).repo
+			);
+			expect(over.data).toHaveLength(SELL_ROWS_MAX);
+			expect(over.truncated).toBe(true);
+		});
+	});
 	it('읽기 실패는 error로 돌려준다', async () => {
 		const { repo } = stub({ journal_entries: { status: 500 } });
 		const r = await listSellEntries(repo);
@@ -165,7 +213,7 @@ const note = (feed_date: string, fb: Array<{ k: string; q: string }>, live = tru
 ];
 
 describe('B5 리뷰 M-1 — listEstimatedFxDates', () => {
-	it('피드 요약이 usdkrw를 추정으로 표시한 날만 돌려준다(최신 요약 우선·dry_run 제외)', async () => {
+	it('피드 요약이 usdkrw를 추정으로 표시한 날만 돌려준다(하나라도 추정이면 추정·dry_run 제외)', async () => {
 		const { repo, requests } = stub({
 			mcp_audit_log: [
 				// 12-09: 추정으로 보냄
@@ -174,7 +222,7 @@ describe('B5 리뷰 M-1 — listEstimatedFxDates', () => {
 					result: 'ok',
 					warnings: note('2026-12-09', [{ k: 'usdkrw', q: 'estimated' }])
 				},
-				// 12-08: 처음엔 추정, 다시 보내 확정 → 확정
+				// 12-08: 처음엔 추정, 표시 없이 다시 보냄 → 그래도 추정(L-R1-1)
 				{
 					created_at: '2026-12-08T12:00:00Z',
 					result: 'ok',
@@ -206,27 +254,74 @@ describe('B5 리뷰 M-1 — listEstimatedFxDates', () => {
 			'2026-12-04'
 		]);
 		expect(r.error).toBeNull();
-		expect([...r.data]).toEqual(['2026-12-09']);
+		expect([...r.data].sort()).toEqual(['2026-12-08', '2026-12-09']);
 		const q = requests[0]!;
 		expect(q.method).toBe('GET');
 		expect(q.table).toBe('mcp_audit_log');
 		expect(q.params.get('tool')).toBe('eq.submit_daily_market_feed');
 		expect(q.params.get('result')).toBe('eq.ok');
+		// dry_run·의도·거부 행은 서버에서 거른다: 요약(R-FEED-36)이 있는 행만
+		expect(q.params.get('warnings')).toBe('cs.[{"rule":"R-FEED-36"}]');
 		expect(owned(q)).toEqual(new Set([`eq.${OWNER}`]));
 	});
-	it('읽기 실패·조회가 꽉 차면(잘렸을 수 있음) error', async () => {
+	it('읽기 실패면 error', async () => {
 		expect(
 			(await listEstimatedFxDates(stub({ mcp_audit_log: { status: 500 } }).repo, ['2026-12-09']))
 				.error
 		).not.toBeNull();
-		const full = Array.from({ length: FX_NOTE_MAX_ROWS }, () => ({
+	});
+	it('B5 재리뷰 L-R1-2: 한 창에 요약이 1,000행을 넘어도 쪽으로 이어 읽어 오류 없이 판정한다', async () => {
+		const total = FX_NOTE_PAGE * 2 + 5;
+		// 최신순: 앞쪽은 아무 날 표시 없는 요약, 가장 오래된 행(마지막 쪽)에 12-02 추정
+		const all = Array.from({ length: total }, (_, i) => ({
+			created_at: new Date(Date.UTC(2026, 11, 9) - i * 1000).toISOString(),
+			result: 'ok',
+			warnings:
+				i === total - 1
+					? note('2026-12-02', [{ k: 'usdkrw', q: 'estimated' }])
+					: note('2026-12-05', [])
+		}));
+		const { repo, requests } = stub({
+			mcp_audit_log: (p) => {
+				const off = Number(p.get('offset') ?? 0);
+				return all.slice(off, off + Number(p.get('limit') ?? FX_NOTE_PAGE));
+			}
+		});
+		const r = await listEstimatedFxDates(repo, ['2026-12-02', '2026-12-05']);
+		expect(r.error).toBeNull();
+		expect([...r.data]).toEqual(['2026-12-02']);
+		expect(requests).toHaveLength(3);
+	});
+	it('이어 읽을 수 있는 쪽 수를 넘으면 error(추정 여부를 모르니 환산하지 않는다)', async () => {
+		const page = Array.from({ length: FX_NOTE_PAGE }, () => ({
 			created_at: '2026-12-09T09:00:00Z',
 			result: 'ok',
 			warnings: []
 		}));
-		expect(
-			(await listEstimatedFxDates(stub({ mcp_audit_log: full }).repo, ['2026-12-09'])).error
-		).not.toBeNull();
+		const { repo, requests } = stub({ mcp_audit_log: () => page });
+		expect((await listEstimatedFxDates(repo, ['2026-12-09'])).error).not.toBeNull();
+		expect(requests).toHaveLength(FX_NOTE_MAX_PAGES);
+	});
+	it('B5 재리뷰 L-R1-2: 매도일이 흩어져 있어도 창은 동시에 FX_NOTE_CONCURRENCY개까지만 읽는다', async () => {
+		let live = 0;
+		let peak = 0;
+		const dates = Array.from({ length: 12 }, (_, i) =>
+			new Date(Date.UTC(2024, 0, 1) + i * 60 * 86_400_000).toISOString().slice(0, 10)
+		);
+		const sbStub = stub({
+			mcp_audit_log: async () => {
+				live++;
+				peak = Math.max(peak, live);
+				await new Promise((r) => setTimeout(r, 5));
+				live--;
+				return [];
+			}
+		});
+		await listEstimatedFxDates(sbStub.repo, dates);
+		expect(sbStub.requests.length).toBe(12);
+		expect(FX_NOTE_CONCURRENCY).toBe(4);
+		expect(peak).toBeGreaterThan(1);
+		expect(peak).toBeLessThanOrEqual(4);
 	});
 	it('날짜가 없으면 읽지 않는다', async () => {
 		const { repo, requests } = stub({});

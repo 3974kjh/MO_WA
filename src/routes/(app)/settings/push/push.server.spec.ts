@@ -137,6 +137,18 @@ describe('B4 리뷰 Nit-1 — 거절 응답에도 no-store', () => {
 });
 
 describe('DELETE /settings/push (구독 해제)', () => {
+	it('B4 Nit-2: 허용 목록 밖 주소(내부망·아무 https)는 400, 지우지 않는다', async () => {
+		for (const endpoint of [
+			'https://evil.example/x',
+			'https://169.254.169.254/x',
+			'http://fcm.googleapis.com/x'
+		]) {
+			const res = await DELETE(ev('DELETE', { endpoint }));
+			expect(res.status).toBe(400);
+			expect(res.headers.get('cache-control')).toContain('no-store');
+		}
+		expect(repoFns.deletePushSubscriptionByEndpoint).not.toHaveBeenCalled();
+	});
 	it('내 구독만 지운다(owner 필터는 repo) · 표가 없어도 ok', async () => {
 		expect(await status(DELETE(ev('DELETE', { endpoint: EP }, { user: null })))).toBe(401);
 		expect(await status(DELETE(ev('DELETE', { endpoint: EP }, { origin: 'https://x.dev' })))).toBe(

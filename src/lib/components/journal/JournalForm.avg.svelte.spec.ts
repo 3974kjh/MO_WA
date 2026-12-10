@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { flushSync } from 'svelte';
+import { userEvent } from 'vitest/browser';
 
 vi.mock('$app/forms', () => ({ deserialize: (t: string) => JSON.parse(t) }));
 
@@ -324,6 +325,21 @@ describe('JournalForm 평균 단가(B5)', () => {
 			await pickInstrument('SK하이닉스');
 			await new Promise((r) => setTimeout(r, 80));
 			expect(avgInput(container)!.value).toBe('149000');
+		});
+
+		it('B5 재리뷰 Nit: 자동으로 넣은 값을 지우면(합성 입력·전체 지움 포함) 다시 채우지 않는다', async () => {
+			const { container } = render(JournalForm, props());
+			kindChip(container, 'sell').click();
+			flushSync();
+			await pickInstrument('NAVER');
+			await expect.poll(() => avgInput(container)!.value).toBe('150000');
+			await userEvent.clear(avgInput(container)!);
+			await new Promise((r) => setTimeout(r, 80));
+			expect(avgInput(container)!.value).toBe('');
+			expect(container.querySelector('[role="status"].noted')).toBeNull();
+			await pickInstrument('SK하이닉스');
+			await new Promise((r) => setTimeout(r, 80));
+			expect(avgInput(container)!.value).toBe('');
 		});
 	});
 });

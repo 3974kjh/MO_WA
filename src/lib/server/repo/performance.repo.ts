@@ -11,18 +11,26 @@ import { requireOwnerId, withOwnerFilter } from './owner';
 import { listInstrumentMeta } from './webLoads.repo';
 import type { BenchRow } from '$lib/dashboard/benchmark';
 import type { SellInput } from '$lib/portfolio/realized';
+import { SELL_ROWS_LIMIT } from '$lib/portfolio/performance';
 import { isLiveOk, parseFeedNote } from '$lib/status/model';
 
-export const SELL_ROWS_MAX = 1000;
+/** 매도 일지를 이어 읽는 쪽 크기(PostgREST max_rows 1,000 이하)와 최대 쪽 수. 넘으면 최근 SELL_ROWS_MAX건만 쓰고 알린다(B5 재리뷰 Nit) */
+export const SELL_PAGE = 1000;
+export const SELL_MAX_PAGES = SELL_ROWS_LIMIT / SELL_PAGE;
+export const SELL_ROWS_MAX = SELL_ROWS_LIMIT;
 export const BENCH_SNAPSHOT_MAX = 400;
 export const BENCH_KOSPI_MAX = 600;
 /** 환율 조회 한 번에 넣는 날짜 수(in 목록 URL 길이 상한, B5 리뷰 Nit: 기간 전체를 1,000행으로 자르지 않는다) */
 export const FX_DATES_PER_QUERY = 100;
 /** 피드 요약을 찾는 기간: 매도일 하루 전부터 이 일수 뒤까지(같은 날짜 재전송·다음 날 보정까지 닿게) */
 export const FX_NOTE_AFTER_DAYS = 10;
-/** 피드 기록 한 번 조회의 최대 기간(일)과 행 수. 꽉 차면 잘렸을 수 있으므로 오류로 본다(추정 여부를 모르면 환산 안 함) */
+/** 피드 기록 한 창의 최대 기간(일). 창마다 한 번에 FX_NOTE_PAGE행씩 이어 읽는다(B5 재리뷰 L-R1-2: 1,000행을 넘어도 잘리지 않음) */
 export const FX_NOTE_SPAN_DAYS = 31;
-export const FX_NOTE_MAX_ROWS = 1000;
+export const FX_NOTE_PAGE = 1000;
+/** 창 하나에서 이어 읽는 최대 쪽 수. 넘으면 추정 여부를 모르는 것으로 보고 오류(환산 안 함). 요약 행만 읽어 사실상 닿지 않는다 */
+export const FX_NOTE_MAX_PAGES = 5;
+/** 동시에 읽는 창 수 상한(매도일이 많아도 서브요청이 한꺼번에 늘지 않게) */
+export const FX_NOTE_CONCURRENCY = 4;
 const FEED_TOOL = 'submit_daily_market_feed';
 const DAY_MS = 86_400_000;
 
@@ -42,27 +50,50 @@ type SellRow = {
 	currency: string | null;
 };
 
-/** 보관되지 않은 매도 일지 + 종목 이름. 종목이 없는 행(종목 미지정)은 실현손익을 낼 수 없어 뺀다. */
-export async function listSellEntries(
-	repo: RepoClient
-): Promise<{ data: SellInput[]; error: Error | null }> {
-	const ownerId = requireOwnerId(repo);
+/** 마지막 쪽이 꽉 찼을 때 그 뒤에 한 행이라도 더 있는지(없으면 딱 SELL_ROWS_MAX건이라 잘린 게 아님) */
+async function hasMoreSells(repo: RepoClient, ownerId: string): Promise<boolean> {
 	let q = fromRepo(repo, 'journal_entries')
-		.select('id, entry_date, instrument_id, price, qty, avg_price, currency')
+		.select('id')
 		.eq('kind', 'sell')
 		.is('archived_at', null)
-		.not('instrument_id', 'is', null)
-		.order('entry_date', { ascending: false })
-		.limit(SELL_ROWS_MAX);
+		.not('instrument_id', 'is', null);
 	q = withOwnerFilter(q, ownerId);
-	const { data, error } = await q;
-	if (error) return { data: [], error: error as Error };
-	const rows = (data ?? []) as SellRow[];
+	const { data, error } = await q
+		.order('entry_date', { ascending: false })
+		.order('id', { ascending: true })
+		.range(SELL_ROWS_MAX, SELL_ROWS_MAX);
+	return !error && (data ?? []).length > 0;
+}
+
+/** 보관되지 않은 매도 일지 + 종목 이름. 종목이 없는 행(종목 미지정)은 실현손익을 낼 수 없어 뺀다. 최근 SELL_ROWS_MAX건까지 쪽으로 읽고, 더 있으면 truncated. */
+export async function listSellEntries(
+	repo: RepoClient
+): Promise<{ data: SellInput[]; error: Error | null; truncated: boolean }> {
+	const ownerId = requireOwnerId(repo);
+	const rows: SellRow[] = [];
+	let truncated = false;
+	for (let page = 0; page < SELL_MAX_PAGES; page++) {
+		let q = fromRepo(repo, 'journal_entries')
+			.select('id, entry_date, instrument_id, price, qty, avg_price, currency')
+			.eq('kind', 'sell')
+			.is('archived_at', null)
+			.not('instrument_id', 'is', null);
+		q = withOwnerFilter(q, ownerId);
+		const { data, error } = await q
+			.order('entry_date', { ascending: false })
+			.order('id', { ascending: true })
+			.range(page * SELL_PAGE, (page + 1) * SELL_PAGE - 1);
+		if (error) return { data: [], error: error as Error, truncated: false };
+		const got = (data ?? []) as SellRow[];
+		rows.push(...got);
+		if (got.length < SELL_PAGE) break;
+		if (page === SELL_MAX_PAGES - 1) truncated = await hasMoreSells(repo, ownerId);
+	}
 	const meta = await listInstrumentMeta(
 		repo,
 		rows.map((r) => r.instrument_id ?? '')
 	);
-	if (meta.error) return { data: [], error: meta.error };
+	if (meta.error) return { data: [], error: meta.error, truncated: false };
 	const byId = new Map(meta.data.map((m) => [m.id, m]));
 	const out: SellInput[] = [];
 	for (const r of rows) {
@@ -80,7 +111,7 @@ export async function listSellEntries(
 			currency: r.currency
 		});
 	}
-	return { data: out, error: null };
+	return { data: out, error: null, truncated };
 }
 
 /** 주어진 날짜 중 usdkrw 값이 있는 날만 담은 맵. 매도가 있는 날짜만 in 목록으로 묻는다(날짜당 1행이라 잘리지 않음). */
@@ -140,11 +171,41 @@ export function noteWindows(dates: readonly string[]): Array<[number, number]> {
 	return out;
 }
 
+type NoteRow = { created_at: string; result: string; warnings: unknown };
+
+/** 창 하나의 피드 요약(R-FEED-36이 있는 성공 행만 = dry_run·의도·거부 행은 서버에서 거른다)을 쪽 단위로 이어 읽는다 */
+async function readNoteWindow(
+	repo: RepoClient,
+	ownerId: string,
+	[a, b]: [number, number]
+): Promise<{ rows: NoteRow[]; error: Error | null }> {
+	const rows: NoteRow[] = [];
+	for (let page = 0; page < FX_NOTE_MAX_PAGES; page++) {
+		let q = fromRepo(repo, 'mcp_audit_log')
+			.select('created_at, result, warnings')
+			.eq('tool', FEED_TOOL)
+			.eq('result', 'ok')
+			.contains('warnings', JSON.stringify([{ rule: 'R-FEED-36' }]))
+			.gte('created_at', new Date(a).toISOString())
+			.lt('created_at', new Date(b).toISOString());
+		q = withOwnerFilter(q, ownerId);
+		const { data, error } = await q
+			.order('created_at', { ascending: false })
+			.range(page * FX_NOTE_PAGE, (page + 1) * FX_NOTE_PAGE - 1);
+		if (error) return { rows: [], error: error as Error };
+		const got = (data ?? []) as NoteRow[];
+		rows.push(...got);
+		if (got.length < FX_NOTE_PAGE) return { rows, error: null };
+	}
+	return { rows: [], error: new Error('feed audit window too long') };
+}
+
 /**
  * B5 리뷰 M-1: 주어진 날짜 중 피드 요약(R-FEED-36, 실제로 쓴 성공 호출)이 usdkrw를 '추정'으로 표시한 날짜.
- * 같은 feed_date를 다시 보냈으면 가장 새 요약을 따른다(대시보드 fxEstimatedInNotes와 같은 규칙).
+ * B5 재리뷰 L-R1-1: 같은 feed_date의 요약 중 **하나라도** 추정이었으면 추정이다(같은 날 usdkrw를 다시 쓰면 R-FEED-13으로
+ * 거부돼 값은 처음 쓴 추정값 그대로이므로, 나중에 표시 없이 다시 보낸 요약이 추정을 지우면 안 된다).
  * 요약이 없는 날짜(B2 이전 피드·직접 넣은 값)는 여기에 들어가지 않는다 — 처리 방식은 DESIGN.md 결정 2.
- * 읽기 실패·조회가 꽉 차 잘렸을 수 있으면 error(부르는 쪽은 환산하지 않는 쪽으로 실패한다).
+ * 읽기 실패·창이 너무 길어 다 못 읽으면 error(부르는 쪽은 환산하지 않는 쪽으로 실패한다).
  */
 export async function listEstimatedFxDates(
 	repo: RepoClient,
@@ -153,35 +214,21 @@ export async function listEstimatedFxDates(
 	const wanted = new Set(dates);
 	if (wanted.size === 0) return { data: new Set(), error: null };
 	const ownerId = requireOwnerId(repo);
-	const results = await Promise.all(
-		noteWindows([...wanted]).map(([a, b]) => {
-			let q = fromRepo(repo, 'mcp_audit_log')
-				.select('created_at, result, warnings')
-				.eq('tool', FEED_TOOL)
-				.eq('result', 'ok')
-				.gte('created_at', new Date(a).toISOString())
-				.lt('created_at', new Date(b).toISOString());
-			q = withOwnerFilter(q, ownerId);
-			return q.order('created_at', { ascending: false }).limit(FX_NOTE_MAX_ROWS);
-		})
-	);
-	const rows: Array<{ created_at: string; result: string; warnings: unknown }> = [];
-	for (const { data, error } of results) {
-		if (error) return { data: new Set(), error: error as Error };
-		const got = (data ?? []) as typeof rows;
-		if (got.length >= FX_NOTE_MAX_ROWS)
-			return { data: new Set(), error: new Error('feed audit window truncated') };
-		rows.push(...got);
-	}
-	rows.sort((x, y) => (x.created_at < y.created_at ? 1 : x.created_at > y.created_at ? -1 : 0));
-	const seen = new Set<string>();
+	const windows = noteWindows([...wanted]);
 	const out = new Set<string>();
-	for (const r of rows) {
-		if (!isLiveOk(r)) continue;
-		const n = parseFeedNote(r.warnings);
-		if (!n || !wanted.has(n.feed_date) || seen.has(n.feed_date)) continue;
-		seen.add(n.feed_date);
-		if (n.fb.some((m) => m.k === 'usdkrw' && m.q === 'estimated')) out.add(n.feed_date);
+	for (let i = 0; i < windows.length; i += FX_NOTE_CONCURRENCY) {
+		const batch = await Promise.all(
+			windows.slice(i, i + FX_NOTE_CONCURRENCY).map((w) => readNoteWindow(repo, ownerId, w))
+		);
+		for (const { rows, error } of batch) {
+			if (error) return { data: new Set(), error };
+			for (const r of rows) {
+				if (!isLiveOk(r)) continue;
+				const n = parseFeedNote(r.warnings);
+				if (!n || !wanted.has(n.feed_date)) continue;
+				if (n.fb.some((m) => m.k === 'usdkrw' && m.q === 'estimated')) out.add(n.feed_date);
+			}
+		}
 	}
 	return { data: out, error: null };
 }

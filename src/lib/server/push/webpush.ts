@@ -161,6 +161,29 @@ export async function vapidJwt(
 	return `${input}.${b64urlEncode(sig)}`;
 }
 
+/**
+ * B4 Nit-6: 같은 푸시 서비스(aud)로 여러 기기에 보낼 때 JWT를 기기마다 다시 서명하지 않는다.
+ * 같은 VAPID 키·subject·aud면 JWT_REUSE_MS(1시간, exp 12시간보다 훨씬 짧음) 동안 재사용하고, 동시에 부르면 한 번만 서명한다.
+ * 개인 키는 캐시 키에 넣지 않는다(공개 키·subject·aud만). 실패한 서명은 캐시에 남기지 않는다.
+ */
+export const JWT_REUSE_MS = 3_600_000;
+const jwtCache = new Map<string, { at: number; jwt: Promise<string> }>();
+export function resetVapidJwtCache(): void {
+	jwtCache.clear();
+}
+function cachedVapidJwt(vapid: VapidConfig, audience: string, now = Date.now()): Promise<string> {
+	const key = `${vapid.publicKey}|${vapid.subject}|${audience}`;
+	const hit = jwtCache.get(key);
+	if (hit && now - hit.at < JWT_REUSE_MS) return hit.jwt;
+	if (jwtCache.size >= 16) jwtCache.clear();
+	const jwt = vapidJwt(vapid, audience, Math.floor(now / 1000));
+	jwtCache.set(key, { at: now, jwt });
+	jwt.catch(() => {
+		if (jwtCache.get(key)?.jwt === jwt) jwtCache.delete(key);
+	});
+	return jwt;
+}
+
 export type PushSubscriptionRecord = {
 	id?: string;
 	endpoint: string;
@@ -188,7 +211,7 @@ export async function buildPushRequest(
 	const url = new URL(sub.endpoint);
 	if (url.protocol !== 'https:') throw new Error('push endpoint must be https');
 	const body = await encryptPayload(sub, enc.encode(payload), opts);
-	const jwt = await vapidJwt(vapid, url.origin);
+	const jwt = await cachedVapidJwt(vapid, url.origin);
 	const headers: Record<string, string> = {
 		authorization: `vapid t=${jwt}, k=${vapid.publicKey}`,
 		'content-encoding': 'aes128gcm',

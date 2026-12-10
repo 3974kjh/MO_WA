@@ -1,7 +1,7 @@
 <script lang="ts">
 	import ContextChip, { type ChipGroup } from '$lib/components/ui/ContextChip.svelte';
 	/**
-	 * FE-12 `/realestate`: 하위 탭 5개(오늘 브리핑 · 시세 동향 · 청약 · 관심 단지 · 지도, 시안 realestate.html)와
+	 * FE-12 `/realestate`: 하위 탭 5개(오늘 브리핑 · 시세 동향 · 청약 · 관심 단지 · 지도, 시안 realestate.html) + B6 '예산'(지연 청크)과
 	 * ④ 관심 단지·⑤ 지도 탭(시안 realestate-map.html). 오늘 브리핑(BriefTab)·시세 동향(TrendTab)은 DB 자료를 보여 주고,
 	 * 청약은 re_subscriptions 공고 카드(t520u, 없어진 공고는 회색·취소선·맨 아래)이고 자료가 없으면 빈 상태 골격이다.
 	 * - 지도 코드(ComplexMap)는 지도 탭을 열 때, 키와 좌표가 있을 때만 import()한다 → 이 라우트 동기 클로저에 지도 코드·SDK 없음.
@@ -25,7 +25,6 @@
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import ErrorState from '$lib/components/ui/ErrorState.svelte';
 	import BriefTab from '$lib/components/realestate/BriefTab.svelte';
-	import MapTab from '$lib/components/realestate/MapTab.svelte';
 	import TrendTab from '$lib/components/realestate/TrendTab.svelte';
 	import WatchTab from '$lib/components/realestate/WatchTab.svelte';
 	import { createTabNav, isPlainClick } from '$lib/nav/tabNav.svelte';
@@ -243,6 +242,19 @@
 							</Card>
 						</div>
 					{/await}
+				{:else if vt === 'budget'}
+					<!-- B6 내 집 마련 예산 계산기: 이 탭에서만 불러오는 지연 청크(부동산 첫 번들에 넣지 않음) -->
+					{#await import('$lib/components/realestate/BudgetTab.svelte') then { default: BudgetTab }}
+						<BudgetTab data={vd.budget} onretry={() => invalidateAll()} />
+					{:catch}
+						<Card>
+							<ErrorState
+								title="예산 화면을 불러오지 못했어요"
+								desc="네트워크 상태를 확인하고 다시 시도해 주세요."
+								onretry={() => location.reload()}
+							/>
+						</Card>
+					{/await}
 				{:else if vd.error}
 					<Card>
 						<ErrorState
@@ -281,16 +293,27 @@
 							onsheetclose={closeLegacySheet}
 						/>
 					{:else}
-						<MapTab
-							items={vd.items}
-							mapKeyId={vd.mapKeyId}
-							asOfText={vd.priceAsOf ? `${vd.priceAsOf} 기준` : ''}
-							syncAsOf={vd.syncAsOf}
-							initialId={mapInitialId}
-							arrive={selq.go}
-							onsel={syncSel}
-							{watchHref}
-						/>
+						<!-- B6 크기 확보: 지도 탭(MapTab·목록·범례)도 이 탭에서만 불러온다 -->
+						{#await import('$lib/components/realestate/MapTab.svelte') then { default: MapTab }}
+							<MapTab
+								items={vd.items}
+								mapKeyId={vd.mapKeyId}
+								asOfText={vd.priceAsOf ? `${vd.priceAsOf} 기준` : ''}
+								syncAsOf={vd.syncAsOf}
+								initialId={mapInitialId}
+								arrive={selq.go}
+								onsel={syncSel}
+								{watchHref}
+							/>
+						{:catch}
+							<Card>
+								<ErrorState
+									title="지도 화면을 불러오지 못했어요"
+									desc="네트워크 상태를 확인하고 다시 시도해 주세요."
+									onretry={() => location.reload()}
+								/>
+							</Card>
+						{/await}
 					{/if}
 				{/if}
 			</div>

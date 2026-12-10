@@ -244,6 +244,12 @@
 		const cur = v.avg_price;
 		untrack(() => {
 			if (avgTouched || (item && avgAuto === null)) return;
+			// B5 재리뷰 Nit: 넣어 둔 값이 (화면이 아닌) 사용자 때문에 달라졌으면 — 지움 포함, input 이벤트 순서와 무관하게 — 손댄 것으로 본다
+			if (avgAuto !== null && cur !== avgAuto) {
+				avgTouched = true;
+				avgAuto = null;
+				return;
+			}
 			const isAuto = avgAuto !== null && cur === avgAuto;
 			if (!isAuto && cur !== '') return; // 처음부터 있던 값
 			if (want == null) {

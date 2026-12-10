@@ -14,7 +14,9 @@ const repo = vi.hoisted(() => ({
 	listReMarketStats: vi.fn<AnyLoader>(),
 	listReSubscriptions: vi.fn<AnyLoader>(),
 	listUpcomingSubscriptions: vi.fn<AnyLoader>(),
-	getReSyncAsOf: vi.fn<AnyLoader>()
+	getReSyncAsOf: vi.fn<AnyLoader>(),
+	loadHousehold: vi.fn<AnyLoader>(),
+	loadDashboardValuation: vi.fn<AnyLoader>()
 }));
 vi.mock('$lib/server/repo', () => repo);
 // t520u: 동기화 완료일 기본값은 '기록 없음'(null) → 없어진 매물 없음
@@ -470,5 +472,95 @@ describe('FE-12 /realestate load', () => {
 				url: new URL('http://x/realestate')
 			})
 		).rejects.toMatchObject({ status: 401 });
+	});
+});
+
+describe('B6 /realestate?tab=budget load(읽기만, 계산은 브라우저)', () => {
+	const A = {
+		...ROW,
+		id: '00000000-0000-4000-8000-0000000000c1',
+		name: '예산단지',
+		households: 800,
+		last_seen_date: null
+	};
+	type BOut = {
+		budget: {
+			hh: { netKrw: number; stockKrw: number | null; month: string } | null;
+			hhState: string;
+			candidates: Array<{ id: string; medMan: number | null; askMan: number | null }>;
+			candError: string | null;
+			priceAsOf: string | null;
+		} | null;
+		items: unknown[];
+	};
+	const go = async () => (await run('?tab=budget')) as unknown as BOut;
+	const hhData = {
+		accounts: [],
+		flows: [],
+		settings: { include_stocks: false, surplus_save_pct: 0 },
+		balances: [],
+		flowValues: []
+	};
+	const happy = () => {
+		repo.listReComplexesForMap.mockResolvedValue({ data: [A], error: null });
+		repo.listRecentComplexSnapshots.mockResolvedValue({
+			data: [
+				{ complex_id: A.id, as_of: '2026-12-01', med_price: 45000, ask_min: 47000, ask_max: 50000 }
+			],
+			error: null
+		});
+		repo.loadHousehold.mockResolvedValue({ data: hhData, error: null });
+		repo.loadDashboardValuation.mockResolvedValue({ data: { totalKrw: 12_000_000 }, error: null });
+	};
+
+	it('후보 단지(실거래 중앙값·호가)와 가계 요약을 준다. 다른 탭은 budget이 null', async () => {
+		happy();
+		const o = await go();
+		expect(o.budget?.hhState).toBe('ok');
+		expect(o.budget?.hh).toMatchObject({ netKrw: 0, stockKrw: 12_000_000 });
+		expect(o.budget?.candidates).toMatchObject([{ id: A.id, medMan: 45000, askMan: 47000 }]);
+		expect(o.budget?.priceAsOf).toBe('2026-12-01');
+		expect(o.budget?.candError).toBeNull();
+		expect(o.items).toEqual([]);
+		expect(repo.loadHousehold).toHaveBeenCalledTimes(1);
+		repo.listReBriefs.mockResolvedValue({ data: [], error: null });
+		const brief = (await run('?tab=brief')) as unknown as BOut;
+		expect(brief.budget).toBeNull();
+	});
+	it('가계 표가 없으면 missing, 오류면 error — 단지는 그대로, 원문은 화면에 안 나간다', async () => {
+		happy();
+		repo.loadHousehold.mockResolvedValue({ data: null, error: null, missing: true });
+		let o = await go();
+		expect(o.budget).toMatchObject({ hh: null, hhState: 'missing' });
+		expect(o.budget?.candidates).toHaveLength(1);
+		repo.loadHousehold.mockResolvedValue({ data: null, error: { message: 'secret-db-detail' } });
+		o = await go();
+		expect(o.budget).toMatchObject({ hh: null, hhState: 'error' });
+		expect(JSON.stringify(o)).not.toContain('secret-db-detail');
+	});
+	it('단지 읽기 실패는 일반 문구만, 가격 실패는 가격 없이 후보를 보인다', async () => {
+		happy();
+		repo.listReComplexesForMap.mockResolvedValue({
+			data: [],
+			error: { message: 'secret-db-detail' }
+		});
+		let o = await go();
+		expect(o.budget?.candError).toBeTruthy();
+		expect(o.budget?.candidates).toEqual([]);
+		expect(JSON.stringify(o)).not.toContain('secret-db-detail');
+		happy();
+		repo.listRecentComplexSnapshots.mockResolvedValue({
+			data: [],
+			error: { message: 'secret-db-detail' }
+		});
+		o = await go();
+		expect(o.budget?.candidates).toMatchObject([{ id: A.id, medMan: null, askMan: null }]);
+		expect(JSON.stringify(o)).not.toContain('secret-db-detail');
+	});
+	it('주식 평가를 못 읽어도 가계 요약은 나온다(주식만 빠짐)', async () => {
+		happy();
+		repo.loadDashboardValuation.mockResolvedValue({ data: null, error: { message: 'x' } });
+		const o = await go();
+		expect(o.budget?.hh?.stockKrw).toBeNull();
 	});
 });

@@ -71,6 +71,9 @@ const dataFor = (href: string) => {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const settle = async () => {
 	flushSync();
+	// B6: 지도 탭은 지연 청크라 처음 열 때 도착을 기다린다
+	if (/[?&]tab=map\b/.test(String(hist.url)))
+		await vi.waitFor(() => expect(document.querySelector('.rm')).not.toBeNull(), { timeout: 5000 });
 	await sleep(60);
 	flushSync();
 };

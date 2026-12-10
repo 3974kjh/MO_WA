@@ -234,7 +234,8 @@
 	<Card>
 		<h2 class="mw-h2">폰 알림</h2>
 		<p class="muted">
-			감시가 3% 이내·감시가 도달·목표가 도달을 이 기기로 알려 드려요. 같은 알림은 하루 한 번이에요.
+			감시가 3% 이내·감시가 도달·목표가 도달을 이 기기로 알려 드려요. 조건에 새로 들어올 때만
+			보내고, 머무는 동안은 다시 보내지 않아요.
 		</p>
 		{#await import('$lib/components/settings/PushAlerts.svelte') then { default: PushAlerts }}
 			<PushAlerts push={data.push} />

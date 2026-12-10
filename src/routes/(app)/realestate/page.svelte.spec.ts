@@ -90,10 +90,13 @@ const data = (o: Record<string, unknown> = {}) =>
 		]),
 		...o
 	}) as never;
+/** B6: 지도 탭(MapTab)은 지연 청크 — 뜰 때까지 기다린다 */
+const mapReady = () =>
+	vi.waitFor(() => expect(document.querySelector('.rm')).not.toBeNull(), { timeout: 5000 });
 const text = () => document.body.textContent?.replace(/\s+/g, ' ') ?? '';
 
 describe('FE-12 /realestate 탭', () => {
-	it('탭 줄은 시안 5탭이 모두 링크(준비 중·비활성 없음), 현재 탭만 aria-current', () => {
+	it('탭 줄은 6탭이 모두 링크(준비 중·비활성 없음), 현재 탭만 aria-current', () => {
 		const r = render(Page, { data: data({ query: { tab: 'watch', c: null } }) });
 		const nav = document.querySelector('nav[aria-label="부동산 하위 탭"]')!;
 		const links = [...nav.querySelectorAll('a')];
@@ -102,13 +105,15 @@ describe('FE-12 /realestate 탭', () => {
 			'시세 동향',
 			'청약',
 			'관심 단지',
-			'지도'
+			'지도',
+			'예산'
 		]);
 		expect(links.map((a) => a.getAttribute('aria-current'))).toEqual([
 			null,
 			null,
 			null,
 			'page',
+			null,
 			null
 		]);
 		expect(links.map((a) => new URL(a.href).searchParams.get('tab'))).toEqual([
@@ -116,7 +121,8 @@ describe('FE-12 /realestate 탭', () => {
 			'trend',
 			'subs',
 			'watch',
-			'map'
+			'map',
+			'budget'
 		]);
 		expect(nav.querySelector('[aria-disabled]')).toBeNull();
 		expect(text()).not.toContain('준비 중');
@@ -512,6 +518,7 @@ describe('FE-12 /realestate 지도 탭', () => {
 	it('키가 없으면 안내(nokey, 다시 시도 없음) + 목록 + 행마다 네이버 링크 · SDK 요청 없음 · 화면에 키 이름 없음', async () => {
 		await page.viewport(1280, 800);
 		const r = render(Page, { data: data() });
+		await mapReady();
 		await new Promise((res) => setTimeout(res, 50));
 		const box = document.querySelector('[data-testid="complex-map"]') as HTMLElement;
 		expect(box.dataset.state).toBe('nokey');
@@ -540,8 +547,9 @@ describe('FE-12 /realestate 지도 탭', () => {
 		r.unmount();
 	});
 
-	it('목록: 위치 있는 단지만 등급·점수 순, 위치 없는 단지는 접힌 목록(이름+네이버 링크), 처음엔 아무것도 안 고름', () => {
+	it('목록: 위치 있는 단지만 등급·점수 순, 위치 없는 단지는 접힌 목록(이름+네이버 링크), 처음엔 아무것도 안 고름', async () => {
 		const r = render(Page, { data: data() });
+		await mapReady();
 		expect(
 			document.querySelector('[data-testid="re-asof"]')?.textContent?.replace(/\s+/g, ' ')
 		).toMatch(/지도 2곳 ?· 위치 정보 없음 1곳/);
@@ -569,8 +577,9 @@ describe('FE-12 /realestate 지도 탭', () => {
 		r.unmount();
 	});
 
-	it('등급 범례: 끄면 목록이 줄고(aria-pressed·안내), 전부 끄면 [모든 등급 켜기]', () => {
+	it('등급 범례: 끄면 목록이 줄고(aria-pressed·안내), 전부 끄면 [모든 등급 켜기]', async () => {
 		const r = render(Page, { data: data() });
+		await mapReady();
 		const chips = [...document.querySelectorAll('.rm-lc')] as HTMLButtonElement[];
 		expect(chips.map((c) => c.getAttribute('aria-label'))).toEqual([
 			'최우선 1곳 표시',
@@ -596,10 +605,11 @@ describe('FE-12 /realestate 지도 탭', () => {
 		r.unmount();
 	});
 
-	it('주소의 c로 처음 고를 단지를 정한다', () => {
+	it('주소의 c로 처음 고를 단지를 정한다', async () => {
 		const r = render(Page, {
 			data: data({ query: { tab: 'map', c: '00000000-0000-4000-8000-000000000002' } })
 		});
+		await mapReady();
 		const pressed = document.querySelector('[data-testid="complex-list"] [aria-pressed="true"]');
 		expect(pressed?.getAttribute('aria-label')).toContain('나단지');
 		r.unmount();
@@ -621,11 +631,12 @@ describe('FE-12 /realestate 지도 탭', () => {
 		r.unmount();
 	});
 
-	it('위치 있는 단지가 하나도 없으면 안내 카드 + 위치 없는 단지 목록이 펼쳐진 채', () => {
+	it('위치 있는 단지가 하나도 없으면 안내 카드 + 위치 없는 단지 목록이 펼쳐진 채', async () => {
 		const nogeoRows = ROWS.slice(2);
 		const r = render(Page, {
 			data: data({ ...buildComplexMapModel(nogeoRows, []), mapKeyId: 'placeholderKey01' })
 		});
+		await mapReady();
 		expect(text()).toContain('지도에 표시할 단지가 없어요');
 		expect(text()).toContain('위치가 없는 단지는 아래 목록에서 이름으로 볼 수 있어요.');
 		expect(
@@ -641,6 +652,7 @@ describe('FE-12 /realestate 모바일 목록|지도 전환·시트', () => {
 		await page.viewport(414, 896);
 		// 키가 있어도 SDK는 이 시험의 대상이 아니다: 청크·SDK가 오기 전(로딩 면)까지의 전환만 본다
 		const r = render(Page, { data: data({ mapKeyId: 'placeholderKey01' }) });
+		await mapReady();
 		const rm = document.querySelector('.rm') as HTMLElement;
 		const seg = [...document.querySelectorAll('.rm-seg button')] as HTMLButtonElement[];
 		expect(seg.map((b) => b.textContent?.trim())).toEqual(['목록', '지도']);
@@ -665,6 +677,7 @@ describe('FE-12 /realestate 모바일 목록|지도 전환·시트', () => {
 	it('범례 버튼은 aria-expanded로 패널을 열고 접는다', async () => {
 		await page.viewport(414, 896);
 		const r = render(Page, { data: data() });
+		await mapReady();
 		const btn = document.querySelector('.rm-legbtn') as HTMLButtonElement;
 		expect(btn.getAttribute('aria-expanded')).toBe('false');
 		expect(btn.textContent).toContain('2/2');
@@ -679,6 +692,7 @@ describe('FE-12 /realestate 모바일 목록|지도 전환·시트', () => {
 		(globalThis as { __mwSheetGhost?: boolean }).__mwSheetGhost = true;
 		await page.viewport(414, 896);
 		const r = render(Page, { data: data() });
+		await mapReady();
 		const row = document.querySelector('[data-testid="complex-list"] button') as HTMLButtonElement;
 		expect(document.querySelector('[role="dialog"]')).toBeNull();
 		row.click();
@@ -943,6 +957,42 @@ describe('지도 → 관심 단지 카드 도착(v1.7.9 §25-A)', () => {
 		expect(sel('watch').get('sel')).toBe(ID2);
 		expect(sel('map').get('go')).toBeNull();
 		expect(sel('brief').get('sel')).toBeNull();
+		r.unmount();
+	});
+});
+
+describe('B6 /realestate 예산 탭', () => {
+	it('예산 탭은 지연 청크로 뜨고, 서버가 준 후보를 보여 준다', async () => {
+		const r = render(Page, {
+			data: data({
+				query: { tab: 'budget', c: null },
+				items: [],
+				budget: {
+					hh: null,
+					hhState: 'missing',
+					candidates: [
+						{
+							id: 'z1',
+							name: '예산단지',
+							region: '경기도 파주시',
+							households: 900,
+							medMan: 30000,
+							askMan: null,
+							priceAsOf: '2026-12-01'
+						}
+					],
+					candError: null,
+					priceAsOf: '2026-12-01'
+				}
+			})
+		});
+		await vi.waitFor(() =>
+			expect(document.querySelector('[data-testid="budget-tab"]')).not.toBeNull()
+		);
+		expect(text()).toContain('가정 기반 · 예상');
+		expect(text()).toContain('예산단지');
+		const nav = document.querySelector('nav[aria-label="부동산 하위 탭"]')!;
+		expect(nav.querySelector('[aria-current="page"]')?.textContent).toBe('예산');
 		r.unmount();
 	});
 });

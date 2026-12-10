@@ -10,6 +10,8 @@ import {
 	encryptPayload,
 	sendPush,
 	PUSH_TIMEOUT_MS,
+	JWT_REUSE_MS,
+	resetVapidJwtCache,
 	vapidJwt,
 	type VapidConfig
 } from './webpush';
@@ -288,5 +290,44 @@ describe('readVapidConfig', () => {
 		expect(readVapidConfig({ ...env, VAPID_PRIVATE_KEY: '' })).toBeNull();
 		expect(readVapidConfig({ ...env, VAPID_PUBLIC_KEY: v.publicKey.slice(1) })).toBeNull();
 		expect(readVapidConfig({ ...env, VAPID_SUBJECT: 'http://insecure' })).toBeNull();
+	});
+});
+
+describe('B4 Nit-6 — 같은 푸시 서비스로 여러 기기에 보낼 때 JWT 재사용', () => {
+	const sub2 = {
+		endpoint: 'https://fcm.googleapis.com/fcm/send/other',
+		p256dh: V.uaPublic,
+		auth: V.auth
+	};
+	const sub1 = { ...sub2, endpoint: 'https://fcm.googleapis.com/fcm/send/abc' };
+	const sub3 = { ...sub2, endpoint: 'https://updates.push.services.mozilla.com/wpush/v2/x' };
+	const jwtOf = (r: { init: RequestInit }) =>
+		(r.init.headers as Record<string, string>).authorization!.split('t=')[1]!.split(',')[0];
+	it('같은 aud는 한 번만 서명(동시 호출 포함), 다른 aud는 따로, 1시간 뒤엔 새로 서명', async () => {
+		resetVapidJwtCache();
+		const v = readVapidConfig({
+			VAPID_PUBLIC_KEY: V.asPublic,
+			VAPID_PRIVATE_KEY: V.asPrivate,
+			VAPID_SUBJECT: 'https://mo-wa.pages.dev'
+		})!;
+		const spy = vi.spyOn(crypto.subtle, 'sign');
+		const [a, b, c] = await Promise.all([
+			buildPushRequest(sub1, 'x', v),
+			buildPushRequest(sub2, 'x', v),
+			buildPushRequest(sub3, 'x', v)
+		]);
+		expect(jwtOf(a)).toBe(jwtOf(b));
+		expect(jwtOf(c)).not.toBe(jwtOf(a));
+		expect(spy.mock.calls.filter((x) => (x[0] as { name: string }).name === 'ECDSA')).toHaveLength(
+			2
+		);
+		const again = await buildPushRequest(sub1, 'x', v);
+		expect(jwtOf(again)).toBe(jwtOf(a));
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime(Date.now() + JWT_REUSE_MS + 1000);
+		const later = await buildPushRequest(sub1, 'x', v);
+		vi.useRealTimers();
+		expect(jwtOf(later)).not.toBe(jwtOf(a));
+		spy.mockRestore();
 	});
 });

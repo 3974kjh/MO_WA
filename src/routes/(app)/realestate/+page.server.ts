@@ -2,6 +2,8 @@ import type { PageServerLoad } from './$types';
 import { buildComplexMapModel } from '$lib/maps/points';
 import { buildTrendModel, parseTrendQuery, type TrendModel } from '$lib/realestate/trend';
 import { COMPLEX_TABS, parseRealestateQuery } from '$lib/realestate/view';
+import { buildCandidates, buildHhBudget, type BudgetPageData } from '$lib/realestate/budgetData';
+import { addMonths, kstMonth } from '$lib/household/model';
 import { buildSubsModel, type SubsModel } from '$lib/realestate/subs';
 import {
 	addDays,
@@ -13,6 +15,8 @@ import {
 import {
 	forUser,
 	getReSyncAsOf,
+	loadDashboardValuation,
+	loadHousehold,
 	listReBriefs,
 	listReSubscriptions,
 	listReMarketStats,
@@ -26,7 +30,8 @@ import { readNaverMapKeyId } from '$lib/server/web/naverMapKey';
 import { requireUser } from '$lib/server/web/requireUser';
 
 /**
- * FE-12 `/realestate` ① 오늘 브리핑 · ② 시세 동향 · ④ 관심 단지 · ⑤ 지도 탭(읽기 전용). 탭마다 그 탭의 자료만 읽는다
+ * FE-12 `/realestate` ① 오늘 브리핑 · ② 시세 동향 · ④ 관심 단지 · ⑤ 지도 · B6 예산 탭(읽기 전용).
+ * - 예산(B6): 가계 요약(순자산·월 저축 숫자만)과 후보 단지(최신 실거래 중앙값·호가)를 읽는다. 쓰기 없음, 계산은 브라우저. 탭마다 그 탭의 자료만 읽는다
  * (청약 탭은 re_subscriptions 보관 안 된 공고 + 청약 동기화 완료일을 읽는다 — t520u).
  * - 브리핑: reports(kind=realestate_brief, 보관 제외, 최신순) 제목·요약만(본문 열 없음).
  * - 시세 동향: re_market_stats 한 출처·주기·지표(`?src&cad&metric`)를 최신 기준일부터 필요한 열만.
@@ -34,6 +39,9 @@ import { requireUser } from '$lib/server/web/requireUser';
  * - 단지 목록을 못 읽으면 탭 전체 오류(원문은 서버 로그만). 가격 스냅샷만 실패하면 가격 없이 보인다.
  * - 네이버 지도 Client ID는 이 load에서만 내려준다(없으면 null → 폴백). 정적 HTML·번들에 박지 않는다.
  */
+/** 예산 탭이 읽는 가계 잔액 기간(가계 화면과 같은 10년) */
+const HH_BALANCE_MONTHS = 120;
+
 export const load: PageServerLoad = async ({ locals, url }) => {
 	const user = requireUser(locals.user);
 	const repo = forUser(locals.supabase, user.id);
@@ -42,6 +50,69 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	const loadedAt = now.toISOString();
 	/** 오늘(KST) 날짜 — 최신 브리핑이 오늘 것인지 구분하는 데만 쓴다 */
 	const todayKst = new Date(now.getTime() + 9 * 3600_000).toISOString().slice(0, 10);
+
+	if (query.tab === 'budget') {
+		const month = kstMonth();
+		const [cx, run, hh, valuation] = await Promise.all([
+			listReComplexesForMap(repo),
+			getReSyncAsOf(repo, 'complexes'),
+			loadHousehold(repo, {
+				balancesFrom: addMonths(month, -(HH_BALANCE_MONTHS - 1)),
+				valuesFrom: month,
+				to: addMonths(month, 1)
+			}),
+			loadDashboardValuation(repo)
+		]);
+		const candError = publicListError('realestate.budget.complexes', cx.error, LIST_LOAD_ERROR);
+		const snaps = candError
+			? null
+			: await listRecentComplexSnapshots(
+					repo,
+					cx.data.map((c) => c.id),
+					todayKst
+				);
+		// 가격을 못 읽어도 단지는 보인다(가격 없음으로 판정). 원문은 서버 로그만
+		publicListError('realestate.budget.snapshots', snaps?.error ?? null, INFO_LOAD_ERROR);
+		publicListError('realestate.budget.valuation', valuation.error, INFO_LOAD_ERROR);
+		const hhErr = publicListError('realestate.budget.household', hh.error, INFO_LOAD_ERROR);
+		const cands = candError
+			? { items: [], priceAsOf: null }
+			: buildCandidates(
+					cx.data,
+					snaps?.error ? [] : (snaps?.data ?? []),
+					run.error ? null : run.data
+				);
+		const budget: BudgetPageData = {
+			hh: hh.data
+				? buildHhBudget(hh.data, valuation.error ? null : (valuation.data?.totalKrw ?? null), month)
+				: null,
+			hhState: hh.missing === true ? 'missing' : hhErr ? 'error' : 'ok',
+			candidates: cands.items,
+			candError,
+			priceAsOf: cands.priceAsOf
+		};
+		return {
+			title: '부동산',
+			query,
+			loadedAt,
+			todayKst,
+			error: null,
+			priceError: null,
+			mapKeyId: null,
+			items: [],
+			goneCount: 0,
+			syncAsOf: null,
+			located: 0,
+			missing: 0,
+			priceAsOf: null,
+			briefs: [] as ReBriefListItem[],
+			trend: null as TrendModel | null,
+			subs: null as SubsModel | null,
+			weekly: null as WeeklyModel | null,
+			trendQuery: parseTrendQuery(url.searchParams),
+			budget
+		};
+	}
 
 	if (!COMPLEX_TABS.has(query.tab)) {
 		let briefs: ReBriefListItem[] = [];
@@ -83,7 +154,8 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 			trend,
 			subs,
 			weekly: null as WeeklyModel | null,
-			trendQuery
+			trendQuery,
+			budget: null as BudgetPageData | null
 		};
 	}
 
@@ -145,6 +217,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		trend: null as TrendModel | null,
 		subs: null as SubsModel | null,
 		weekly,
-		trendQuery: parseTrendQuery(url.searchParams)
+		trendQuery: parseTrendQuery(url.searchParams),
+		budget: null as BudgetPageData | null
 	};
 };

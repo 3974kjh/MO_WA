@@ -88,6 +88,9 @@ async function hydrate(path: string) {
 	const r = render(Page, { data: dataFor(path) });
 	flushSync();
 	await Promise.resolve();
+	// B6: 지도 탭은 지연 청크 — 라우터가 준비되기 *전에* 지도 탭이 마운트된 경우(가장 위험한 순서)를 그대로 시험한다
+	if (/[?&]tab=map\b/.test(path))
+		await vi.waitFor(() => expect(document.querySelector('.rm')).not.toBeNull(), { timeout: 5000 });
 	for (const fn of [...nav.after]) fn();
 	nav.started = true;
 	await sleep(60);

@@ -9,7 +9,11 @@ import {
 	listUsdkrwOnDates
 } from '$lib/server/repo/performance.repo';
 import { summarizeRealized } from '$lib/portfolio/realized';
-import type { PerformanceReply, RealizedPayload } from '$lib/portfolio/performance';
+import {
+	SELL_ROWS_LIMIT,
+	type PerformanceReply,
+	type RealizedPayload
+} from '$lib/portfolio/performance';
 import { computeBenchmark } from '$lib/dashboard/benchmark';
 
 /** 월별 막대는 최근 12개월만 보낸다(포트폴리오 화면에 다 그리지 않는다). */
@@ -67,7 +71,11 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 		}
 		const { trades: _trades, ...rest } = summarizeRealized(sells.data, fx.data, est.data);
 		void _trades;
-		const realized: RealizedPayload = { ...rest, months: rest.months.slice(-MONTHS_MAX) };
+		const realized: RealizedPayload = {
+			...rest,
+			months: rest.months.slice(-MONTHS_MAX),
+			...(sells.truncated ? { truncatedAt: SELL_ROWS_LIMIT } : {})
+		};
 		return json({ ok: true, part, realized } satisfies PerformanceReply, { headers: HEADERS });
 	} catch {
 		console.error('[performance] failed');

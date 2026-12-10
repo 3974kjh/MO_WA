@@ -144,6 +144,9 @@
 			{#if r.noFx > 0}달러 매도 중 그날 확정 환율이 없는 {r.noFx}건은 원화 합계에 넣지 않았어요.{/if}
 			{#if r.estFx > 0}(그중 {r.estFx}건은 그날 환율이 추정값이었어요.){/if}
 			{#if r.invalid > 0}가격·수량·통화가 맞지 않는 매도 {r.invalid}건은 제외했어요.{/if}
+			{#if r.truncatedAt}매도 일지가 {r.truncatedAt.toLocaleString('ko-KR')}건을 넘어 최근 {r.truncatedAt.toLocaleString(
+					'ko-KR'
+				)}건만 계산했어요.{/if}
 		</p>
 	{/if}
 </div>
@@ -203,6 +206,7 @@
 		line-height: 1.2;
 	}
 	.sub {
+		margin-top: 2px;
 		font-size: var(--text-sm);
 		color: var(--color-muted);
 	}

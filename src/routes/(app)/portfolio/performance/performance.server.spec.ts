@@ -88,6 +88,12 @@ describe('GET /portfolio/performance', () => {
 		expect(r.body.realized).toMatchObject({ counted: 2, wins: 2, winRate: 1 });
 		expect(r.body.realized.trades).toBeUndefined();
 	});
+	it('B5 재리뷰 Nit: 매도 일지가 한도를 넘어 잘렸으면 truncatedAt을 싣는다(안 잘렸으면 없음)', async () => {
+		repoFns.listSellEntries.mockResolvedValue({ data: [sell()], error: null, truncated: true });
+		expect((await call(ev('?part=realized'))).body.realized.truncatedAt).toBe(5000);
+		repoFns.listSellEntries.mockResolvedValue({ data: [sell()], error: null, truncated: false });
+		expect((await call(ev('?part=realized'))).body.realized.truncatedAt).toBeUndefined();
+	});
 	it('realized: 매도가 없으면 빈 요약(오류 아님)', async () => {
 		const r = await call(ev('?part=realized'));
 		expect(r.body.realized).toMatchObject({ counted: 0, winRate: null, months: [], stocks: [] });

@@ -8,7 +8,11 @@ import {
 	PUSH_SUBSCRIPTIONS_MAX,
 	upsertPushSubscription
 } from '$lib/server/repo';
-import { parseEndpointBody, parseSubscriptionBody } from '$lib/server/push/subscription';
+import {
+	isAllowedPushEndpoint,
+	parseEndpointBody,
+	parseSubscriptionBody
+} from '$lib/server/push/subscription';
 
 /**
  * B4 '폰 알림 받기' 구독 저장(POST)·해제(DELETE). 로그인 사용자 세션(RLS, owner 정책)으로만 쓴다.
@@ -78,7 +82,9 @@ export const DELETE: RequestHandler = async ({ request, locals, url }) => {
 	const read = await readJson(request);
 	if (!read.ok) return read.res;
 	const endpoint = parseEndpointBody(read.body);
-	if (!endpoint) return reply({ ok: false, reason: 'invalid' }, 400);
+	// B4 Nit-2: 해제도 저장과 같은 허용 목록(알려진 푸시 서비스 https 주소)만 받는다
+	if (!endpoint || !isAllowedPushEndpoint(endpoint))
+		return reply({ ok: false, reason: 'invalid' }, 400);
 	const repo = forUser(locals.supabase, user.id);
 	const d = await deletePushSubscriptionByEndpoint(repo, endpoint);
 	if (d.missing) return reply({ ok: true });

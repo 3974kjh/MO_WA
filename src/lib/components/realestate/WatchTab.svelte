@@ -21,7 +21,8 @@
 	import { asOfLabel } from '$lib/realestate/stale';
 	import { TIER_LABEL, isAllowedMapLink, isLocated, type ComplexItem } from '$lib/maps/points';
 	import { afterNavigate } from '$app/navigation';
-	import { tick, untrack } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
+	import { readCanIds } from '$lib/realestate/budgetFlag';
 	import ComplexInfo from './ComplexInfo.svelte';
 	import WeeklyCard from './WeeklyCard.svelte';
 	import type { WeeklyModel } from '$lib/realestate/weekly';
@@ -57,6 +58,12 @@
 		/** 점수 시트를 닫음(옛 ?c= 주소 정리) */
 		onsheetclose?: () => void;
 	} = $props();
+
+	// B6: 예산 탭이 이 기기에 남긴 '지금 가능' 단지(7일 안). 하이드레이션 뒤에 읽어 서버 화면과 어긋나지 않게 한다.
+	let canIds = $state<Set<string>>(new Set());
+	onMount(() => {
+		canIds = readCanIds(localStorage);
+	});
 
 	const nf = new Intl.NumberFormat('ko-KR');
 	/* t520u: 없어진 매물은 등급과 상관없이 맨 아래 한 묶음(items가 이미 그 순서) */
@@ -253,6 +260,9 @@
 								</div>
 							</dl>
 							{#if it.priceAsOf}<p class="asof">{it.priceAsOf} 기준</p>{/if}
+							{#if canIds.has(it.id)}<p class="asof can" data-testid="budget-can">
+									내 예산으로 지금 가능 · 가정 기반 · 예상
+								</p>{/if}
 							{#if it.gone}<p class="asof gnote">{it.goneNote}</p>{/if}
 							<div class="acts above">
 								{#if isLocated(it)}
@@ -559,6 +569,9 @@
 		font-size: 13px;
 		color: var(--color-muted);
 		line-height: 1.25rem;
+	}
+	.asof.can {
+		color: var(--color-accent);
 	}
 	.vals dd {
 		margin: 2px 0 0;
