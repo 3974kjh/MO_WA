@@ -18,7 +18,7 @@ describe('(app) 레이아웃 화면 보관 연결', () => {
 	it('마운트하면 보관을 켜고 현재 사용자를 알린다', async () => {
 		vi.stubGlobal('requestIdleCallback', () => 0);
 		render(Layout, {
-			data: { pendingCount: 0, userEmail: 'a@example.com' },
+			data: { user: null, pendingCount: 0, userEmail: 'a@example.com' },
 			children: (() => {}) as never
 		});
 		await vi.waitFor(() => expect(m.bindUser).toHaveBeenCalledWith('a@example.com'));
