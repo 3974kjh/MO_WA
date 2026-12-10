@@ -149,6 +149,40 @@ describe('writeFxEstimatedFlags', () => {
 		expect(by.get('eq.2026-12-09')).toBe(true);
 		expect(by.get('eq.2026-12-08')).toBe(false);
 	});
+	it('같은 날짜가 둘이면 순서와 상관없이 true가 이긴다(요청은 날짜당 1건)', async () => {
+		for (const order of [
+			[true, false],
+			[false, true]
+		]) {
+			const { repo, requests } = stub(() => [{ as_of: '2026-12-09' }]);
+			await writeFxEstimatedFlags(
+				repo,
+				order.map((estimated) => ({ as_of: '2026-12-09', estimated }))
+			);
+			expect(requests).toHaveLength(1);
+			expect((requests[0]!.body as { estimated: boolean }).estimated).toBe(true);
+		}
+	});
+	it('feed_id가 있는 쓰기에는 feed_id 조건이 붙고(값이 바뀐 행), 없으면 붙지 않는다(L-1)', async () => {
+		const { repo, requests } = stub(() => [{ as_of: '2026-12-09' }]);
+		await writeFxEstimatedFlags(repo, [
+			{ as_of: '2026-12-09', estimated: false, feed_id: 'fm-20261209-2' },
+			{ as_of: '2026-12-08', estimated: true }
+		]);
+		const by = new Map(requests.map((q) => [q.params.get('as_of'), q.params.getAll('feed_id')]));
+		expect(by.get('eq.2026-12-09')).toEqual(['eq.fm-20261209-2']);
+		expect(by.get('eq.2026-12-08')).toEqual([]);
+	});
+	it('같은 날짜 병합에서도 feed_id 조건은 남는다(true 쓰기에 feed_id가 없어도 있는 쪽을 쓴다)', async () => {
+		const { repo, requests } = stub(() => [{ as_of: '2026-12-09' }]);
+		await writeFxEstimatedFlags(repo, [
+			{ as_of: '2026-12-09', estimated: true },
+			{ as_of: '2026-12-09', estimated: false, feed_id: 'fm-20261209-2' }
+		]);
+		expect(requests).toHaveLength(1);
+		expect(requests[0]!.params.getAll('feed_id')).toEqual(['eq.fm-20261209-2']);
+		expect((requests[0]!.body as { estimated: boolean }).estimated).toBe(true);
+	});
 	it('쓸 것이 없으면 요청 없음 / 칸 없음은 조용히 건너뜀 / 다른 오류는 error', async () => {
 		const none = stub(() => []);
 		expect(await writeFxEstimatedFlags(none.repo, [])).toEqual({

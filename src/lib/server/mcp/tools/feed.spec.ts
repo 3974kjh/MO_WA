@@ -6,7 +6,9 @@
  */
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { forUser } from '$lib/server/repo';
+import { summarizeRealized, type SellInput } from '$lib/portfolio/realized';
+import { forUser, readFxEstimatedFlags } from '$lib/server/repo';
+import { listEstimatedFxDates } from '$lib/server/repo/performance.repo';
 import { createAuditRecorder, createImmediateWaitUntil, createMemoryAuditSink } from '../audit';
 import { handleMcp } from '../handler';
 import { createStubMcpContext } from '../testing';
@@ -79,6 +81,18 @@ function jsonbDeepEqual(a: unknown, b: unknown): boolean {
 		);
 	}
 	return a === b;
+}
+
+/**
+ * public.market_indicators_estimated_guard(BEFORE UPDATE 트리거, B12 L-1)의 제자리 대역:
+ * 값이 바뀌는데 같은 문장이 estimated를 옛 값과 다르게 쓰지 않으면 estimated를 null로 만든다.
+ * 진짜 SQL은 db-roundtrip(로컬 PG)과 fxEstimatedMigration.spec이 본다.
+ */
+function applyEstimatedGuard(table: string, old: Row, next: Row): Row {
+	if (table !== 'market_indicators') return next;
+	if (next.value !== old.value && (next.estimated ?? null) === (old.estimated ?? null))
+		return { ...next, estimated: null };
+	return next;
 }
 
 class FakeDb {
@@ -243,7 +257,11 @@ class FakeDb {
 					(r) => r.key === ind.key && r.as_of === ind.as_of && r.owner_id === owner
 				);
 				const body = { ...ind, owner_id: owner, feed_id: feedId, source_bot_id: null };
-				if (existing) Object.assign(existing, body);
+				if (existing)
+					Object.assign(
+						existing,
+						applyEstimatedGuard('market_indicators', existing, { ...existing, ...body })
+					);
 				else this.tables.market_indicators!.push({ id: this.nextId(), ...body });
 				writtenIndKeys.add(`${owner}|${ind.key}|${ind.as_of}`);
 			}
@@ -277,6 +295,7 @@ class Query {
 	private onConflict: string[] = [];
 	private orderBy: { col: string; asc: boolean } | null = null;
 	private limitN: number | null = null;
+	private offsetN = 0;
 	private singleMode: 'one' | 'maybe' | null = null;
 
 	constructor(
@@ -334,8 +353,18 @@ class Query {
 		this.filters.push((r) => (r[col] ?? null) === val);
 		return this;
 	}
+	lt(col: string, val: string) {
+		this.filters.push((r) => String(r[col]) < val);
+		return this;
+	}
+	range(from: number, to: number) {
+		this.offsetN = from;
+		this.limitN = to - from + 1;
+		return this;
+	}
 	contains(col: string, val: unknown) {
-		this.filters.push((r) => jsonContains(r[col], val));
+		const want = typeof val === 'string' ? (JSON.parse(val) as unknown) : val;
+		this.filters.push((r) => jsonContains(r[col], want));
 		return this;
 	}
 	containedBy(col: string, val: unknown) {
@@ -407,7 +436,7 @@ class Query {
 				const { col, asc } = this.orderBy;
 				out.sort((a, b) => (String(a[col]) < String(b[col]) ? -1 : 1) * (asc ? 1 : -1));
 			}
-			if (this.limitN !== null) out = out.slice(0, this.limitN);
+			if (this.limitN !== null) out = out.slice(this.offsetN, this.offsetN + this.limitN);
 			if (this.singleMode) return { data: out[0] ?? null, error: null };
 			return { data: out, error: null };
 		}
@@ -446,7 +475,7 @@ class Query {
 					return { data: null, error: { code: '42501', message: 'owner immutable' } };
 				const g = this.guard(next);
 				if (g) return { data: null, error: g };
-				Object.assign(t, this.payload as Row);
+				Object.assign(t, applyEstimatedGuard(this.table, t, next));
 			}
 			return { data: targets.map((r) => ({ id: r.id })), error: null };
 		}
@@ -3255,5 +3284,115 @@ describe('B12 — usdkrw estimated flag column (market_indicators.estimated)', (
 		expect(w.some((x) => x.rule === 'R-FEED-37')).toBe(true);
 		expect(w.some((x) => x.rule === 'R-FEED-36')).toBe(true);
 		expect(JSON.stringify(w)).not.toContain('statement timeout');
+	});
+	describe('리뷰 L-1: 값이 바뀌었는데 칸 UPDATE가 실패/경합해도 낡은 표시가 남지 않는다', () => {
+		const sell: SellInput = {
+			id: 's1',
+			entry_date: '2026-11-30',
+			instrument_id: instId(OWNER_A, 'GOOGL'),
+			ticker: 'GOOGL',
+			name: 'GOOGL',
+			price: 110,
+			qty: 10,
+			avg_price: 100,
+			currency: 'USD'
+		};
+		const withValue = (value: number, quality: 'estimated' | undefined, feed_id: string) => {
+			const p = withFx(quality, { feed_id });
+			(p.indicators as Row[])[2] = { ...(p.indicators as Row[])[2]!, value };
+			return p;
+		};
+		/** 감사 요약 메모를 읽는 쪽이 보는 표로 옮긴다(created_at·id는 DB가 채우는 칸) */
+		const publishAudit = (rows: Array<Record<string, unknown>>) => {
+			db.tables.mcp_audit_log = rows.map((r, i) => ({
+				...r,
+				id: i + 1,
+				created_at: new Date(Date.UTC(2026, 10, 30, 10, i)).toISOString()
+			}));
+		};
+		const totalKrw = async (): Promise<{ total: number; est: boolean }> => {
+			const repo = forUser(db as never, OWNER_A);
+			const est = await listEstimatedFxDates(repo, ['2026-11-30']);
+			expect(est.error).toBeNull();
+			const fx = new Map([['2026-11-30', fxRow().value as number]]);
+			return {
+				total: summarizeRealized([sell], fx, est.data).totalKrw,
+				est: est.data.has('2026-11-30')
+			};
+		};
+
+		it('확정 1350(false) → 같은 날 추정 1355 + 칸 PATCH 실패: 칸은 null(메모=추정)이라 추정 환율로 환산하지 않는다', async () => {
+			const h = harness();
+			ok(await h.call('submit_daily_market_feed', withValue(1350, undefined, 'fm-20261130-1')));
+			expect(fxRow()).toMatchObject({ value: 1350, estimated: false });
+			publishAudit(h.sink.rows);
+			expect(await totalKrw()).toEqual({ total: 100 * 1350, est: false });
+
+			db.hook = (table, op) =>
+				table === 'market_indicators' && op === 'update'
+					? { code: '57014', message: 'canceling statement due to statement timeout' }
+					: undefined;
+			const out = await h.call(
+				'submit_daily_market_feed',
+				withValue(1355, 'estimated', 'fm-20261130-2')
+			);
+			ok(out);
+			expect(h.sink.rows.at(-1)!.warnings.some((w) => w.rule === 'R-FEED-37')).toBe(true);
+			// 값은 1355로 바뀌었고, 칸은 옛 false가 아니라 null(트리거가 지움)
+			expect(fxRow()).toMatchObject({ value: 1355, estimated: null });
+			publishAudit(h.sink.rows);
+			const repo = forUser(db as never, OWNER_A);
+			expect((await readFxEstimatedFlags(repo, ['2026-11-30'])).data.size).toBe(0);
+			// 메모(R-FEED-36)가 그날을 추정으로 알려 주므로 totalKrw에 1355로 환산한 값(100 × 1355)이 들어가지 않는다
+			expect(await totalKrw()).toEqual({ total: 0, est: true });
+		});
+
+		it('대조: 트리거가 없었다면(옛 false가 남았다면) 같은 상황이 추정 환율 1355로 환산된다 = 이 테스트가 막는 것', async () => {
+			const h = harness();
+			ok(await h.call('submit_daily_market_feed', withValue(1350, undefined, 'fm-20261130-1')));
+			db.hook = (table, op) =>
+				table === 'market_indicators' && op === 'update'
+					? { code: '57014', message: 'timeout' }
+					: undefined;
+			ok(await h.call('submit_daily_market_feed', withValue(1355, 'estimated', 'fm-20261130-2')));
+			fxRow().estimated = false; // 트리거 없이 남았을 낡은 표시
+			publishAudit(h.sink.rows);
+			expect(await totalKrw()).toEqual({ total: 100 * 1355, est: false });
+		});
+
+		it('표시 없이 값만 바뀌고 칸 PATCH가 실패해도(확정 → 다른 확정) 낡은 true가 남지 않는다', async () => {
+			const h = harness();
+			ok(await h.call('submit_daily_market_feed', withValue(1350, 'estimated', 'fm-20261130-1')));
+			expect(fxRow().estimated).toBe(true);
+			db.hook = (table, op) =>
+				table === 'market_indicators' && op === 'update'
+					? { code: '57014', message: 'timeout' }
+					: undefined;
+			ok(await h.call('submit_daily_market_feed', withValue(1352, undefined, 'fm-20261130-2')));
+			expect(fxRow()).toMatchObject({ value: 1352, estimated: null });
+		});
+
+		it('값이 바뀐 행의 칸 UPDATE에는 feed_id 조건이 붙는다: 그 사이 다른 호출이 덮었으면 늦은 표시가 적히지 않는다', async () => {
+			ok(await feed(withValue(1350, 'estimated', 'fm-20261130-1')));
+			let raced = false;
+			db.hook = (table, op) => {
+				if (table === 'market_indicators' && op === 'update' && !raced) {
+					raced = true;
+					// 앞 호출의 칸 UPDATE가 실행되기 전에 다른 피드가 값을 다시 덮어썼다(RPC 잠금은 이미 풀림)
+					Object.assign(fxRow(), { value: 1360, feed_id: 'fm-20261130-3', estimated: null });
+				}
+			};
+			db.writes = [];
+			ok(await feed(withValue(1352, undefined, 'fm-20261130-2')));
+			expect(raced).toBe(true);
+			// 앞 호출(false)의 표시가 뒤 호출의 값 위에 적히지 않았다
+			expect(fxRow()).toMatchObject({ value: 1360, feed_id: 'fm-20261130-3', estimated: null });
+		});
+
+		it('같은 값 재전송에 추정 표시만 더하는 경우는 feed_id 조건 없이 적는다(행의 feed_id는 옛 호출의 것)', async () => {
+			ok(await feed(withValue(1350, undefined, 'fm-20261130-1')));
+			ok(await feed(withValue(1350, 'estimated', 'fm-20261130-2')));
+			expect(fxRow()).toMatchObject({ feed_id: 'fm-20261130-1', estimated: true });
+		});
 	});
 });

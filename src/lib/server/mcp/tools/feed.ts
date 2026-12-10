@@ -958,9 +958,11 @@ export function planFeed(input: FeedInput, state: FeedState): FeedPlan {
 			);
 		}
 		if (item.key === 'usdkrw') {
-			if (item.quality === 'estimated') fxFlags.push({ as_of: item.as_of, estimated: true });
+			// 이 호출이 방금 쓰는 행이라 feed_id 조건을 붙인다(그 사이 다른 호출이 덮었으면 이 표시는 적히지 않는다; B12 L-1)
+			if (item.quality === 'estimated')
+				fxFlags.push({ as_of: item.as_of, estimated: true, feed_id: feedId });
 			else if (!existing || !near(existing.value, item.value))
-				fxFlags.push({ as_of: item.as_of, estimated: false });
+				fxFlags.push({ as_of: item.as_of, estimated: false, feed_id: feedId });
 		}
 		indicatorOps.push({
 			kind: existing ? 'update' : 'insert',
@@ -1660,8 +1662,9 @@ export async function submitDailyMarketFeedHandler(
 	}
 
 	// B12: usdkrw 행의 추정 표시를 market_indicators.estimated 칸에도 적는다(RPC 뒤 별도 UPDATE; RPC 본문은 그대로).
-	// 칸이 아직 없으면 조용히 건너뛴다(마이그레이션 전 배포 안전). 실패해도 피드는 성공이다: 칸이 null로 남으면 읽는 쪽이
-	// 예전처럼 R-FEED-36 요약(메모)으로 판단하므로 같은 피드를 다시 보내면 칸이 채워진다(추정 표시가 있을 때).
+	// 칸이 아직 없으면 조용히 건너뛴다(마이그레이션 전 배포 안전). 실패해도 피드는 성공이다: 값이 바뀐 행의 칸은 DB 트리거
+	// (b_market_indicators_estimated_guard)가 RPC 시점에 이미 null로 만들어 두므로(옛 표시가 새 값 위에 남지 않는다; L-1)
+	// 읽는 쪽이 예전처럼 R-FEED-36 요약(메모)으로 판단하고, 같은 피드를 다시 보내면 칸이 채워진다.
 	const fxFlags = await writeFxEstimatedFlags(repo, plan.fxFlags).catch((err: unknown) => ({
 		written: 0,
 		missing: false,
@@ -1672,7 +1675,7 @@ export async function submitDailyMarketFeedHandler(
 		outcomeNotes.push({
 			rule: FEED_RULES.fxFlagFailed,
 			message:
-				'usdkrw estimated flag column was not updated; the feed itself succeeded and readers fall back to the R-FEED-36 summary for that day'
+				'usdkrw estimated flag column was not updated; the feed itself succeeded. A changed value leaves the flag null (the database trigger clears it), so readers use the R-FEED-36 summary for that day; resend the same feed to fill the flag'
 		});
 	}
 

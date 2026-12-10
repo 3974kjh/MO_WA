@@ -61,12 +61,18 @@ export async function readFxEstimatedFlags(
 	return { data: out, missing: false, error: null };
 }
 
-export type FxFlagWrite = { as_of: string; estimated: boolean };
+/**
+ * feed_id: 이 호출이 방금 값을 쓴 행(새 행·값이 바뀐 행)이면 그 feed_id. 있으면 UPDATE가 `feed_id = 이 값`인 행에만 적힌다 —
+ * 그 사이 다른 호출이 값을 다시 덮어썼다면(경합) 늦게 도착한 표시가 남의 값 위에 적히지 않는다. 값이 그대로인 행(변경 없음에 추정 표시만 더하는 경우)은
+ * 행의 feed_id가 옛 호출의 것이라 생략한다.
+ */
+export type FxFlagWrite = { as_of: string; estimated: boolean; feed_id?: string };
 
 /**
  * 피드가 방금 쓴(또는 같은 값으로 다시 받은) usdkrw 행의 추정 표시를 적는다. 행마다 UPDATE 1번(보통 1건).
  * 이미 쓴 피드 값은 바꾸지 않고 estimated 칸만 건드린다(source_bot_id는 다른 봇 쓰기와 같이 호출 봇으로 찍는다). 칸이 없으면 조용히 건너뛴다(missing:true).
- * 실패해도 피드 자체는 성공이다: 칸이 null로 남으면 읽는 쪽이 메모로 판단한다.
+ * 실패해도 피드 자체는 성공이다: 값이 바뀐 행의 칸은 DB 트리거(b_market_indicators_estimated_guard)가 이미 null로 되돌려 놓았으므로
+ * 읽는 쪽이 메모로 판단한다(트리거가 없는 DB라면 이 보장이 없다 — migration.sql 참고).
  */
 export async function writeFxEstimatedFlags(
 	repo: RepoClient,
@@ -75,15 +81,22 @@ export async function writeFxEstimatedFlags(
 	if (flags.length === 0) return { written: 0, missing: false, error: null };
 	const ownerId = requireOwnerId(repo);
 	const stamps = serverCreateStamps(repo.actor);
-	const byDate = new Map<string, boolean>();
+	const byDate = new Map<string, { estimated: boolean; feed_id?: string }>();
 	// 같은 날짜가 둘이면 true가 이긴다(추정 표시는 지우지 않는다: B5 재리뷰 L-R1-1과 같은 규칙)
-	for (const f of flags) byDate.set(f.as_of, (byDate.get(f.as_of) ?? false) || f.estimated);
+	for (const f of flags) {
+		const prev = byDate.get(f.as_of);
+		byDate.set(f.as_of, {
+			estimated: (prev?.estimated ?? false) || f.estimated,
+			feed_id: prev?.feed_id ?? f.feed_id
+		});
+	}
 	const results = await Promise.all(
-		[...byDate].map(async ([as_of, estimated]) => {
+		[...byDate].map(async ([as_of, { estimated, feed_id }]) => {
 			let q = fromRepo(repo, 'market_indicators')
 				.update({ estimated, source_bot_id: stamps.source_bot_id })
 				.eq('key', 'usdkrw')
 				.eq('as_of', as_of);
+			if (feed_id) q = q.eq('feed_id', feed_id);
 			q = withOwnerFilter(q, ownerId);
 			const { data, error } = await q.select('as_of');
 			return { error, n: (data ?? []).length };
