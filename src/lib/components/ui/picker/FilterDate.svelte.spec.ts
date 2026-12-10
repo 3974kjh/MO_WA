@@ -20,7 +20,8 @@ describe('FilterDate', () => {
 		const trig = container.querySelector<HTMLButtonElement>('[data-testid="date-filter"]')!;
 		expect(trig.textContent?.trim()).toBe('전체 기간');
 		trig.click();
-		await vi.waitFor(() => expect(sheet()).toBeTruthy());
+		// 달력 창은 지연 청크: 전체 실행 부하에서 첫 로드가 1초(기본 대기)를 넘을 수 있다
+		await vi.waitFor(() => expect(sheet()).toBeTruthy(), { timeout: 5000 });
 		await vi.waitFor(() => expect(trig.getAttribute('aria-expanded')).toBe('true'));
 		const prev = addMonths(todayKst().slice(0, 7), -1);
 		btn('이전 달').click();
