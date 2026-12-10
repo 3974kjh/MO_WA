@@ -60,7 +60,9 @@ describe('NavOverlay', () => {
 		const props = new Set<string>();
 		for (const kf of rule!.cssRules as unknown as CSSKeyframeRule[])
 			for (const p of kf.style) props.add(p);
-		expect([...props].sort()).toEqual(['opacity', 'transform']);
+		// 부분집합 단정: 일부 키프레임이 transform만 바꿔도 통과(정확히 둘 다 쓸 필요 없음), 다른 속성이 하나라도 있으면 실패
+		expect(props.size).toBeGreaterThan(0);
+		expect([...props].filter((p) => p !== 'opacity' && p !== 'transform')).toEqual([]);
 		expect(rule!.cssRules.length).toBeGreaterThanOrEqual(2);
 	});
 

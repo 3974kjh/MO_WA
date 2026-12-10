@@ -444,7 +444,7 @@ describe('NavStage', () => {
 				'nl-fill'
 			);
 			expect(step()).toBe('준비됐어요');
-			// B9 리뷰 L-2: 상수 대신 리터럴. 완료 뒤 240ms(차오름 120 + 페이드 120)에도 카드가 DOM에 남고, 270ms 안에 사라진다
+			// B9 리뷰 L-2: 상수 대신 리터럴. 완료 뒤 240ms(차오름 120 + 페이드 120)에도 카드가 DOM에 남고, 270ms 안에 사라진다(허용 창 240..270ms는 navProgress.spec과 같다)
 			// (위 advance(10)이 이미 지나갔으므로 230 + 10 = 240)
 			await advance(230);
 			expect(shown()).toBe('card');

@@ -115,8 +115,8 @@ describe('보임·문구 단계', () => {
 	});
 
 	// B9 리뷰 L-2: 위 테스트는 상수를 import해 같이 움직인다(250→20 변이가 살아남음). 리터럴로 고정한다:
-	// 카드의 완료 연출은 차오름 120ms + 두기 + 페이드 120ms라 완료 뒤 240ms에도 카드가 남아 있어야 하고, 너무 오래 남아도 안 된다.
-	it('B9 L-2: 카드는 완료 뒤 리터럴 240ms까지 남고(연출이 잘리지 않음) 400ms 안에 사라진다', () => {
+	// 카드의 완료 연출은 차오름 120ms + 두기 + 페이드 120ms라 완료 뒤 240ms에도 카드가 남아 있어야 하고, 너무 오래 남아도 안 된다(허용 창 240..270ms는 NavStage.svelte.spec과 같다 — B12 재리뷰 Nit).
+	it('B9 L-2: 카드는 완료 뒤 리터럴 240ms까지 남고(연출이 잘리지 않음) 270ms 안에 사라진다(NavStage 스펙과 같은 허용 창)', () => {
 		const { p } = setup();
 		p.begin('/stocks', 'in-menu');
 		vi.advanceTimersByTime(300);
@@ -124,10 +124,10 @@ describe('보임·문구 단계', () => {
 		p.finish();
 		vi.advanceTimersByTime(240);
 		expect(p.state).toMatchObject({ phase: 'done', visible: true, active: true });
-		vi.advanceTimersByTime(160);
+		vi.advanceTimersByTime(30);
 		expect(p.state).toEqual(IDLE_STATE);
 		expect(FINISH_HOLD_MS).toBeGreaterThanOrEqual(240);
-		expect(FINISH_HOLD_MS).toBeLessThanOrEqual(400);
+		expect(FINISH_HOLD_MS).toBeLessThanOrEqual(270);
 	});
 });
 
