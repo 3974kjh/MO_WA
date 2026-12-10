@@ -80,7 +80,11 @@ export async function listConfirmedPrincipleChecks(
 		.not('reviewed_at', 'is', null)
 		.gte('entry_date', sinceDate);
 	q = withOwnerFilter(q, ownerId);
-	const { data, error } = await q.order('id', { ascending: true }).limit(PRINCIPLE_STATS_CAP + 1);
+	const { data, error } = await q
+		// 상한에 걸려도 '최근 것 먼저'가 되게 날짜 순 + id로 고정(R1 Nit 7)
+		.order('entry_date', { ascending: false })
+		.order('id', { ascending: true })
+		.limit(PRINCIPLE_STATS_CAP + 1);
 	if (error)
 		return isReviewSchemaMissing(error)
 			? { data: [], error: null, missing: true, truncated: false }

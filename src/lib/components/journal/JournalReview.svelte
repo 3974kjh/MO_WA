@@ -12,6 +12,7 @@
 		PRINCIPLE_CHECK_VALUES,
 		PRINCIPLE_CLAUSE_IDS,
 		REVIEW_MD_MAX,
+		kstDay,
 		reviewState,
 		type JournalReview,
 		type PrincipleCheckValue,
@@ -76,7 +77,7 @@
 	async function save() {
 		if (saving) return;
 		if (len > REVIEW_MD_MAX) {
-			msg = `복기는 ${REVIEW_MD_MAX.toLocaleString('ko-KR')}자까지 쓸 수 있어요.`;
+			msg = `복기는 ${REVIEW_MD_MAX.toLocaleString('ko-KR')}자까지 쓸 수 있어요(지금 ${len.toLocaleString('ko-KR')}자).`;
 			msgBad = true;
 			return;
 		}
@@ -133,7 +134,7 @@
 	{:else}
 		<p class="state" data-testid="review-state">
 			{#if status === 'done' && saved?.reviewed_at}
-				확정 · {dotDate(saved.reviewed_at.slice(0, 10))}
+				확정 · {dotDate(kstDay(saved.reviewed_at))}
 			{:else if status === 'draft'}
 				{saved?.by_bot ? '봇 초안' : '초안'} · 확인 전 — 고쳐서 저장하면 확정돼요
 			{:else}
@@ -145,12 +146,11 @@
 			id="rv-md-{id}"
 			class="md"
 			rows="4"
-			maxlength={REVIEW_MD_MAX}
 			placeholder="무엇이 계획대로였고 무엇이 달랐는지"
 			bind:value={md}
 			aria-describedby="rv-len-{id}"
 		></textarea>
-		<p class="len" id="rv-len-{id}">
+		<p class="len" class:over={len > REVIEW_MD_MAX} id="rv-len-{id}">
 			{len.toLocaleString('ko-KR')} / {REVIEW_MD_MAX.toLocaleString('ko-KR')}자
 		</p>
 
@@ -232,6 +232,10 @@
 		text-align: right;
 		font-variant-numeric: tabular-nums;
 	}
+	.len.over {
+		color: var(--color-text);
+		font-weight: 700;
+	}
 	.lbl {
 		font-size: var(--text-sm);
 		font-weight: 700;
@@ -286,6 +290,7 @@
 		font-variant-numeric: tabular-nums;
 	}
 	.seg {
+		margin-left: auto;
 		display: inline-flex;
 		border: 1px solid var(--color-line-strong);
 		border-radius: var(--radius-full);

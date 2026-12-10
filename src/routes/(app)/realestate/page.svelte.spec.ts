@@ -1039,17 +1039,41 @@ describe('B6 이월 Nit(B7): 탭 줄·지연 탭', () => {
 		const mapLink = [...document.querySelectorAll('.subnav a')].find(
 			(a) => a.textContent === '지도'
 		) as HTMLAnchorElement;
+		const seen = performance.getEntriesByType('resource').length;
 		mapLink.focus();
 		await vi.waitFor(() =>
 			expect(
 				performance.getEntriesByType('resource').some((e) => /MapTab\.svelte/.test(e.name))
 			).toBe(true)
 		);
+		// 이번 포커스로 새로 생긴 요청만 본다(앞선 테스트가 남긴 항목과 섞이지 않게)
 		expect(
 			performance
 				.getEntriesByType('resource')
+				.slice(seen)
 				.some((e) => /oapi\.map\.naver|openapi\.map/.test(e.name))
 		).toBe(false);
+		r.unmount();
+	});
+
+	it('R1 Nit 8: 가능 표시의 계산 시점은 "예상 · n일 전 예산 탭 계산"처럼 구분자 앞뒤에 공백이 있다', async () => {
+		localStorage.setItem(
+			'mowa.re.budget.can.v1',
+			JSON.stringify({
+				at: Date.now() - 2 * 86_400_000,
+				ids: ['00000000-0000-4000-8000-000000000001']
+			})
+		);
+		const r = render(Page, { data: data({ query: { tab: 'watch', c: null } }) });
+		await vi.waitFor(() =>
+			expect(document.querySelector('[data-testid="budget-can-age"]')).not.toBeNull()
+		);
+		const t = document
+			.querySelector('[data-testid="budget-can"]')!
+			.textContent!.replace(/\s+/g, ' ');
+		expect(t).toContain('예상 · ');
+		expect(t).toMatch(/예상 · \d+일 전 예산 탭 계산/);
+		localStorage.removeItem('mowa.re.budget.can.v1');
 		r.unmount();
 	});
 });

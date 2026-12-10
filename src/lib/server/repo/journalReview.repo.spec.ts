@@ -2,6 +2,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { describe, expect, it } from 'vitest';
 import { forUser } from './client';
+import { updateJournalEntry } from './journal.repo';
 import {
 	getJournalReviewRow,
 	isReviewSchemaMissing,
@@ -91,7 +92,7 @@ describe('B7 journalReview.repo', () => {
 		const q = requests[0];
 		expect(q.params.get('reviewed_at')).toBe('not.is.null');
 		expect(q.params.get('entry_date')).toBe('gte.2026-09-11');
-		expect(q.params.get('order')).toBe('id.asc');
+		expect(q.params.get('order')).toBe('entry_date.desc,id.asc');
 		expect(q.params.get('limit')).toBe(String(PRINCIPLE_STATS_CAP + 1));
 		expect(q.params.get('owner_id')).toBe(`eq.${OWNER}`);
 	});
@@ -109,5 +110,24 @@ describe('B7 journalReview.repo', () => {
 		).toBe(true);
 		const l = await listConfirmedPrincipleChecks(repo, '2026-09-11');
 		expect([l.missing, l.error]).toEqual([true, null]);
+	});
+
+	it('R1 M-1: 봇 복기 쓰기(unconfirmedOnly)는 같은 문장에 reviewed_at is null을 건다, 0행이면 data null(오류 아님)', async () => {
+		const { repo, requests } = stub({ status: 200, body: null });
+		const r = await updateJournalEntry(repo, ID, { review_md: '초안' } as never, {
+			unconfirmedOnly: true
+		});
+		expect(r.error).toBeNull();
+		expect(r.data).toBeNull();
+		const q = requests[0];
+		expect(q.method).toBe('PATCH');
+		expect(q.params.get('reviewed_at')).toBe('is.null');
+		expect(q.params.get('id')).toBe(`eq.${ID}`);
+		expect(q.params.get('owner_id')).toBe(`eq.${OWNER}`);
+	});
+	it('R1 M-1: 복기를 건드리지 않는 수정에는 reviewed_at 조건이 없다(마이그레이션 전에도 그대로 동작)', async () => {
+		const { repo, requests } = stub({ status: 200, body: { id: ID } });
+		await updateJournalEntry(repo, ID, { title: 't' } as never);
+		expect(requests[0].params.has('reviewed_at')).toBe(false);
 	});
 });

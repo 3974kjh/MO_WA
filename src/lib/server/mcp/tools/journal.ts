@@ -385,7 +385,20 @@ function throwReviewAware(err: unknown, cols: Obj): never {
 			)
 		]);
 	}
+	// DB 가드(트리거)가 막은 경우도 같은 규칙·코드로 알린다
+	const msg = (err as { message?: unknown } | null)?.message;
+	if (typeof msg === 'string' && msg.includes('[R-PERM-19]')) throw confirmedConflict();
 	throwMappedDbError(err);
+}
+
+function confirmedConflict(): McpToolError {
+	return new McpToolError('CONFLICT', [
+		issue(
+			'R-PERM-19',
+			'The user already confirmed this review; bots cannot change review_md / principle_checks',
+			'patch'
+		)
+	]);
 }
 
 async function loadInstruments(repo: RepoClient): Promise<InstrumentRow[]> {
@@ -551,15 +564,8 @@ export async function updateJournalEntryHandler(
 	const touched = new Set(Object.keys(patch).filter((k) => patch[k] !== undefined));
 	// B7 Q7: 사용자가 확정한 복기(reviewed_at)는 봇이 바꾸지 못한다
 	const reviewedAt = (row as JournalEntryRow & { reviewed_at?: string | null }).reviewed_at;
-	if (REVIEW_KEYS.some((k) => touched.has(k)) && reviewedAt) {
-		throw new McpToolError('CONFLICT', [
-			issue(
-				'R-PERM-19',
-				'The user already confirmed this review; bots cannot change review_md / principle_checks',
-				'patch'
-			)
-		]);
-	}
+	const touchesReview = REVIEW_KEYS.some((k) => touched.has(k));
+	if (touchesReview && reviewedAt) throw confirmedConflict();
 	const cols = validateFields(c, patch, touched);
 	const tickers = touched.has('tickers') ? stringList(c, patch, 'tickers') : undefined;
 	const tags = touched.has('tags') ? stringList(c, patch, 'tags') : undefined;
@@ -621,9 +627,15 @@ export async function updateJournalEntryHandler(
 		]);
 	}
 
-	const result = await updateJournalEntry(repo, id, cols as Partial<JournalEntryRow>);
+	// M-1: 위에서 읽은 뒤 사용자가 확정했을 수 있다 → 쓰기 자체에 reviewed_at is null 조건(0행이면 CONFLICT)
+	const result = await updateJournalEntry(repo, id, cols as Partial<JournalEntryRow>, {
+		unconfirmedOnly: touchesReview
+	});
 	if (result.error) throwReviewAware(result.error, cols);
-	if (!result.data) throw new Error('updateJournalEntry returned no row');
+	if (!result.data) {
+		if (touchesReview) throw confirmedConflict();
+		throw new Error('updateJournalEntry returned no row');
+	}
 
 	const warnings = [...c.warnings];
 	if (tradeTouched && (merged.kind === 'buy' || merged.kind === 'sell')) {
@@ -646,6 +658,15 @@ export async function archiveJournalEntryHandler(
 	const repo = requireRepo(input.repo);
 	const row = await loadOwnRow(repo, ctx, id, 'archive');
 	if (!row.archived_at) {
+		// 사용자가 확정한 복기가 있는 일지는 봇이 보관(=원칙 통계에서 빠짐)하지 못한다(DB 가드도 막는다)
+		if ((row as JournalEntryRow & { reviewed_at?: string | null }).reviewed_at)
+			throw new McpToolError('CONFLICT', [
+				issue(
+					'R-PERM-19',
+					'The user confirmed a review on this entry; bots cannot archive it',
+					'id'
+				)
+			]);
 		const result = await archiveJournalEntry(repo, id);
 		if (result.error) throwMappedDbError(result.error);
 	}
@@ -689,7 +710,9 @@ const entryFields = {
 			`B7 복기 초안(결과·배운 점, ≤${REVIEW_MD_MAX}자). 봇이 쓴 복기는 사용자가 앱에서 확정하기 전까지 '초안'이다(reviewed_at은 서버·사용자만). 사용자가 확정한 뒤에는 바꿀 수 없다(R-PERM-19)`
 		),
 	principle_checks: z
-		// 키·값은 핸들러가 검사한다(R-VAL-J11·R-PERM-19로 알아볼 수 있게 — zod enum이면 SDK 일반 오류가 된다)
+		// 키·값은 핸들러가 검사한다(R-VAL-J11·R-PERM-19로 알아볼 수 있게 — zod enum이면 SDK 일반 오류가 된다).
+		// 참고: __proto__·constructor·prototype 키는 MCP 공용 문(tool-gate의 sanitizeIdentityFields)이 모든 도구에서
+		// 먼저 조용히 버린다(프로토타입 오염 방지, 의도된 공통 동작) — 이 도구가 거부할 수 있는 입력이 아니다. 웹 경로는 거부(R-VAL-J11).
 		.record(z.string(), z.string())
 		.nullable()
 		.optional()

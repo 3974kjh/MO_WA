@@ -1,7 +1,7 @@
 /** B7 복기·원칙 체크 화면(client). fetch는 가짜(운영 DB·네트워크 없음). */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import JournalReview from './JournalReview.svelte';
 
 const ID = '11111111-1111-4111-8111-111111111111';
@@ -119,5 +119,40 @@ describe('B7 JournalReview', () => {
 		await wait(() => expect(text()).toContain('준비 중이에요'));
 		expect((document.querySelector('textarea') as HTMLTextAreaElement).value).toBe('메모');
 		r.unmount();
+	});
+
+	it('R1 L-1: 확정 날짜는 KST 기준(UTC 전날 22:30 = 07:30 KST → 그날)', async () => {
+		vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+			res({ ok: true, review: review({ review_md: 'x', reviewed_at: '2026-12-09T22:30:00Z' }) })
+		);
+		const r = render(JournalReview, { id: ID });
+		await wait(() => expect(text()).toContain('확정 · 2026.12.10'));
+		r.unmount();
+	});
+
+	it('R1 Nit 6: textarea는 UTF-16 maxlength 없이 코드포인트 4,000자까지(이모지 포함) 쓸 수 있다', async () => {
+		vi.spyOn(globalThis, 'fetch').mockResolvedValue(res({ ok: true, review: review() }));
+		const r = render(JournalReview, { id: ID });
+		await wait(() => expect(document.querySelector('textarea')).not.toBeNull());
+		const ta = document.querySelector('textarea') as HTMLTextAreaElement;
+		expect(ta.hasAttribute('maxlength')).toBe(false);
+		ta.value = '😀'.repeat(3000);
+		ta.dispatchEvent(new Event('input', { bubbles: true }));
+		await wait(() => expect(text()).toContain('3,000 / 4,000자'));
+		expect(ta.value.length).toBe(6000);
+		r.unmount();
+	});
+
+	it('R1 Nit 5: 390에서도 모든 조항 줄의 선택 버튼이 같은 오른쪽 끝에 정렬된다', async () => {
+		await page.viewport(390, 800);
+		vi.spyOn(globalThis, 'fetch').mockResolvedValue(res({ ok: true, review: review() }));
+		const r = render(JournalReview, { id: ID });
+		await wait(() => expect(document.querySelectorAll('li[data-clause]')).toHaveLength(7));
+		const rights = [...document.querySelectorAll('li[data-clause] .seg')].map((e) =>
+			Math.round(e.getBoundingClientRect().right)
+		);
+		expect(new Set(rights).size).toBe(1);
+		r.unmount();
+		await page.viewport(1280, 800);
 	});
 });

@@ -1,10 +1,7 @@
 import type { JournalEntryRow } from '$lib/types/mowa.contract';
 import { archiveRow, restoreRow } from './archive';
 import { serverCreateStamps, stripClientIdentity, type RepoClient } from './client';
-import {
-	clientRefConflictFromInsertError,
-	resolveClientRefConflict
-} from './clientRef';
+import { clientRefConflictFromInsertError, resolveClientRefConflict } from './clientRef';
 import { fromRepo } from './db';
 import { requireOwnerId, withOwnerFilter } from './owner';
 import { JOURNAL_PATCHABLE, pickPatchable } from './patch';
@@ -51,12 +48,19 @@ export async function createJournalEntry(
 export async function updateJournalEntry(
 	repo: RepoClient,
 	id: string,
-	patch: Partial<JournalEntryRow>
+	patch: Partial<JournalEntryRow>,
+	opts: { unconfirmedOnly?: boolean } = {}
 ): Promise<{ data: JournalEntryRow | null; error: Error | null }> {
 	const ownerId = requireOwnerId(repo);
 	const safe = pickPatchable(patch as Record<string, unknown>, JOURNAL_PATCHABLE);
 	let q = fromRepo(repo, 'journal_entries').update(safe).eq('id', id);
 	q = withOwnerFilter(q, ownerId);
+	// B7 M-1: 봇이 복기 칸을 쓸 때는 '확정 안 됨'을 쓰기와 같은 문장(WHERE)에서 확인한다 — 확인과 쓰기 사이에
+	// 사용자가 확정해도 0행이 되어 덮어쓰지 않는다(호출자가 CONFLICT R-PERM-19로 바꾼다).
+	if (opts.unconfirmedOnly) {
+		const { data, error } = await q.is('reviewed_at', null).select('*').maybeSingle();
+		return { data: (data as JournalEntryRow | null) ?? null, error: error as Error | null };
+	}
 	const { data, error } = await q.select('*').single();
 	return { data: (data as JournalEntryRow | null) ?? null, error: error as Error | null };
 }

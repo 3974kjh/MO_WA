@@ -18,7 +18,10 @@ const db = vi.hoisted(() => ({
 	archivedIds: [] as string[],
 	positionWrites: [] as string[],
 	/** B7: 다음 쓰기를 이 오류로 실패시킨다(마이그레이션 전 흉내) */
-	writeError: null as null | { code: string; message: string }
+	writeError: null as null | { code: string; message: string },
+	/** R1 M-1: 봇이 읽은 뒤 쓰기 전에 사용자가 확정한 경우를 흉내(쓰기 직전에 reviewed_at을 찍는다) */
+	confirmBeforeWrite: false,
+	lastUpdateOpts: null as null | { unconfirmedOnly?: boolean }
 }));
 
 vi.mock('$lib/server/repo', () => {
@@ -50,10 +53,19 @@ vi.mock('$lib/server/repo', () => {
 			db.journal.push(row);
 			return ok(row);
 		},
-		updateJournalEntry: async (_r: unknown, id: string, patch: Row) => {
+		updateJournalEntry: async (
+			_r: unknown,
+			id: string,
+			patch: Row,
+			opts?: { unconfirmedOnly?: boolean }
+		) => {
 			if (db.writeError) return { data: null, error: db.writeError };
-			db.updated.push({ id, patch });
+			db.lastUpdateOpts = opts ?? null;
 			const row = db.journal.find((r) => r.id === id);
+			if (db.confirmBeforeWrite && row) row.reviewed_at = '2026-12-10T00:00:00Z';
+			// 실제 repo: unconfirmedOnly면 WHERE reviewed_at is null — 이미 확정됐으면 0행(data null)
+			if (opts?.unconfirmedOnly && row?.reviewed_at) return ok(null);
+			db.updated.push({ id, patch });
 			if (row) Object.assign(row, patch);
 			return ok(row ?? null);
 		},
@@ -151,6 +163,8 @@ beforeEach(() => {
 	db.archivedIds = [];
 	db.positionWrites = [];
 	db.writeError = null;
+	db.confirmBeforeWrite = false;
+	db.lastUpdateOpts = null;
 	db.instruments = [
 		{ id: INSTR_ID, ticker: '005930', name: '삼성전자', market: 'KRX', archived_at: null },
 		{
@@ -626,6 +640,66 @@ describe('B7 복기 초안(review_md · principle_checks, Q7)', () => {
 			const res = await h.call('update_journal_entry', { id, patch: { review_md: 'x' } });
 			expect(ruleIds(res)).toEqual(['R-PERM-01']);
 		}
+	});
+
+	it('R1 M-1: 읽은 뒤 사용자가 확정하면 쓰기가 0행이 되어 CONFLICT R-PERM-19(덮어쓰지 않음)', async () => {
+		const h = await harness();
+		await h.call('add_journal_entry', thoughtArgs());
+		db.confirmBeforeWrite = true;
+		const res = await h.call('update_journal_entry', {
+			id: 'je-1',
+			patch: { review_md: '봇이 덮음', principle_checks: { 'TR-12-STOP-LINE': 'na' } }
+		});
+		expect(errorOf(res).code).toBe('CONFLICT');
+		expect(ruleIds(res)).toEqual(['R-PERM-19']);
+		expect(db.lastUpdateOpts).toEqual({ unconfirmedOnly: true });
+		expect(db.updated).toHaveLength(0);
+	});
+
+	it('R1 M-1: 복기 칸을 건드리지 않는 수정에는 확정 조건을 걸지 않는다(제목·메모는 확정 뒤에도 됨)', async () => {
+		const h = await harness();
+		await h.call('add_journal_entry', thoughtArgs());
+		dataOf(await h.call('update_journal_entry', { id: 'je-1', patch: { title: '새 제목' } }));
+		expect(db.lastUpdateOpts).toEqual({ unconfirmedOnly: false });
+	});
+
+	it('R1 M-1: DB 가드(트리거)가 막으면 같은 CONFLICT R-PERM-19', async () => {
+		const h = await harness();
+		await h.call('add_journal_entry', thoughtArgs());
+		db.writeError = {
+			code: '42501',
+			message: '[R-PERM-19] review already confirmed by the user'
+		};
+		const res = await h.call('update_journal_entry', { id: 'je-1', patch: { review_md: 'x' } });
+		expect(errorOf(res).code).toBe('CONFLICT');
+		expect(ruleIds(res)).toEqual(['R-PERM-19']);
+	});
+
+	it('R1 Nit 3: 사용자가 확정한 복기가 있는 일지는 봇이 보관하지 못한다(통계에서 빠지지 않게)', async () => {
+		db.journal = [
+			{
+				id: 'je-c',
+				source_bot_id: BOT_ID,
+				archived_at: null,
+				kind: 'thought',
+				tickers: [],
+				reviewed_at: '2026-12-09T00:00:00Z'
+			}
+		];
+		const h = await harness();
+		const res = await h.call('archive_journal_entry', { id: 'je-c' });
+		expect(errorOf(res).code).toBe('CONFLICT');
+		expect(ruleIds(res)).toEqual(['R-PERM-19']);
+		expect(db.archivedIds).toHaveLength(0);
+	});
+
+	it('R1 Nit 2: 모르는 키가 아주 많아도 issue 하나·작은 응답(허용 목록은 한 번만)', async () => {
+		const h = await harness();
+		const many = Object.fromEntries(Array.from({ length: 5000 }, (_, i) => [`k${i}`, 'kept']));
+		const res = await h.call('add_journal_entry', thoughtArgs({ principle_checks: many }));
+		expect(ruleIds(res)).toEqual(['R-VAL-J11']);
+		expect(JSON.stringify(res).length).toBeLessThan(4000);
+		expect(db.created).toHaveLength(0);
 	});
 
 	it('마이그레이션 전(칸 없음)에 복기 칸을 보내면 500이 아니라 VALIDATION R-SYS-01로 안내', async () => {

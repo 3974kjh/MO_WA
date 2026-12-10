@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	checkPrincipleChecks,
+	kstDay,
 	checkReviewMd,
 	countBreaks,
 	PRINCIPLE_CLAUSE_IDS,
@@ -72,5 +73,28 @@ describe('B7 복기 검사', () => {
 		expect(n['TR-09-NO-MERGE']).toBe(1);
 		expect(n['TR-08-PLAN-FIELDS']).toBe(0);
 		expect(toJournalReview({ id: 'a', source_bot_id: '' }).by_bot).toBe(false);
+	});
+
+	it('R1 Nit 2: 키가 조항 수보다 많으면 issue 하나, 응답은 작다(허용 목록은 한 번)', () => {
+		const many = Object.fromEntries(Array.from({ length: 5000 }, (_, i) => [`k${i}`, 'kept']));
+		const r = checkPrincipleChecks(many, 'bot');
+		expect(!r.ok && r.issues).toHaveLength(1);
+		expect(JSON.stringify(r).length).toBeLessThan(1000);
+		// 조항 수 이하의 모르는 키: 허용 목록은 첫 issue에만
+		const few = checkPrincipleChecks({ a: 'kept', b: 'kept', c: 'kept' }, 'user');
+		expect(!few.ok && few.issues.filter((i) => i.message.includes('allowed:'))).toHaveLength(1);
+	});
+	it('R1 Nit 1: __proto__·constructor 키(own)는 모르는 조항으로 거부', () => {
+		for (const raw of ['{"__proto__":"kept"}', '{"constructor":"kept"}', '{"toString":"kept"}']) {
+			const r = checkPrincipleChecks(JSON.parse(raw), 'user');
+			expect(!r.ok && r.issues[0].rule, raw).toBe('R-VAL-J11');
+		}
+	});
+	it('R1 L-1: 확정 시각은 KST 날짜로(UTC 15시 이후는 다음 날)', () => {
+		expect(kstDay('2026-12-09T22:30:00Z')).toBe('2026-12-10'); // 07:30 KST
+		expect(kstDay('2026-12-09T14:59:59Z')).toBe('2026-12-09');
+		expect(kstDay('2026-12-09T15:00:00+00:00')).toBe('2026-12-10');
+		expect(kstDay('2026-12-10T00:30:00+09:00')).toBe('2026-12-10');
+		expect(kstDay('garbage-date')).toBe('garbage-da');
 	});
 });

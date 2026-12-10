@@ -265,11 +265,9 @@
 							</dl>
 							{#if it.priceAsOf}<p class="asof">{it.priceAsOf} 기준</p>{/if}
 							{#if canIds.has(it.id)}<p class="asof can" data-testid="budget-can">
-									내 예산으로 지금 가능 · 가정 기반 · 예상{#if canAge}<span
+									내 예산으로 지금 가능 · 가정 기반 · 예상 {#if canAge}<span
 											class="can-age"
-											data-testid="budget-can-age"
-										>
-											· {canAge}</span
+											data-testid="budget-can-age">· {canAge}</span
 										>{/if}
 								</p>{/if}
 							{#if it.gone}<p class="asof gnote">{it.goneNote}</p>{/if}

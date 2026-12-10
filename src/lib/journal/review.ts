@@ -39,12 +39,25 @@ export function checkPrincipleChecks(
 			ok: false,
 			issues: [{ rule: 'R-VAL-J11', message: `${field} must be an object`, field }]
 		};
+	// R1 Nit 2: 키가 아주 많은 요청은 하나의 issue로 끝낸다(issue마다 허용 목록을 싣던 1.2MB 응답 방지)
+	const entries = Object.entries(raw as Record<string, unknown>);
+	if (entries.length > PRINCIPLE_CLAUSE_IDS.length)
+		return {
+			ok: false,
+			issues: [
+				{
+					rule: 'R-VAL-J11',
+					message: `${field} has ${entries.length} keys; at most ${PRINCIPLE_CLAUSE_IDS.length} allowed (allowed: ${PRINCIPLE_CLAUSE_IDS.join(', ')})`,
+					field
+				}
+			]
+		};
 	const issues: ReviewIssue[] = [];
-	for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+	for (const [k, v] of entries) {
 		if (!isClause(k))
 			issues.push({
 				rule: 'R-VAL-J11',
-				message: `unknown principle clause '${k.slice(0, 40)}' (allowed: ${PRINCIPLE_CLAUSE_IDS.join(', ')})`,
+				message: `unknown principle clause '${k.slice(0, 40)}'${issues.length === 0 ? ` (allowed: ${PRINCIPLE_CLAUSE_IDS.join(', ')})` : ''}`,
 				field: `${field}.${k.slice(0, 40)}`
 			});
 		else if (!isValue(v))
@@ -100,6 +113,14 @@ export function readPrincipleChecks(raw: unknown): PrincipleChecks {
 		if (isValue(v)) out[id] = v;
 	}
 	return out;
+}
+
+/** 복기 확정 시각(UTC ISO) → KST 날짜 'YYYY-MM-DD'(R1 L-1: UTC 날짜로 자르면 00~09시 KST가 전날로 보임) */
+export function kstDay(iso: string): string {
+	const t = Date.parse(iso);
+	return Number.isNaN(t)
+		? iso.slice(0, 10)
+		: new Date(t + 9 * 3_600_000).toISOString().slice(0, 10);
 }
 
 export type ReviewState = 'none' | 'draft' | 'done';
