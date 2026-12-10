@@ -22,7 +22,7 @@
 
 	let {
 		open,
-		onclose,
+		onclose: onclosed,
 		variant = 'bottom',
 		title,
 		backLabel = '목록으로',
@@ -52,6 +52,17 @@
 	} = $props();
 
 	const uid = $props.id();
+	/** 닫기 요청 순간의 시트·스크림 모습(끌린 자리 등). 닫힘 복제가 여기서 이어 닫는다(onDestroy 땐 DOM이 이미 떼어져 읽을 수 없다) */
+	let lastLook: { transform: string; translate: string; opacity: string }[] | null = null;
+	function onclose() {
+		if (rootEl) {
+			lastLook = [...rootEl.querySelectorAll<HTMLElement>('.sheet, .scrim')].map((e) => {
+				const c = getComputedStyle(e);
+				return { transform: c.transform, translate: c.translate, opacity: c.opacity };
+			});
+		}
+		onclosed();
+	}
 	let panel = $state<HTMLDivElement>();
 	let scrimEl = $state<HTMLDivElement>();
 	let bodyEl = $state<HTMLDivElement>();
@@ -88,7 +99,7 @@
 		};
 		tick().then(focusFirst);
 		// 포커스가 시트 밖에 남아 있어도 Esc로 닫히게. 맨 위 시트만 처리(겹친 시트를 한 번에 닫지 않음).
-		const reg = registerOpenSheet(onclose);
+		const reg = registerOpenSheet(() => onclose());
 		stackEntry = reg.entry;
 		return () => {
 			reg.unregister();
@@ -217,6 +228,11 @@
 			!(globalThis as { __mwSheetGhost?: boolean }).__mwSheetGhost
 		)
 			return;
+		// B16(t572) 닫기 모션 한 번만: 복제는 '지금 보이는 모습'에서 이어서 닫는다.
+		//  - 끌어 닫은 뒤에는 시트가 끌린 자리(translateY n px)에 있다. 예전엔 복제가 열린 자리(0)에서 다시 내려와 한 번 더 닫는 것처럼 보였다.
+		//  - 복제를 .open 으로 붙이면 @starting-style(투명 + 24px 아래)에서 시작해 진짜 시트가 사라진 뒤 복제가 투명하게 떠올랐다.
+		//  그래서 복제는 .open 없이 붙이고(시작 스타일 없음), 진짜 시트의 현재 transform·translate·opacity를 전환 없이 먼저 입힌 뒤 풀어 닫힘 값으로 간다.
+		const realParts = lastLook ?? [];
 		const g = root.cloneNode(true) as HTMLElement;
 		g.setAttribute('inert', '');
 		g.classList.add('sheet-ghost');
@@ -227,12 +243,26 @@
 			}
 		}
 		g.setAttribute('aria-hidden', 'true');
+		for (const e of g.querySelectorAll('.open')) e.classList.remove('open');
+		const parts = [...g.querySelectorAll<HTMLElement>('.sheet, .scrim')];
+		parts.forEach((e, i) => {
+			const r = realParts[i];
+			if (!r) return;
+			e.style.transition = 'none';
+			e.style.transform = r.transform;
+			e.style.translate = r.translate;
+			e.style.opacity = r.opacity;
+			e.style.visibility = 'visible';
+		});
 		document.body.appendChild(g);
 		const from = root.querySelector('.sheet-body');
 		const to = g.querySelector('.sheet-body');
 		if (from && to) to.scrollTop = from.scrollTop;
 		void g.offsetWidth;
-		for (const e of g.querySelectorAll('.open')) e.classList.remove('open');
+		for (const e of parts) {
+			for (const k of ['transition', 'transform', 'translate', 'opacity', 'visibility'])
+				e.style.removeProperty(k);
+		}
 		setTimeout(() => g.remove(), 260);
 	});
 
