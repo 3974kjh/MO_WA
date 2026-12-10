@@ -55,7 +55,14 @@ export type SanitizeIdentityResult = {
 	args: Record<string, unknown>;
 	identityMismatch: boolean;
 	ruleIds: string[];
+	/**
+	 * B8: 버린 위험 키(__proto__·constructor·prototype)의 경로('patch.principle_checks.constructor').
+	 * 공통 동작(조용히 버림)은 그대로이고, 기록만 해서 원하는 도구가 거부할 수 있게 한다(최대 DROPPED_KEYS_MAX개).
+	 */
+	droppedKeys: string[];
 };
+
+export const DROPPED_KEYS_MAX = 20;
 
 export function botProposalIdentity(ctx: Pick<McpContext, 'botClientId'>): {
 	proposed_by: string;
@@ -118,10 +125,11 @@ export function sanitizeIdentityFields(
 	ctx: Pick<McpContext, 'ownerId' | 'botClientId'>
 ): SanitizeIdentityResult {
 	let identityMismatch = false;
+	const droppedKeys: string[] = [];
 
-	const walk = (value: unknown): unknown => {
+	const walk = (value: unknown, path = ''): unknown => {
 		if (Array.isArray(value)) {
-			return value.map((item) => walk(item));
+			return value.map((item, i) => walk(item, path ? `${path}.${i}` : String(i)));
 		}
 		if (typeof value !== 'object' || value === null) {
 			return value;
@@ -129,7 +137,10 @@ export function sanitizeIdentityFields(
 		const obj = value as Record<string, unknown>;
 		const out: Record<string, unknown> = Object.create(null);
 		for (const [key, child] of Object.entries(obj)) {
-			if (DANGEROUS_KEYS.has(key)) continue;
+			if (DANGEROUS_KEYS.has(key)) {
+				if (droppedKeys.length < DROPPED_KEYS_MAX) droppedKeys.push(path ? `${path}.${key}` : key);
+				continue;
+			}
 			if (isIdentityKey(key)) {
 				const canonical = toSnakeLower(key);
 				const expected = expectedForCanonical(canonical, ctx);
@@ -138,7 +149,7 @@ export function sanitizeIdentityFields(
 				}
 				continue;
 			}
-			out[key] = walk(child);
+			out[key] = walk(child, path ? `${path}.${key}` : key);
 		}
 		return out;
 	};
@@ -147,6 +158,7 @@ export function sanitizeIdentityFields(
 	return {
 		args: stripped,
 		identityMismatch,
-		ruleIds: identityMismatch ? ['R-PERM-03'] : []
+		ruleIds: identityMismatch ? ['R-PERM-03'] : [],
+		droppedKeys
 	};
 }

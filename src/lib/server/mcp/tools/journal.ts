@@ -391,6 +391,28 @@ function throwReviewAware(err: unknown, cols: Obj): never {
 	throwMappedDbError(err);
 }
 
+/**
+ * B8: MCP 공용 문(sanitizeIdentityFields)은 __proto__·constructor·prototype 키를 모든 도구에서 조용히 버린다.
+ * principle_checks 안에서 버려졌다면 그대로 두면 '{}'로 기존 초안 체크를 지우게 되므로, 웹 경로처럼 R-VAL-J11로 거부한다.
+ * (다른 칸·다른 도구의 동작은 바꾸지 않는다.)
+ */
+function rejectDroppedClauseKeys(dropped: readonly string[] | undefined, prefix: string): void {
+	const hits = (dropped ?? []).filter((p) => p.startsWith(`${prefix}.`));
+	if (hits.length === 0) return;
+	throw new McpToolError(
+		'VALIDATION',
+		hits
+			.slice(0, 3)
+			.map((p) =>
+				issue(
+					'R-VAL-J11',
+					`unknown principle clause '${p.slice(prefix.length + 1, prefix.length + 41)}' (allowed: ${PRINCIPLE_CLAUSE_IDS.join(', ')})`,
+					p
+				)
+			)
+	);
+}
+
 function confirmedConflict(): McpToolError {
 	return new McpToolError('CONFLICT', [
 		issue(
@@ -448,6 +470,7 @@ async function loadOwnRow(
 
 export async function addJournalEntryHandler(input: ToolHandlerInput): Promise<ToolHandlerOutcome> {
 	const { ctx, args } = input;
+	rejectDroppedClauseKeys(input.droppedKeys, 'principle_checks');
 	const repo = requireRepo(input.repo);
 	const mode = validationMode(ctx);
 	const c = new IssueCollector();
@@ -533,6 +556,7 @@ export async function updateJournalEntryHandler(
 	input: ToolHandlerInput
 ): Promise<ToolHandlerOutcome> {
 	const { ctx, args } = input;
+	rejectDroppedClauseKeys(input.droppedKeys, 'patch.principle_checks');
 	const id = requireId(args);
 	const repo = requireRepo(input.repo);
 	const mode = validationMode(ctx);
@@ -668,7 +692,12 @@ export async function archiveJournalEntryHandler(
 				)
 			]);
 		const result = await archiveJournalEntry(repo, id);
-		if (result.error) throwMappedDbError(result.error);
+		if (result.error) {
+			// R1-2: 확인 뒤 사용자가 확정해 DB 가드가 막은 경우도 핸들러 검사와 같은 CONFLICT로
+			const msg = (result.error as { message?: unknown }).message;
+			if (typeof msg === 'string' && msg.includes('[R-PERM-19]')) throw confirmedConflict();
+			throwMappedDbError(result.error);
+		}
 	}
 	return {
 		data: { id, archived: true },
@@ -710,10 +739,10 @@ const entryFields = {
 			`B7 복기 초안(결과·배운 점, ≤${REVIEW_MD_MAX}자). 봇이 쓴 복기는 사용자가 앱에서 확정하기 전까지 '초안'이다(reviewed_at은 서버·사용자만). 사용자가 확정한 뒤에는 바꿀 수 없다(R-PERM-19)`
 		),
 	principle_checks: z
-		// 키·값은 핸들러가 검사한다(R-VAL-J11·R-PERM-19로 알아볼 수 있게 — zod enum이면 SDK 일반 오류가 된다).
-		// 참고: __proto__·constructor·prototype 키는 MCP 공용 문(tool-gate의 sanitizeIdentityFields)이 모든 도구에서
-		// 먼저 조용히 버린다(프로토타입 오염 방지, 의도된 공통 동작) — 이 도구가 거부할 수 있는 입력이 아니다. 웹 경로는 거부(R-VAL-J11).
-		.record(z.string(), z.string())
+		// 키·값은 핸들러가 검사한다(R-VAL-J11·R-PERM-19). B8: z.record는 '__proto__' 키를 조용히 지워 공용 문까지
+		// 닿지 않으므로(지워진 줄도 모름) unknown으로 받고, 문서용 JSON 스키마 모양만 meta로 적는다.
+		.unknown()
+		.meta({ type: 'object', additionalProperties: { type: 'string', enum: ['kept', 'na'] } })
 		.nullable()
 		.optional()
 		.describe(

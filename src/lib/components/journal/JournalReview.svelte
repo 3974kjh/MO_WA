@@ -34,6 +34,13 @@
 	const url = $derived(resolve('/(app)/journal/[id]/review', { id }));
 	const status = $derived(saved ? reviewState(saved) : 'none');
 	const len = $derived([...md].length);
+	/** 길이를 넘긴 채 저장을 눌렀는지(안내는 len에서 바로 계산) */
+	let lenNotice = $state(false);
+	const overText = $derived(
+		lenNotice && len > REVIEW_MD_MAX
+			? `복기는 ${REVIEW_MD_MAX.toLocaleString('ko-KR')}자까지 쓸 수 있어요(지금 ${len.toLocaleString('ko-KR')}자).`
+			: ''
+	);
 	const dirty = $derived(
 		!!saved &&
 			(md.trim() !== (saved.review_md ?? '') ||
@@ -77,10 +84,12 @@
 	async function save() {
 		if (saving) return;
 		if (len > REVIEW_MD_MAX) {
-			msg = `복기는 ${REVIEW_MD_MAX.toLocaleString('ko-KR')}자까지 쓸 수 있어요(지금 ${len.toLocaleString('ko-KR')}자).`;
-			msgBad = true;
+			// R1-1: 길이 안내는 저장 때 한 번 찍지 않고 지금 길이로 계산해 보인다(줄이면 사라지고 숫자도 따라간다)
+			lenNotice = true;
+			msg = '';
 			return;
 		}
+		lenNotice = false;
 		saving = true;
 		msg = '';
 		try {
@@ -188,7 +197,15 @@
 				onclick={() => void save()}
 				data-testid="review-save">{saving ? '저장 중…' : '복기 저장'}</button
 			>
-			<p class="msg" class:bad={msgBad} role="status" aria-live="polite">{msg}</p>
+			<p
+				class="msg"
+				class:bad={overText ? true : msgBad}
+				role="status"
+				aria-live="polite"
+				data-testid="review-msg"
+			>
+				{overText || msg}
+			</p>
 		</div>
 	{/if}
 </div>

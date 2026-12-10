@@ -155,4 +155,25 @@ describe('B7 JournalReview', () => {
 		r.unmount();
 		await page.viewport(1280, 800);
 	});
+
+	it('R1-1: 4,000자를 넘긴 채 저장하면 안내, 글을 줄이면 안내가 사라지고 숫자는 지금 길이를 따른다', async () => {
+		const f = vi.spyOn(globalThis, 'fetch').mockResolvedValue(res({ ok: true, review: review() }));
+		const r = render(JournalReview, { id: ID });
+		await wait(() => expect(document.querySelector('textarea')).not.toBeNull());
+		const ta = document.querySelector('textarea') as HTMLTextAreaElement;
+		const msg = () => document.querySelector('[data-testid="review-msg"]')!.textContent!.trim();
+		const type = (v: string) => {
+			ta.value = v;
+			ta.dispatchEvent(new Event('input', { bubbles: true }));
+		};
+		type('a'.repeat(4001));
+		await userEvent.click(document.querySelector('[data-testid="review-save"]')!);
+		await wait(() => expect(msg()).toContain('지금 4,001자'));
+		type('a'.repeat(5000));
+		await wait(() => expect(msg()).toContain('지금 5,000자'));
+		type('a'.repeat(3999));
+		await wait(() => expect(msg()).toBe(''));
+		expect(f).toHaveBeenCalledTimes(1); // 처음 읽기만, 넘친 저장은 보내지 않음
+		r.unmount();
+	});
 });

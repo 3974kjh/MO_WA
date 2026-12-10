@@ -236,11 +236,12 @@ Registered tools: **44** (must match `ALL_MCP_TOOL_NAMES`).
       "anyOf": [
         {
           "type": "object",
-          "propertyNames": {
-            "type": "string"
-          },
           "additionalProperties": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "kept",
+              "na"
+            ]
           }
         },
         {
@@ -2193,11 +2194,12 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
           "anyOf": [
             {
               "type": "object",
-              "propertyNames": {
-                "type": "string"
-              },
               "additionalProperties": {
-                "type": "string"
+                "type": "string",
+                "enum": [
+                  "kept",
+                  "na"
+                ]
               }
             },
             {

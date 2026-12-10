@@ -21,7 +21,9 @@ const db = vi.hoisted(() => ({
 	writeError: null as null | { code: string; message: string },
 	/** R1 M-1: 봇이 읽은 뒤 쓰기 전에 사용자가 확정한 경우를 흉내(쓰기 직전에 reviewed_at을 찍는다) */
 	confirmBeforeWrite: false,
-	lastUpdateOpts: null as null | { unconfirmedOnly?: boolean }
+	lastUpdateOpts: null as null | { unconfirmedOnly?: boolean },
+	/** B8: 다음 보관을 이 오류로 실패시킨다(DB 가드 흉내) */
+	archiveError: null as null | { code: string; message: string }
 }));
 
 vi.mock('$lib/server/repo', () => {
@@ -70,6 +72,7 @@ vi.mock('$lib/server/repo', () => {
 			return ok(row ?? null);
 		},
 		archiveJournalEntry: async (_r: unknown, id: string) => {
+			if (db.archiveError) return { error: db.archiveError };
 			db.archivedIds.push(id);
 			const row = db.journal.find((r) => r.id === id);
 			if (row) row.archived_at = '2026-11-21T00:00:00Z';
@@ -165,6 +168,7 @@ beforeEach(() => {
 	db.writeError = null;
 	db.confirmBeforeWrite = false;
 	db.lastUpdateOpts = null;
+	db.archiveError = null;
 	db.instruments = [
 		{ id: INSTR_ID, ticker: '005930', name: '삼성전자', market: 'KRX', archived_at: null },
 		{
@@ -719,5 +723,104 @@ describe('B7 복기 초안(review_md · principle_checks, Q7)', () => {
 		dataOf(await h.call('add_journal_entry', thoughtArgs()));
 		expect(db.created[0]).not.toHaveProperty('review_md');
 		expect(db.created[0]).not.toHaveProperty('principle_checks');
+	});
+});
+
+describe('B8 위험 키·보관 경쟁', () => {
+	const draftRow = () => ({
+		id: 'je-d',
+		source_bot_id: BOT_ID,
+		archived_at: null,
+		kind: 'thought',
+		tickers: [],
+		review_md: '초안',
+		reviewed_at: null,
+		principle_checks: { 'TR-12-STOP-LINE': 'kept' }
+	});
+
+	it('update: principle_checks에 __proto__·constructor·prototype만 보내면 R-VAL-J11, 기존 초안 체크는 그대로', async () => {
+		for (const raw of [
+			'{"constructor":"kept"}',
+			'{"__proto__":"kept"}',
+			'{"prototype":"na"}',
+			'{"constructor":"kept","TR-09-NO-MERGE":"kept"}'
+		]) {
+			db.journal = [draftRow()];
+			db.updated = [];
+			const h = await harness();
+			const res = await h.call('update_journal_entry', {
+				id: 'je-d',
+				patch: { principle_checks: JSON.parse(raw) }
+			});
+			expect(errorOf(res).code, raw).toBe('VALIDATION');
+			expect(ruleIds(res), raw).toEqual(['R-VAL-J11']);
+			expect(db.updated, raw).toHaveLength(0);
+			expect(db.journal[0].principle_checks).toEqual({ 'TR-12-STOP-LINE': 'kept' });
+		}
+	});
+
+	it('add: principle_checks 안의 위험 키도 R-VAL-J11(저장 없음)', async () => {
+		const h = await harness();
+		const res = await h.call(
+			'add_journal_entry',
+			thoughtArgs({ principle_checks: JSON.parse('{"constructor":"kept"}') })
+		);
+		expect(ruleIds(res)).toEqual(['R-VAL-J11']);
+		expect(errorOf(res).errors[0].message).toContain("'constructor'");
+		expect(db.created).toHaveLength(0);
+	});
+
+	it('principle_checks 밖의 위험 키는 예전처럼 조용히 버리고 진행(다른 칸·다른 도구 동작 그대로)', async () => {
+		const h = await harness();
+		dataOf(
+			await h.call('add_journal_entry', { ...thoughtArgs(), ...JSON.parse('{"constructor":"x"}') })
+		);
+		expect(db.created).toHaveLength(1);
+		expect(db.created[0]).not.toHaveProperty('constructor');
+	});
+
+	it('빈 {}를 직접 보내면 예전처럼 비운다(문서화된 동작) — 위험 키가 섞인 경우만 막는다', async () => {
+		db.journal = [draftRow()];
+		const h = await harness();
+		dataOf(await h.call('update_journal_entry', { id: 'je-d', patch: { principle_checks: {} } }));
+		expect(db.updated[0].patch).toEqual({ principle_checks: {} });
+	});
+
+	it('R1-2: 보관 중 DB 가드가 [R-PERM-19]로 막으면 VALIDATION이 아니라 CONFLICT R-PERM-19', async () => {
+		db.journal = [draftRow()];
+		db.archiveError = {
+			code: '42501',
+			message: '[R-PERM-19] bots cannot archive an entry with a confirmed review'
+		};
+		const h = await harness();
+		const res = await h.call('archive_journal_entry', { id: 'je-d' });
+		expect(errorOf(res).code).toBe('CONFLICT');
+		expect(ruleIds(res)).toEqual(['R-PERM-19']);
+	});
+
+	it('실제 입력 스키마(zod)를 거쳐도 __proto__ 키가 살아 남아 공용 문에서 기록·거부된다(z.record처럼 몰래 지우지 않음)', async () => {
+		const { registerJournalTools } = await import('./journal');
+		const { z } = await import('zod');
+		type Shape = Parameters<typeof z.object>[0];
+		const schemas = new Map<string, unknown>();
+		registerJournalTools({
+			server: {
+				registerTool: (name: string, config: { inputSchema: unknown }) =>
+					schemas.set(name, config.inputSchema)
+			} as never,
+			ctx: createStubMcpContext({ scopes: ALL_SCOPES, botClientId: BOT_ID }),
+			repo: {} as never,
+			recorder: createAuditRecorder({
+				sink: createMemoryAuditSink(),
+				waitUntil: createImmediateWaitUntil()
+			}),
+			metaBase: {}
+		});
+		const shape = schemas.get('update_journal_entry') as Shape | import('zod').ZodType;
+		const schema = shape instanceof z.ZodType ? shape : z.object(shape as Shape);
+		const parsed = schema.parse(
+			JSON.parse('{"id":"je-d","patch":{"principle_checks":{"__proto__":"kept"}}}')
+		) as { patch: { principle_checks: object } };
+		expect(Object.keys(parsed.patch.principle_checks)).toEqual(['__proto__']);
 	});
 });
