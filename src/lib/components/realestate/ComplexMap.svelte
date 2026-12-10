@@ -158,9 +158,13 @@
 	let outRetry = 0;
 	/** 마지막 자동 팬 시각 — 팬 직후에는 핀 DOM이 아직 옛 자리라(SDK가 다음 그리기에 옮김) 다시 재면 두 번 민다 */
 	let lastPanAt = -Infinity;
-	/** 시트에서는 시세 선을 한 줄로 접고(B10 L-2) 그 줄만큼 본문 최소 높이를 올린다. 줄을 뺐으면(L-4) 원래 최소 */
+	/** 시트에서는 시세 선을 한 줄로 접고(B10 L-2) 그 줄만큼 본문 최소 높이를 올린다. 낮은 지도에서는 그 줄을 뺀다(L-4) */
 	const sparkOn = $derived(spark && !(docked && dockSparkOff));
-	const dockBodyMin = $derived(sparkOn ? DOCK_BODY_MIN_SPARK : DOCK_BODY_MIN);
+	/**
+	 * 줄을 뺀 뒤에도 상한은 줄 기준(158)으로 둔다(B15): 상한은 max-height라 시트는 내용만큼 줄어든다. 120으로 다시 재면
+	 * 긴 본문에서 상한이 38px 내려가 줄을 빼고도 스크롤이 남았다(1280×560–640 대역, B14 리뷰 W4를 시험하다 찾음)
+	 */
+	const dockBodyMin = $derived(spark ? DOCK_BODY_MIN_SPARK : DOCK_BODY_MIN);
 	/** 머리 행에 점수·둘째 줄을 올린 모양(시트 또는 F4-2 앵커 카드) */
 	const headUp = $derived(docked || compact);
 	/** 카드 본문 스크롤 영역(F3-1): 넘치면 tabindex=0, 아래에 더 있으면 24px 페이드 */
@@ -736,6 +740,8 @@
 		docked = false;
 		dockLinkIn = false;
 		dockSparkOff = false;
+		foldMapH = 0;
+		foldSeq++; // 앞 시트의 늦은 줄 다시 재기는 취소
 		compact = false;
 		fullM = null;
 		coverRetry = 0;
@@ -795,8 +801,10 @@
 			return;
 		}
 		placeCardNow();
-		if (docked) dockPan();
-		else panAndPlace(); // 민 뒤 자리로(시트로 바뀌면 그 흐름이 다시 놓는다)
+		if (docked) {
+			dockPan();
+			void refoldSpark(); // 낮아지면 시세 줄을 빼고, 다시 커지면 넣는다(B14 리뷰 L-1·I-4)
+		} else panAndPlace(); // 민 뒤 자리로(시트로 바뀌면 그 흐름이 다시 놓는다)
 	}
 
 	/**
@@ -1086,21 +1094,46 @@
 					placeCardNow();
 				}
 				// 그래도 본문에 시세 줄이 안 들어가면(낮은 지도, L-4) 줄을 빼고 원래 최소 높이로 다시
-				if (
-					docked &&
-					spark &&
-					!dockSparkOff &&
-					bdEl &&
-					dockSparkFold(bdEl.scrollHeight - bdEl.clientHeight, bdEl.clientHeight)
-				) {
-					dockSparkOff = true;
-					await tick();
-					placeCardNow();
-				}
+				await foldSparkIfShort();
 				dockPan();
 				revealDock();
 			})
 		);
+	}
+	const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
+	/** 시세 줄을 뺀 때의 지도 높이 — 지도가 이보다 커지면 다시 넣어 본다(B14 리뷰 I-4) */
+	let foldMapH = 0;
+	let foldSeq = 0;
+	/**
+	 * 시트 본문에 시세 줄이 안 들어가면 뺀다(L-4). 상한(--dock-max)이 DOM에 반영된 뒤 잰다 — tick 뒤 한 프레임
+	 * (B14 리뷰 L-1: 동작 줄이기에서 상한이 걸리기 전 높이를 재 760–830에서 접히지 않던 것)
+	 */
+	async function foldSparkIfShort() {
+		await tick();
+		await nextFrame();
+		if (
+			docked &&
+			spark &&
+			!dockSparkOff &&
+			bdEl &&
+			dockSparkFold(bdEl.scrollHeight - bdEl.clientHeight, bdEl.clientHeight)
+		) {
+			dockSparkOff = true;
+			foldMapH = box.clientHeight;
+			// 상한은 그대로(줄 기준)라 다시 놓을 것 없이 그려진 높이만 기다린다 — 시트는 아래에 붙어 있고 핀은 뒤의 dockPan이 민다
+			await tick();
+		}
+	}
+	/** 시트가 떠 있는 채 지도 크기가 바뀌면: 커졌으면 뺀 줄을 다시 넣어 보고, 줄어 안 들어가면 뺀다(한 번 — 되풀이 없음) */
+	async function refoldSpark() {
+		if (!docked || !spark) return;
+		const seq = ++foldSeq;
+		if (dockSparkOff) {
+			if (box.clientHeight <= foldMapH) return;
+			dockSparkOff = false;
+		}
+		await foldSparkIfShort();
+		if (seq === foldSeq && docked) dockPan();
 	}
 	/** 시트의 고정 부분 높이(머리·둘째 줄·하단·여백·테두리) = 시트 높이 − 본문 칸 높이(L-1) */
 	function dockChrome() {

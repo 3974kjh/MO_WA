@@ -73,7 +73,13 @@ describe('ComplexHistory', () => {
 		const { container } = render(ComplexHistory, { id: nextId() });
 		await ready(container);
 		expect(container.querySelector('.c.down')!.textContent).toContain('\u22121,000만');
-		expect(container.querySelector('.c.flat')!.textContent).toContain('변동 없음');
+		const flat = container.querySelector('.c.flat')!;
+		expect(flat.textContent).toContain('변동 없음');
+		// 보합은 보이는 글자가 이미 "변동 없음"이라 스크린리더용 말을 덧붙이지 않는다(한 번만 읽힘, B14 리뷰 N4b)
+		expect(flat.querySelector('.sr-only')).toBeNull();
+		expect(flat.textContent!.match(/변동 없음/g)).toHaveLength(1);
+		// 오르내림은 색만으로 전하지 않도록 스크린리더용 말이 붙는다
+		expect(container.querySelector('.c.down .sr-only')).not.toBeNull();
 	});
 
 	it('기록 1일: 점 하나 · 선 없음 · 변화 줄 없음', async () => {

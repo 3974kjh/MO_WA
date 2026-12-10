@@ -473,6 +473,9 @@ describe('카드 자리·자동 이동(PC)', () => {
 		expect(dockSparkFold(39, 200)).toBe(true);
 		expect(dockSparkFold(40, 200)).toBe(false);
 		expect(dockSparkFold(80, 11)).toBe(true);
+		// 경계(B14 리뷰 F3): 본문이 딱 120이면 눌린 것이 아니다 · 119면 눌림
+		expect(dockSparkFold(50, 120)).toBe(false);
+		expect(dockSparkFold(50, 119)).toBe(true);
 		const dot = { tear: false, pinH: 0 };
 		const m = { w: 415, h: 468 };
 		// 카운터·컨트롤이 없으면: 시트 위 남은 영역 8 … 468 − 34 − 257 = 177의 가운데로(세로만)

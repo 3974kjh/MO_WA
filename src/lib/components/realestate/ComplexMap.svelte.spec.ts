@@ -3,7 +3,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
-import { page } from 'vitest/browser';
+import { cdp, page } from 'vitest/browser';
 import { flushSync } from 'svelte';
 import { MapLoadError, type NaverLoader } from '$lib/maps/naverLoader';
 import type { LocatedItem } from '$lib/maps/points';
@@ -968,6 +968,87 @@ describe('ComplexMap 카드 본문·하단·도킹(디자이너 F3)', () => {
 		expect(low.dock).toBe(true);
 		expect(low.spark).toBe(false);
 		vi.restoreAllMocks();
+	});
+	it('B14 리뷰 L-1·L-3(W3·W4)·I-4: 동작 줄이기에서도 접고, 접은 뒤에도 상한은 줄 기준(스크롤이 남지 않게), 지도가 커지면 줄을 돌려놓고, 닫았다 열면 새로 정한다', async () => {
+		vi.spyOn(globalThis, 'fetch').mockImplementation(
+			async () =>
+				new Response(
+					JSON.stringify({
+						points: [
+							{ d: '2026-12-01', med: 58000, askMin: null, askMax: null },
+							{ d: '2026-12-09', med: 59600, askMin: null, askMax: null }
+						],
+						capped: false
+					}),
+					{ status: 200, headers: { 'content-type': 'application/json' } }
+				)
+		);
+		const settle = async () => {
+			await new Promise((r) => setTimeout(r, 400));
+			await frames();
+			flushSync();
+		};
+		const state = (t: Awaited<ReturnType<typeof mountSized>>) => {
+			const card = t.host.querySelector('[data-testid="complex-card"]') as HTMLElement;
+			const bd = card.querySelector('.bd') as HTMLElement;
+			return {
+				dock: card.classList.contains('dock'),
+				spark: card.querySelector('[data-testid="spark-slot"]') != null,
+				over: bd.scrollHeight - bd.clientHeight
+			};
+		};
+		const resize = async (t: Awaited<ReturnType<typeof mountSized>>, h: number) => {
+			for (const el of [t.host, t.bx]) el.style.height = `${h}px`;
+			await settle();
+			await settle();
+		};
+		const session = cdp();
+		try {
+			for (const reduce of [true, false]) {
+				await session.send('Emulation.setEmulatedMedia', {
+					features: [{ name: 'prefers-reduced-motion', value: reduce ? 'reduce' : 'no-preference' }]
+				});
+				expect(matchMedia('(prefers-reduced-motion: reduce)').matches).toBe(reduce);
+				const t = await mountSized(380, 430, fakeSdk(), 126.567, { spark: true });
+				await settle();
+				expect(state(t), `reduce=${reduce} 430`).toEqual({ dock: true, spark: false, over: 0 });
+				// I-4: 지도가 커지면 줄을 다시 넣는다 · 다시 낮아지면 뺀다
+				await resize(t, 540);
+				expect(state(t), `reduce=${reduce} grow 540`).toEqual({ dock: true, spark: true, over: 0 });
+				await resize(t, 430);
+				expect(state(t), `reduce=${reduce} shrink 430`).toEqual({
+					dock: true,
+					spark: false,
+					over: 0
+				});
+				// W3: 닫는 동안 지도가 커져도, 다시 열면 앞 시트의 '뺌'이 남지 않는다
+				await t.r.rerender({ selectedId: null });
+				await settle();
+				for (const el of [t.host, t.bx]) el.style.height = '540px';
+				await settle();
+				await t.r.rerender({ selectedId: 'east' });
+				await settle();
+				await settle();
+				expect(state(t), `reduce=${reduce} reopen 540`).toEqual({
+					dock: true,
+					spark: true,
+					over: 0
+				});
+				t.r.unmount();
+			}
+			// W4: 긴 본문 — 줄을 뺀 뒤 상한을 120 기준으로 다시 재면 38px 내려가 스크롤이 남는다(뺀 보람이 없다). 상한은 줄 기준 그대로
+			for (const h of [560, 600, 640]) {
+				const t = await mountSized(380, h, fakeSdk(), 126.567, { spark: true, extra: LONG_BODY });
+				await settle();
+				const st = state(t);
+				expect(st.dock, `long ${h}`).toBe(true);
+				if (!st.spark) expect(st.over, `long ${h}: 줄을 뺐으면 스크롤 없이`).toBe(0);
+				t.r.unmount();
+			}
+		} finally {
+			await session.send('Emulation.setEmulatedMedia', { features: [] });
+			vi.restoreAllMocks();
+		}
 	});
 	it('Nit-1·Info-1: 지도 크기가 바뀌면 넘침(탭 정지·페이드)을 다시 재고 카드를 다시 놓는다(한 번 — 되풀이 없음)', async () => {
 		const sdk = fakeSdk();

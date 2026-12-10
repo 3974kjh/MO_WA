@@ -144,17 +144,17 @@
 </section>
 
 <style>
-	/* 고정 높이: 어떤 상태에서도 같다(카드 높이 계산이 흔들리지 않게) */
+	/* 고정 높이: 어떤 상태에서도 같다(카드 높이 계산이 흔들리지 않게). 위 간격 10px은 ComplexInfo의 .skw가 준다(자리와 같게, B14 리뷰 L-2) */
 	.sp {
 		box-sizing: border-box;
 		height: 88px;
-		margin: 10px 0 0;
+		margin: 0;
 		padding: 8px 0 0;
 		border-top: 1px solid var(--color-line);
 		overflow: hidden;
 	}
 	/* 접힌 한 줄(B10 L-2): 칸 28px = 위 테두리 1 + 위 7px + 한 줄 20px(B13 리뷰 Nit-8: 테두리 1px만큼 넘치던 것).
-	   위 간격 10px은 그대로라 블록 38px(SPARK_COMPACT_BLOCK) */
+	   위 간격 10px(.skw)은 그대로라 블록 38px(SPARK_COMPACT_BLOCK) */
 	.sp.compact {
 		height: 28px;
 		padding-top: 7px;

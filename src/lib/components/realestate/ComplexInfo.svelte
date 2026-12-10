@@ -192,6 +192,10 @@
 		font-size: var(--text-xs);
 		color: var(--color-subtle);
 	}
+	/* 시세 칸 위 간격은 자리(LazyBlock)와 다 그린 칸이 같도록 바깥 칸에 둔다(B14 리뷰 L-2: 조각이 붙을 때 아래가 10px 밀리던 것) */
+	.skw {
+		margin-top: 10px;
+	}
 	.hw {
 		margin-top: 14px;
 	}

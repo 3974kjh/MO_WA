@@ -257,6 +257,45 @@ describe('ComplexInfo spark 켜기', () => {
 		release();
 	});
 
+	it('B14 리뷰 L-2: 칸 조각이 붙어도(자리 → 불러오는 중 → 다 그림) 시세 칸과 그 아래 줄의 위치가 그대로다(위 간격 10px 포함)', async () => {
+		let release!: () => void;
+		const gate = new Promise<void>((r) => (release = r));
+		vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+			await gate;
+			return ok([pt('2026-12-01', 58000), pt('2026-12-09', 59000)]);
+		});
+		for (const compact of [true, false]) {
+			const { container, unmount } = render(ComplexInfo, {
+				item: { ...info, id: nextId() },
+				spark: true,
+				sparkCompact: compact
+			});
+			const slot = container.querySelector('[data-testid="spark-slot"]') as HTMLElement;
+			const below = () => (slot.nextElementSibling as HTMLElement).getBoundingClientRect().top;
+			const prev = () =>
+				(slot.previousElementSibling as HTMLElement).getBoundingClientRect().bottom;
+			expect(slot.querySelector('.slot')).not.toBeNull();
+			const at = {
+				top: slot.getBoundingClientRect().top,
+				below: below(),
+				gap: slot.getBoundingClientRect().top - prev()
+			};
+			expect(Math.round(at.gap)).toBe(10);
+			await vi.waitFor(() =>
+				expect(slot.querySelector('[data-testid="complex-spark"]')).not.toBeNull()
+			);
+			expect(slot.getBoundingClientRect().top).toBe(at.top);
+			expect(below()).toBe(at.below);
+			if (!compact) {
+				release();
+				await vi.waitFor(() => expect(slot.querySelector('path.ln')).not.toBeNull());
+				expect(slot.getBoundingClientRect().top).toBe(at.top);
+				expect(below()).toBe(at.below);
+			}
+			unmount();
+		}
+	});
+
 	it('큰 차트(history)와 같은 단지를 나란히 열어도 요청은 한 번', async () => {
 		const spy = vi
 			.spyOn(globalThis, 'fetch')
