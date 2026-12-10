@@ -47,6 +47,23 @@ describe('NavOverlay', () => {
 		expect(cs.map((c) => c.animationDelay)).toEqual(['0s', '0.14s', '0.28s', '0.42s']);
 	});
 
+	// B9 리뷰 Nit-2: 물결이 레이아웃 속성(height 등)을 애니메이션해도 통과하던 구멍. 실제로 적용된 keyframes 규칙을 읽어
+	// 모든 키프레임이 transform·opacity만 바꾸는지 고정한다(합성 스레드에서만 도는 속성 = 느린 기기에서도 끊기지 않음).
+	it('B9 Nit-2: 막대 물결 keyframes는 transform과 opacity만 애니메이션한다', () => {
+		render(NavOverlay, { name: '홈', step: 's' });
+		const name = getComputedStyle(bars()[0]!).animationName;
+		expect(name).toContain('ov-wave');
+		const rule = [...document.styleSheets]
+			.flatMap((sheet) => [...sheet.cssRules])
+			.find((r): r is CSSKeyframesRule => r instanceof CSSKeyframesRule && r.name === name);
+		expect(rule, `keyframes ${name}`).toBeDefined();
+		const props = new Set<string>();
+		for (const kf of rule!.cssRules as unknown as CSSKeyframeRule[])
+			for (const p of kf.style) props.add(p);
+		expect([...props].sort()).toEqual(['opacity', 'transform']);
+		expect(rule!.cssRules.length).toBeGreaterThanOrEqual(2);
+	});
+
 	it('B9: 완료(done)여도 물결은 멈추지 않고(튀지 않게) 막대 묶음이 한 번 부푼다', () => {
 		render(NavOverlay, { name: '홈', step: '준비됐어요', done: true });
 		expect(getComputedStyle(document.querySelector('.bars')!).animationName).toContain('ov-pop');

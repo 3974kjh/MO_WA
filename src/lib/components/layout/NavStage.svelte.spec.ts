@@ -33,7 +33,6 @@ import NavStage from './NavStage.svelte';
 import { fakeNav } from './navStage.fixture.svelte';
 import { navCopyFor } from '$lib/nav/navCopy';
 import {
-	FINISH_HOLD_MS,
 	OVERLAY_FADE_MS,
 	OVERLAY_MIN_BEFORE_POP_MS,
 	OVERLAY_POP_MS,
@@ -67,12 +66,15 @@ const looping = (sel: string) =>
 	);
 const step = () => document.querySelector('.step')?.textContent;
 const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
+const FRAME_CAP = 3;
 const advance = async (ms: number) => {
 	await vi.advanceTimersByTimeAsync(ms);
 	flushSync();
 	// B9: 주기 틱(60ms)이 없어져 가짜 시간 사이의 비동기 턴이 줄었다. 표시가 켜졌는데(aria-busy) 지연 로드 NavPanel의
-	// import()가 아직 안 풀렸으면 실제 프레임을 몇 개 기다린다(운영도 받는 동안 표시가 늦을 뿐). rAF는 가짜 타이머 대상이 아니다
-	for (let i = 0; i < 60; i++) {
+	// import()가 아직 안 풀렸으면 실제 프레임을 몇 개 기다린다. rAF는 가짜 타이머 대상이 아니다.
+	// B9 리뷰 Nit-3: 상한은 FRAME_CAP(3)이다. 예전 60프레임은 NavPanel 마운트가 ~20프레임 늦어져도 테스트가 통과해 지연을 가렸다.
+	// beforeAll에서 모듈을 미리 받아 두므로 정상이면 1~2프레임 안에 붙는다.
+	for (let i = 0; i < FRAME_CAP; i++) {
 		const busy = document.querySelector('.stage')?.getAttribute('aria-busy') === 'true';
 		if (!busy || panel() || overlay()) return;
 		await frame();
@@ -442,7 +444,11 @@ describe('NavStage', () => {
 				'nl-fill'
 			);
 			expect(step()).toBe('준비됐어요');
-			await advance(FINISH_HOLD_MS + 20);
+			// B9 리뷰 L-2: 상수 대신 리터럴. 완료 뒤 240ms(차오름 120 + 페이드 120)에도 카드가 DOM에 남고, 270ms 안에 사라진다
+			// (위 advance(10)이 이미 지나갔으므로 230 + 10 = 240)
+			await advance(230);
+			expect(shown()).toBe('card');
+			await advance(30);
 			expect(shown()).toBe('none');
 			expect(scrimEl()).toBeNull();
 			expect(document.querySelector('.stage')!.getAttribute('aria-busy')).toBe('false');
@@ -460,7 +466,10 @@ describe('NavStage', () => {
 			for (let k = 0; k < 2; k++) await new Promise<void>((r) => requestAnimationFrame(() => r()));
 			expect(document.activeElement).toBe(field);
 			fakeNav.complete();
-			await advance(FINISH_HOLD_MS + 20);
+			await advance(240);
+			expect(shown()).toBe('card'); // B9 L-2: 완료 뒤 240ms에도 카드가 남아 있다(250→20 변이 방지)
+			await advance(30);
+			expect(shown()).toBe('none');
 			expect(document.activeElement).toBe(field);
 			expect(field.value).toBe('삼성');
 		});

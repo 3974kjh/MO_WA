@@ -113,6 +113,22 @@ describe('보임·문구 단계', () => {
 		vi.advanceTimersByTime(2);
 		expect(p.state).toEqual(IDLE_STATE);
 	});
+
+	// B9 리뷰 L-2: 위 테스트는 상수를 import해 같이 움직인다(250→20 변이가 살아남음). 리터럴로 고정한다:
+	// 카드의 완료 연출은 차오름 120ms + 두기 + 페이드 120ms라 완료 뒤 240ms에도 카드가 남아 있어야 하고, 너무 오래 남아도 안 된다.
+	it('B9 L-2: 카드는 완료 뒤 리터럴 240ms까지 남고(연출이 잘리지 않음) 400ms 안에 사라진다', () => {
+		const { p } = setup();
+		p.begin('/stocks', 'in-menu');
+		vi.advanceTimersByTime(300);
+		p.received();
+		p.finish();
+		vi.advanceTimersByTime(240);
+		expect(p.state).toMatchObject({ phase: 'done', visible: true, active: true });
+		vi.advanceTimersByTime(160);
+		expect(p.state).toEqual(IDLE_STATE);
+		expect(FINISH_HOLD_MS).toBeGreaterThanOrEqual(240);
+		expect(FINISH_HOLD_MS).toBeLessThanOrEqual(400);
+	});
 });
 
 describe('취소·연속 클릭·정리', () => {
@@ -156,7 +172,8 @@ describe('취소·연속 클릭·정리', () => {
 		p.finish();
 		vi.advanceTimersByTime(100);
 		p.begin('/b', 'in-menu');
-		vi.advanceTimersByTime(FINISH_HOLD_MS);
+		// 이전 이동의 완료 타이머(FINISH_HOLD_MS)가 만료될 때까지(리터럴 250ms)
+		vi.advanceTimersByTime(250);
 		expect(p.state).toMatchObject({ active: true, key: '/b' });
 		p.cancel();
 	});
@@ -228,6 +245,26 @@ describe('오버레이(메뉴 간 이동): 최소 표시 → 완료 연출 → �
 		vi.advanceTimersByTime(OVERLAY_FADE_MS + 1);
 		expect(p.state).toEqual(IDLE_STATE);
 		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	// B9 리뷰 Nit-1: 위 테스트는 하한만 상수로 고정한다(300→600 변이가 살아남음). 뜬 직후 끝난 이동의 타이밍을 리터럴로 고정한다.
+	it('B9 Nit-1: 뜬 직후 끝난 이동은 뜬 지 리터럴 300ms에 done, 이어서 220ms 뒤 leaving, 180ms 뒤 정리(상한)', () => {
+		const { p } = setup();
+		p.begin('/a');
+		vi.advanceTimersByTime(SHOW_DELAY_MS); // 뜬 시각(shownAt)
+		expect(p.state).toMatchObject({ overlay: true, visible: true });
+		p.finish();
+		vi.advanceTimersByTime(299);
+		expect(p.state.phase).toBe('request');
+		vi.advanceTimersByTime(1);
+		expect(p.state).toMatchObject({ phase: 'done', leaving: false });
+		vi.advanceTimersByTime(220);
+		expect(p.state).toMatchObject({ phase: 'done', leaving: true });
+		vi.advanceTimersByTime(180);
+		expect(p.state).toEqual(IDLE_STATE);
+		expect(OVERLAY_MIN_BEFORE_POP_MS).toBe(300);
+		expect(OVERLAY_POP_MS).toBe(220);
+		expect(OVERLAY_FADE_MS).toBe(180);
 	});
 
 	it('오래 걸린 이동은 끝나자마자 완료 연출(최소 시간은 이미 지남)', () => {
