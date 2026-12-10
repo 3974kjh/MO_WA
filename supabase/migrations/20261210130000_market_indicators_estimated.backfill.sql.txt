@@ -8,16 +8,21 @@
 --      (unchanged=0이면 표시된 항목은 모두 실제로 쓴 행의 것이라, 표시 1건 = 쓴 행 1건으로 확정된다. 교정[corrections]으로 쓴 행, 변경 없음으로 넘긴 행이
 --       섞인 호출은 확정할 수 없어 제외한다.)
 -- 위를 만족하지 않는 행은 null로 남는다 → 앱이 예전처럼 메모를 본다(동작 변화 없음). false는 채우지 않는다(근거가 '표시 없음'뿐이라 확정이 아님).
--- 형식이 깨진 R-FEED-36 메모(JSON이 아님)는 건너뛴다(백필이 멈추지 않는다). 그 호출이 usdkrw:날짜 행을 쓴 적이 있으면 그 행은 확정하지 않고 null로 남긴다.
---   (읽을 수 없는 호출이 마지막에 값을 바꿨을 수 있으므로. preview.sql의 skipped_broken_memo_calls / broken_note로 몇 건인지 볼 수 있다.)
+-- 깨진 R-FEED-36 메모(v1 메모로 읽을 수 없는 것: JSON 아님·접두사 다름·feed_id/feed_date 없음)는 건너뛴다(백필이 멈추지 않는다).
+--   그 호출이 usdkrw:날짜 행을 쓴 적이 있으면 그 행은 확정하지 않고 null로 남긴다(읽을 수 없는 호출이 마지막에 값을 바꿨을 수 있으므로).
+--   preview.sql의 skipped_broken_memo_calls / broken_note / [4]로 몇 건·어느 날인지 볼 수 있다.
 -- 필요 조건: PostgreSQL 16 이상(pg_input_is_valid). 더 낮으면 "function pg_input_is_valid does not exist" 오류로 시작 전에 멈춘다(아무것도 안 바뀐다). 먼저 `show server_version_num;` (160000 이상).
 
 with calls as (
   -- 실제로 쓴 성공 피드 호출(R-FEED-30 dry_run=false)의 요약 하나씩. 메모 형식이 아닌 행은 여기서 걸러진다.
-  select a.owner_id,
+  select a.id as audit_id, a.created_at, a.owner_id,
          case when s36.m like '{"v":1,%' and pg_input_is_valid(s36.m, 'jsonb') then s36.m::jsonb end as note,
-         -- 형식이 깨진 메모(JSON 아님): 읽을 수 없어 건너뛴다(백필이 멈추지 않는다). 대신 아래 verdict가 이 호출이 쓴 usdkrw 행을 '확실'로 치지 않는다.
-         (s36.m like '{"v":1,%' and not pg_input_is_valid(s36.m, 'jsonb')) as broken,
+         -- 깨진 메모: R-FEED-36인데 v1 메모로 읽을 수 없는 것 전부(JSON 아님, {"v":1, 로 시작하지 않음, 메시지 없음,
+         --   feed_id·feed_date가 문자열이 아님). 읽을 수 없어 건너뛴다(백필이 멈추지 않는다). 대신 아래 verdict가 이 호출이 쓴 usdkrw 행을 '확실'로 치지 않는다.
+         case when s36.m like '{"v":1,%' and pg_input_is_valid(s36.m, 'jsonb')
+              then not coalesce(jsonb_typeof(s36.m::jsonb -> 'feed_id') = 'string'
+                                and jsonb_typeof(s36.m::jsonb -> 'feed_date') = 'string', false)
+              else true end as broken,
          s30.m as sum30,
          (select coalesce(array_agg(e->>'id' order by e->>'id'), '{}')
             from jsonb_array_elements(a.affected_ids) e
@@ -45,7 +50,7 @@ parsed as (
           and jsonb_path_exists(note, '$.fb[*] ? (@.k == "usdkrw" && @.q == "estimated")')
           and fx_ids = array['usdkrw:' || (note->>'feed_date')]) as sure
     from calls
-   where note is not null
+   where not broken
 ),
 verdict as (
   -- 행마다: 그 행(같은 feed_id로 마지막에 쓰인 값)을 쓴 모든 호출이 '확실'해야 한다. 하나라도 아니면 null로 둔다(메모가 계속 적용).

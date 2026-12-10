@@ -26,7 +26,8 @@
 		"db:migrate": "node scripts/apply-migrations.mjs",
 		"db:local:up": "node scripts/local-stack-up.mjs",
 		"test:db": "node _validate/validate.mjs",
-		"db:lint:local": "node scripts/db-lint-local.mjs"
+		"db:lint:local": "node scripts/db-lint-local.mjs",
+		"db:test:estimated:local": "bash supabase/tests/run-market-estimated-local.sh"
 	},
 	"devDependencies": {
 		"@eslint/compat": "^2.0.4",

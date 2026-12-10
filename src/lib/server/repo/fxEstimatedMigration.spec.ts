@@ -1,4 +1,4 @@
-/** B12(+B13) SQL 파일 모양 고정(DB 없이): 칸 하나 + 낡은 표시 방지 트리거 하나뿐인 마이그레이션, 그것만 지우는 롤백, true만 채우는 백필, 읽기 전용 미리보기. */
+/** B12(+B13·B14) SQL 파일 모양 고정(DB 없이): 칸 하나 + 낡은 표시 방지 트리거 하나뿐인 마이그레이션, 그것만 지우는 롤백, true만 채우는 백필, 읽기 전용 미리보기. */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
@@ -62,7 +62,7 @@ describe('B12 migration files', () => {
 		expect(sql).toContain("mi.source = 'fm:daily-feed'");
 		expect(sql).toContain("a.tool = 'submit_daily_market_feed'");
 	});
-	it('미리보기: 읽기 전용(SELECT뿐)이고, 블록 셋(요약·목록·남는 날) 모두 백필과 같은 calls·parsed·verdict를 쓴다', () => {
+	it('미리보기: 읽기 전용(SELECT뿐)이고, 블록 넷(요약·목록·남는 날·깨진 메모만 있는 날) 모두 백필과 같은 calls·parsed·verdict를 쓴다', () => {
 		const pv = code(read('.preview.sql.txt'));
 		expect(pv).not.toMatch(/\b(update|delete|drop|insert|alter|create|truncate)\b/);
 		const bf = code(read('.backfill.sql.txt'));
@@ -75,7 +75,7 @@ describe('B12 migration files', () => {
 		];
 		const bfBlocks = blocksOf(bf);
 		const blocks = pv.split('with calls as').slice(1);
-		expect(blocks).toHaveLength(3);
+		expect(blocks).toHaveLength(4);
 		for (const b of blocks) expect(blocksOf('with calls as' + b)).toEqual(bfBlocks);
 		expect(bfBlocks.every((x) => x.length > 100)).toBe(true);
 	});
@@ -99,10 +99,13 @@ describe('B12 migration files', () => {
 		expect(bf).toContain(
 			"case when s36.m like '{\"v\":1,%' and pg_input_is_valid(s36.m, 'jsonb') then s36.m::jsonb end as note"
 		);
+		// B14 L-2: v1 메모로 읽을 수 없는 R-FEED-36은 모두 깨진 것(접두사 없음·메시지 없음·feed_id/feed_date 없음 포함)
 		expect(bf).toContain(
-			"(s36.m like '{\"v\":1,%' and not pg_input_is_valid(s36.m, 'jsonb')) as broken"
+			"case when s36.m like '{\"v\":1,%' and pg_input_is_valid(s36.m, 'jsonb') then not coalesce(jsonb_typeof(s36.m::jsonb -> 'feed_id') = 'string' and jsonb_typeof(s36.m::jsonb -> 'feed_date') = 'string', false) else true end as broken"
 		);
-		expect(bf.match(/::jsonb/g)).toHaveLength(1);
+		// 캐스트는 모두 유효성 검사를 통과한 CASE 가지 안에만 있다(note 1 + broken 2)
+		expect(bf.match(/::jsonb/g)).toHaveLength(3);
+		expect(bf).toContain('from calls where not broken )');
 		// 깨진 호출이 그 행을 쓴 적이 있으면 all_sure가 거짓
 		expect(bf).toContain(
 			"(coalesce(bool_and(p.sure), false) and not exists (select 1 from calls c where c.broken and c.owner_id = mi.owner_id and ('usdkrw:' || mi.as_of::text) = any (c.fx_ids))) as all_sure"
@@ -111,6 +114,20 @@ describe('B12 migration files', () => {
 		expect(code(read('.preview.sql.txt'))).toContain(
 			'(select count(*) from calls where broken) as skipped_broken_memo_calls'
 		);
+	});
+	it('B14: 미리보기가 불가능한 feed_date에서 멈추지 않고(L-1), 깨진 메모만 있는 날을 [4]로 나열한다(L-3)', () => {
+		const pv = code(read('.preview.sql.txt'));
+		expect(
+			pv.match(
+				/case when p\.feed_date ~ '\^\[0-9\]\{4\}-\[0-9\]\{2\}-\[0-9\]\{2\}\$' and pg_input_is_valid\(p\.feed_date, 'date'\) then p\.feed_date::date end as as_of/g
+			)
+		).toHaveLength(2);
+		expect(pv).toContain(
+			'only_broken as ( select b.* from broken_days b where not exists (select 1 from parsed p'
+		);
+		expect(pv).toContain('array_agg(distinct o.audit_id order by o.audit_id) as audit_ids');
+		// 소유자 ID는 내보내지 않는다
+		expect(pv.slice(pv.lastIndexOf('select o.as_of'))).not.toContain('owner_id,');
 	});
 	it('B13: 미리보기의 남는 날 이유가 세분된다(ambiguous 하나로 뭉치지 않는다)', () => {
 		const pv = code(read('.preview.sql.txt'));

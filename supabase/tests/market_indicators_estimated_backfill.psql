@@ -1,0 +1,86 @@
+-- B14 백필·미리보기 실행 테스트(SQL 문자열 고정이 아니라 실제 PG에서 돌린다). 로컬 전용(mowa_local_*).
+-- 선행: 마이그레이션 20261210130000 적용. 한 트랜잭션 안에서 시드 → 미리보기 → 백필 → 단언 → ROLLBACK(흔적 없음).
+-- 실행: bash supabase/tests/run-market-estimated-local.sh  (러너가 -v pvout=<임시 파일>을 넘긴다)
+\set ON_ERROR_STOP 1
+\set QUIET 1
+begin;
+insert into auth.users (id, email) values
+  ('99999999-9999-4999-8999-99999999999a', 'bf-a@test'), ('99999999-9999-4999-8999-99999999999b', 'bf-b@test');
+create or replace function pg_temp.expect(p_label text, p_got text, p_want text) returns void language plpgsql as $$
+begin
+  if p_got is distinct from p_want then raise exception 'FAIL %: got % want %', p_label, p_got, p_want; end if;
+  raise notice 'PASS %', p_label;
+end $$;
+create or replace function pg_temp.ow(p text) returns uuid language sql immutable as
+  $$ select case p when 'A' then '99999999-9999-4999-8999-99999999999a'::uuid else '99999999-9999-4999-8999-99999999999b'::uuid end $$;
+-- usdkrw 행
+create or replace function pg_temp.row_(p_ow text, p_day date, p_feed text, p_source text default 'fm:daily-feed') returns void language sql as
+  $$ insert into public.market_indicators (owner_id, as_of, key, value, source, feed_id)
+     values (pg_temp.ow(p_ow), p_day, 'usdkrw', 1400, p_source, p_feed) $$;
+-- 성공 피드 호출(감사 행): 메모 원문 p_memo, 쓴 usdkrw 날짜들 p_days, unchanged 수
+create or replace function pg_temp.call_(p_ow text, p_memo text, p_days text[], p_unchanged int default 0, p_dry boolean default false) returns void language sql as
+  $$ insert into public.mcp_audit_log (owner_id, actor_type, tool, result, warnings, affected_ids)
+     values (pg_temp.ow(p_ow), 'bot', 'submit_daily_market_feed', 'ok',
+       jsonb_build_array(
+         jsonb_build_object('rule', 'R-FEED-30', 'field', 'summary',
+           'message', format('dry_run=%s ok=true insert=1 update=0 unchanged=%s rejected=0 skipped=0 corrections=false', case when p_dry then 'true' else 'false' end, p_unchanged)),
+         jsonb_build_object('rule', 'R-FEED-36', 'field', 'quality', 'message', p_memo)),
+       coalesce((select jsonb_agg(jsonb_build_object('table', 'market_indicators', 'id', 'usdkrw:' || d)) from unnest(p_days) d), '[]'::jsonb)) $$;
+-- v1 메모(서버가 JSON.stringify로 만드는 모양: 공백 없음)
+create or replace function pg_temp.memo(p_day text, p_feed text, p_est int default 1) returns text language sql as
+  $$ select format('{"v":1,"feed_date":%s,"feed_id":%s,"prices":8,"inds":5,"fb":[%s],"notes":[]}',
+       to_json(p_day), to_json(p_feed),
+       coalesce((select string_agg('{"k":"usdkrw","q":"estimated"}', ',') from generate_series(1, p_est)), '')) $$;
+
+select pg_temp.row_('A', '2098-01-01', 'fm-20980101-1'); select pg_temp.call_('A', pg_temp.memo('2098-01-01', 'fm-20980101-1'), array['2098-01-01']);          -- 확실 → true
+select pg_temp.row_('B', '2098-01-01', 'fm-20980101-1'); select pg_temp.call_('B', pg_temp.memo('2098-01-01', 'fm-20980101-1'), array['2098-01-01']);          -- 다른 소유자 같은 feed_id → 각자 true
+select pg_temp.row_('A', '2098-01-02', 'fm-20980102-1'); select pg_temp.call_('A', pg_temp.memo('2098-01-02', 'fm-20980102-1', 0), array['2098-01-02']);       -- 표시 없음 → null
+select pg_temp.row_('A', '2098-01-03', 'fm-20980103-1'); select pg_temp.call_('A', pg_temp.memo('2098-01-03', 'fm-20980103-1'), array['2098-01-03'], 1);       -- unchanged=1 → null
+select pg_temp.row_('A', '2098-01-04', 'fm-20980104-1'); select pg_temp.call_('A', pg_temp.memo('2098-01-04', 'fm-20980104-1', 2), array['2098-01-04']);       -- 표시 2건 → null
+select pg_temp.row_('A', '2098-01-05', 'fm-20980105-1'); select pg_temp.call_('A', pg_temp.memo('2098-01-08', 'fm-20980105-1'), array['2098-01-05']);          -- 교정(다른 날) → null
+select pg_temp.row_('A', '2098-01-06', 'fm-20980106-1', 'manual'); select pg_temp.call_('A', pg_temp.memo('2098-01-06', 'fm-20980106-1'), array['2098-01-06']); -- 사람이 넣은 행 → null
+select pg_temp.row_('A', '2098-01-07', 'fm-20980107-1'); select pg_temp.call_('A', pg_temp.memo('2098-01-07', 'fm-20980107-1'), array['2098-01-07'], 0, true); -- dry_run만 → null
+select pg_temp.row_('A', '2098-01-09', 'fm-20980109-1'); select pg_temp.call_('A', pg_temp.memo('2098-01-09', 'fm-20980109-1'), array['2098-01-09']);
+  select pg_temp.call_('A', pg_temp.memo('2098-01-09', 'fm-20980109-1', 0), array['2098-01-09']);                                                     -- 같은 행, 표시 없는 호출 섞임 → null
+select pg_temp.row_('A', '2098-01-10', 'fm-20980110-1'); select pg_temp.call_('A', pg_temp.memo('2098-01-10', 'fm-20980110-1'), array['2098-01-10']);
+  update public.market_indicators set estimated = false where owner_id = pg_temp.ow('A') and as_of = '2098-01-10';                         -- 이미 false → 덮지 않음
+select pg_temp.row_('A', '2098-01-17', 'fm-20980117-1'); select pg_temp.call_('A', pg_temp.memo('2098-01-17', 'fm-20980117-1'), array['2098-01-16', '2098-01-17']); -- 한 호출이 2행 → null
+-- 깨진 메모(B13 Nit-4, B14 L-2): 같은 행을 쓴 읽을 수 있는 확실한 호출이 있어도 true가 되면 안 된다
+select pg_temp.row_('A', '2098-01-18', 'fm-20980118-1'); select pg_temp.call_('A', pg_temp.memo('2098-01-18', 'fm-20980118-1'), array['2098-01-18']);
+  select pg_temp.call_('A', '{"v":1,broken', array['2098-01-18']);                                                                         -- 잘린 JSON → null
+select pg_temp.row_('A', '2098-01-19', 'fm-20980119-1'); select pg_temp.call_('A', pg_temp.memo('2098-01-19', 'fm-20980119-1'), array['2098-01-19']);
+  select pg_temp.call_('B', '{"v":1,broken', array['2098-01-19']);                                                                         -- 다른 소유자의 깨진 메모 → A는 true
+select pg_temp.row_('A', '2098-01-20', 'fm-20980120-1'); select pg_temp.call_('A', pg_temp.memo('2098-01-20', 'fm-20980120-1'), array['2098-01-20']);
+  select pg_temp.call_('A', 'not json', array['2098-01-20']);                                                                              -- 접두사 없는 쓰레기(L-2) → null
+select pg_temp.row_('A', '2098-01-21', 'fm-20980121-1'); select pg_temp.call_('A', pg_temp.memo('2098-01-21', 'fm-20980121-1'), array['2098-01-21']);
+  select pg_temp.call_('A', '{"v": 1, "feed_date": "2098-01-21"}', array['2098-01-21']);                                                  -- 공백 변형(L-2) → null
+select pg_temp.row_('A', '2098-01-24', 'fm-20980124-1'); select pg_temp.call_('A', pg_temp.memo('2098-01-24', 'fm-20980124-1'), array['2098-01-24']);
+  select pg_temp.call_('A', '{"v":1,"feed_date":"2098-01-24","fb":[]}', array['2098-01-24']);                                              -- feed_id 없는 v1(L-2) → null
+select pg_temp.row_('A', '2098-01-22', 'fm-20980122-1'); select pg_temp.call_('A', pg_temp.memo('2098-13-45', 'fm-20980122-1'), array['2098-01-22']);       -- 불가능한 feed_date(L-1) → null, 미리보기가 멈추지 않음
+select pg_temp.row_('A', '2098-01-23', 'fm-20980123-1'); select pg_temp.call_('A', '{"v":1,"x"', array['2098-01-23']);                             -- 깨진 메모만 있는 날(L-3) → [4]
+
+-- DB에 다른 데이터가 있어도 된다: 단언은 두 테스트 소유자로 한정하고, 건수 비교는 이번 백필이 바꾼 행 수(전후 차이)로 한다.
+\pset tuples_only off
+\pset format unaligned
+\o :pvout
+\ir ../migrations/20261210130000_market_indicators_estimated.preview.sql.txt
+\o
+\pset tuples_only on
+\set will `awk -F'|' 'NR==1{for(i=1;i<=NF;i++)h[$i]=i} NR==2{print $h["backfill_will_set_true"]; exit}' :pvout`
+select count(*) as before from public.market_indicators where key = 'usdkrw' and estimated is true \gset
+\set only_broken `awk -F'|' '/^2098-01-23\|/{print $3}' :pvout`
+select pg_temp.expect('[4] 깨진 메모만 있는 날(2098-01-23) 호출 1건', :'only_broken', '1');
+
+\ir ../migrations/20261210130000_market_indicators_estimated.backfill.sql.txt
+
+select pg_temp.expect('true가 된 날(테스트 소유자)',
+  (select string_agg(case when owner_id = pg_temp.ow('A') then 'A' else 'B' end || ' ' || as_of, ',' order by owner_id, as_of)
+     from public.market_indicators
+    where owner_id in (pg_temp.ow('A'), pg_temp.ow('B')) and estimated is true),
+  'A 2098-01-01,A 2098-01-19,B 2098-01-01');
+select pg_temp.expect('이미 적힌 false는 그대로',
+  (select estimated::text from public.market_indicators where owner_id = pg_temp.ow('A') and as_of = '2098-01-10'), 'false');
+-- 미리보기 backfill_will_set_true = 이번 백필이 바꾼 행 수(백필 전 true 수 :before 를 뺀다)
+select pg_temp.expect('미리보기 예상 = 백필 UPDATE 수',
+  ((select count(*) from public.market_indicators where key = 'usdkrw' and estimated is true) - :before)::text, :'will');
+rollback;

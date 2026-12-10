@@ -55,4 +55,13 @@ select pg_temp.expect('SECURITY DEFINER 아님',
   (select prosecdef::text from pg_proc where proname = 'market_indicators_estimated_guard'), 'false');
 select pg_temp.expect('트리거 정확히 1개',
   (select count(*)::text from pg_trigger where tgname = 'b_market_indicators_estimated_guard' and not tgisinternal), '1');
+-- service_role 직접 실행 권한: 회수 SQL(guard-revoke-service-role.sql) 적용 전에는 Supabase 기본으로 true, 뒤에는 false.
+-- 러너에 --after-revoke를 주면 false를 단언하고, 아니면 지금 값을 알려 주기만 한다.
+\if :{?want_sr}
+select pg_temp.expect('service_role execute (회수 뒤)',
+  has_function_privilege('service_role', 'public.market_indicators_estimated_guard()', 'execute')::text, :'want_sr');
+\else
+select format('INFO service_role execute = %s (회수 SQL 적용 전이면 true가 정상)',
+  has_function_privilege('service_role', 'public.market_indicators_estimated_guard()', 'execute'));
+\endif
 rollback;
