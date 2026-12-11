@@ -256,7 +256,10 @@ describe('login 303 Location — 오픈 리다이렉트 막기 (B17 P1)', () => 
 	});
 	it.each([
 		['?next=%2Fportfolio%3Ftab%3Dx%23y', '/portfolio?tab=x#y'],
-		['?next=/assets', '/assets']
+		['?next=/assets', '/assets'],
+		// B18(B17 L-1): 쿼리의 %25·경로의 ':'는 next를 잃지 않는다
+		['?next=%2Fsearch%3Fq%3D100%2525', '/search?q=100%25'],
+		['?next=%2Fstocks%2FBRK%3AB', '/stocks/BRK:B']
 	])('안전한 %s → 303 %s', async (q, loc) => {
 		await expect(act(q)).rejects.toMatchObject({ status: 303, location: loc });
 		await expect(signedInLoad(q)).rejects.toMatchObject({ status: 303, location: loc });
