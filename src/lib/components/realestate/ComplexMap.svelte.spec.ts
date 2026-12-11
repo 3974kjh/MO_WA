@@ -1077,6 +1077,76 @@ describe('ComplexMap 카드 본문·하단·도킹(디자이너 F3)', () => {
 		expect(card.classList.contains('cmp')).toBe(false);
 		r.unmount();
 	});
+	it('B18(B15-L1): 접힌 채 지도가 조금씩 커질 때(아직 모자람) 시세 줄이 한 프레임도 그려지지 않는다 · 충분히 커지면 돌아온다(최종 배치 동일)', async () => {
+		vi.spyOn(globalThis, 'fetch').mockImplementation(
+			async () =>
+				new Response(
+					JSON.stringify({
+						points: [
+							{ d: '2026-12-01', med: 58000, askMin: null, askMax: null },
+							{ d: '2026-12-09', med: 59600, askMin: null, askMax: null }
+						],
+						capped: false
+					}),
+					{ status: 200, headers: { 'content-type': 'application/json' } }
+				)
+		);
+		const settle = async () => {
+			await new Promise((r) => setTimeout(r, 400));
+			await frames();
+			flushSync();
+		};
+		const session = cdp();
+		try {
+			for (const reduce of [true, false]) {
+				await session.send('Emulation.setEmulatedMedia', {
+					features: [{ name: 'prefers-reduced-motion', value: reduce ? 'reduce' : 'no-preference' }]
+				});
+				const t = await mountSized(380, 430, fakeSdk(), 126.567, { spark: true });
+				await settle();
+				const card = t.host.querySelector('[data-testid="complex-card"]') as HTMLElement;
+				expect(
+					card.querySelector('[data-testid="spark-slot"]'),
+					`reduce=${reduce} 430 접힘`
+				).toBeNull();
+				// 매 프레임(그리기 직전) 시세 칸이 있는지 기록
+				let seen = 0;
+				let on = true;
+				const sample = () => {
+					if (!on) return;
+					if (card.querySelector('[data-testid="spark-slot"]')) seen++;
+					requestAnimationFrame(sample);
+				};
+				requestAnimationFrame(sample);
+				// 430에서 접힘, 약 440부터 들어감(재어 둔 문턱) — 그 아래 1~2px 성장 단계마다 예전엔 한 프레임 깜빡였다
+				for (const h of [431, 432, 434, 436]) {
+					for (const el of [t.host, t.bx]) el.style.height = `${h}px`;
+					await frames();
+					await new Promise((r) => setTimeout(r, 60));
+				}
+				await settle();
+				on = false;
+				expect(seen, `reduce=${reduce}: 모자란 성장 단계에서 시세 줄이 그려진 프레임 수`).toBe(0);
+				expect(card.querySelector('[data-testid="spark-slot"]')).toBeNull();
+				const bd = card.querySelector('.bd') as HTMLElement;
+				expect(bd.scrollHeight - bd.clientHeight).toBe(0);
+				// 충분히 커지면 돌아온다(B15와 같은 최종 배치)
+				for (const el of [t.host, t.bx]) el.style.height = '540px';
+				await settle();
+				await settle();
+				expect(
+					card.querySelector('[data-testid="spark-slot"]'),
+					`reduce=${reduce} 540`
+				).not.toBeNull();
+				expect(bd.scrollHeight - bd.clientHeight).toBe(0);
+				t.r.unmount();
+			}
+		} finally {
+			await session.send('Emulation.setEmulatedMedia', { features: [] });
+			vi.restoreAllMocks();
+		}
+	});
+
 	it('후속 3 리뷰 L-1: 선택 한 번에 같은 pan이 두 번 나가지 않는다 — 머리 모양(F4-2)으로 바뀌는 낮은 지도, reduced-motion·보통 모두', async () => {
 		const origMM = window.matchMedia;
 		let reduced = false;

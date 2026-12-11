@@ -1130,7 +1130,17 @@
 		const seq = ++foldSeq;
 		if (dockSparkOff) {
 			if (box.clientHeight <= foldMapH) return;
+			// B18(B15-L1): 다시 넣어 보는 시험은 그리지 않는다. 크기 변화 경로라 상한은 placeCardNow가 이미 걸었으므로,
+			// 넣고(tick) 같은 작업 안에서 바로 잰 뒤(강제 레이아웃) 아직 안 들어가면 그리기 전에 다시 뺀다 — 한 프레임 깜빡임 없음.
 			dockSparkOff = false;
+			await tick();
+			if (seq !== foldSeq || !docked) return;
+			if (bdEl && dockSparkFold(bdEl.scrollHeight - bdEl.clientHeight, bdEl.clientHeight)) {
+				dockSparkOff = true;
+				foldMapH = box.clientHeight;
+				await tick();
+				return; // 배치는 그대로(줄 기준 상한) — 다시 밀 것 없음
+			}
 		}
 		await foldSparkIfShort();
 		if (seq === foldSeq && docked) dockPan();
