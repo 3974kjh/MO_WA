@@ -11,8 +11,12 @@ import {
 	bindUser,
 	clearAll,
 	freshnessFor,
+	CHANNEL,
+	PING_KEY,
 	handle,
+	io,
 	keyOf,
+	loginTarget,
 	normPage,
 	scopeOf,
 	start,
@@ -33,7 +37,11 @@ const pcKeys = () => Object.keys(sessionStorage).filter((k) => k.startsWith('mow
 const text = async (p: Promise<Response>) => (await p).text();
 
 const startHref = location.href;
+const setSid = (v: string | null) => {
+	document.cookie = v ? `mowa-sid=${v}; path=/` : 'mowa-sid=; path=/; max-age=0';
+};
 beforeEach(() => {
+	setSid('gen1');
 	sessionStorage.clear();
 	nav.navigating.to = null;
 	invalidateAll.mockClear();
@@ -180,7 +188,7 @@ describe('B16-3 pageCache — 키(필터·사용자)', () => {
 			expect(k).not.toContain('example.com');
 			expect(sessionStorage.getItem(k) ?? '').not.toContain('example.com');
 		}
-		expect(keyOf(dataUrl('/stocks'))).toContain(scopeOf(EMAIL) as string);
+		expect(keyOf(dataUrl('/stocks'))).toContain(scopeOf(scopeOf(EMAIL) + '|gen1') as string);
 		expect(scopeOf(EMAIL)).not.toContain('@');
 	});
 
@@ -341,6 +349,192 @@ describe('B16-3 pageCache — 저장소 한계', () => {
 			dataUrl('/principles').href
 		);
 		await whenIdle();
+		expect(pcKeys()).toEqual([]);
+	});
+});
+
+/** M1(pcrb): 다른 탭 로그아웃·사용자 바뀜·세션 만료 — 탭 사이 알림, 세대 표시 확인, 로그인으로 이동. */
+describe('B16-3 M1 — 다른 탭·세션 만료에서 이전 사용자 화면을 다시 보이지 않는다', () => {
+	const seed = async (path = '/assets', v = 'A') => {
+		goingTo(path);
+		await handle((async () => res(body(v))) as never, dataUrl(path).href);
+		await whenIdle();
+	};
+	const otherTab = () => new BroadcastChannel(CHANNEL); // 같은 페이지의 다른 채널 객체 = 다른 탭처럼 메시지를 주고받는다
+
+	it('탭2 로그아웃(세대 표시 쿠키 사라짐) 뒤 탭1 이동은 보관분을 쓰지 않고 네트워크로 간다(서버가 /login으로 보낸다)', async () => {
+		start();
+		await seed();
+		setSid(null); // 탭2가 로그아웃: 같은 출처 쿠키가 지워졌다
+		const native = vi.fn(async () =>
+			res(JSON.stringify({ type: 'redirect', location: '/login?next=%2Fassets' }))
+		);
+		goingTo('/assets');
+		const r = await text(handle(native as never, dataUrl('/assets').href));
+		expect(native).toHaveBeenCalledTimes(1);
+		expect(r).not.toContain('"A"');
+		await whenIdle();
+		expect(pcKeys()).toEqual([]);
+	});
+
+	it('사용자 바뀜(탭2 로그아웃 후 B 로그인 → 세대 값이 바뀜): 탭1은 A 보관분을 버리고 네트워크로 간다', async () => {
+		await seed();
+		setSid('gen2');
+		const native = vi.fn(async () => res(body('B')));
+		goingTo('/assets');
+		expect(await text(handle(native as never, dataUrl('/assets').href))).toBe(body('B'));
+		expect(native).toHaveBeenCalledTimes(1);
+		await whenIdle();
+		expect(pcKeys().length).toBe(1); // 지금은 B 세션 것 하나만
+	});
+
+	it('세대 표시 쿠키가 없으면(확인 불가) 보관을 쓰지도 쌓지도 않는다', async () => {
+		setSid(null);
+		const native = vi.fn(async () => res(body('x')));
+		goingTo('/stocks');
+		await handle(native as never, dataUrl('/stocks').href);
+		await whenIdle();
+		goingTo('/stocks');
+		await handle(native as never, dataUrl('/stocks').href);
+		expect(native).toHaveBeenCalledTimes(2);
+		expect(pcKeys()).toEqual([]);
+	});
+
+	it('BroadcastChannel 알림을 받은 탭은 메모리·sessionStorage를 비우고 bindUser 전까지 replay를 멈춘다', async () => {
+		start();
+		await seed();
+		const tab2 = otherTab();
+		tab2.postMessage('clear');
+		tab2.close();
+		await vi.waitFor(() => expect(pcKeys()).toEqual([]), { timeout: 2000 });
+		const native = vi.fn(async () => res(body('net')));
+		goingTo('/assets');
+		expect(await text(handle(native as never, dataUrl('/assets').href))).toBe(body('net'));
+		await whenIdle();
+		goingTo('/assets');
+		await handle(native as never, dataUrl('/assets').href);
+		expect(native).toHaveBeenCalledTimes(2); // 멈춘 동안은 쌓지도 않는다
+		bindUser(EMAIL); // 이 탭이 로그인 사용자를 다시 확인하면 다시 쓴다
+		await seed('/assets', 'again');
+		goingTo('/assets');
+		expect(await text(handle(vi.fn() as never, dataUrl('/assets').href))).toBe(body('again'));
+	});
+
+	it("BroadcastChannel이 없을 때의 대체 경로: localStorage 'storage' 이벤트로도 비우고 멈춘다", async () => {
+		start();
+		await seed();
+		window.dispatchEvent(new StorageEvent('storage', { key: PING_KEY, newValue: '1' }));
+		expect(pcKeys()).toEqual([]);
+		const native = vi.fn(async () => res(body('net')));
+		goingTo('/assets');
+		await handle(native as never, dataUrl('/assets').href);
+		expect(native).toHaveBeenCalledTimes(1);
+		bindUser(EMAIL);
+	});
+
+	it('이 탭의 로그아웃 제출·사용자 바뀜·세션 만료 응답은 다른 탭에 알린다', async () => {
+		start();
+		const got: unknown[] = [];
+		const tab2 = otherTab();
+		tab2.onmessage = (e) => got.push(e.data);
+		const form = document.createElement('form');
+		form.method = 'post';
+		form.action = '/logout';
+		form.addEventListener('submit', (e) => e.preventDefault());
+		document.body.append(form);
+		form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+		form.remove();
+		await vi.waitFor(() => expect(got.length).toBe(1), { timeout: 2000 });
+		bindUser('other@example.org');
+		await vi.waitFor(() => expect(got.length).toBe(2), { timeout: 2000 });
+		bindUser(EMAIL);
+		await vi.waitFor(() => expect(got.length).toBe(3), { timeout: 2000 });
+		goingTo('/portfolio');
+		await handle(
+			(async () => res(JSON.stringify({ type: 'redirect', location: '/login' }))) as never,
+			dataUrl('/portfolio').href
+		);
+		await whenIdle();
+		await vi.waitFor(() => expect(got.length).toBe(4), { timeout: 2000 });
+		tab2.close();
+	});
+
+	it('세션 만료 뒤 뒤 갱신(revalidate)이 로그인 redirect를 받으면 서버가 준 /login?next=…로 이동한다(이전 화면을 남기지 않음)', async () => {
+		history.replaceState(null, '', '/portfolio?view=a');
+		const assign = vi.spyOn(io, 'assign').mockImplementation(() => {});
+		goingTo('/portfolio', '?view=a');
+		await handle((async () => res(body('A'))) as never, dataUrl('/portfolio', '?view=a').href);
+		await whenIdle();
+		await vi.advanceTimersByTimeAsync(6_000);
+		const native = vi.fn(async () =>
+			res(JSON.stringify({ type: 'redirect', location: '/login?next=%2Fportfolio%3Fview%3Da' }))
+		);
+		goingTo('/portfolio', '?view=a');
+		await handle(native as never, dataUrl('/portfolio', '?view=a').href);
+		await whenIdle();
+		await vi.waitFor(() =>
+			expect(assign).toHaveBeenCalledWith('/login?next=%2Fportfolio%3Fview%3Da')
+		);
+		expect(pcKeys()).toEqual([]);
+		expect(invalidateAll).not.toHaveBeenCalled();
+	});
+
+	it('revalidate가 401을 받으면 /login?next=지금경로로 이동한다', async () => {
+		history.replaceState(null, '', '/stocks?q=1');
+		const assign = vi.spyOn(io, 'assign').mockImplementation(() => {});
+		goingTo('/stocks', '?q=1');
+		await handle((async () => res(body('A'))) as never, dataUrl('/stocks', '?q=1').href);
+		await whenIdle();
+		await vi.advanceTimersByTimeAsync(6_000);
+		goingTo('/stocks', '?q=1');
+		await handle(
+			(async () => res('"Unauthorized"', 401)) as never,
+			dataUrl('/stocks', '?q=1').href
+		);
+		await whenIdle();
+		await vi.waitFor(() => expect(assign).toHaveBeenCalledWith('/login?next=%2Fstocks%3Fq%3D1'));
+	});
+
+	it('이동 응답이 401이면(SvelteKit이 스스로 못 따라가는 경우) 로그인으로 보낸다', async () => {
+		history.replaceState(null, '', '/stocks');
+		const assign = vi.spyOn(io, 'assign').mockImplementation(() => {});
+		goingTo('/journal');
+		await handle((async () => res('"Unauthorized"', 401)) as never, dataUrl('/journal').href);
+		await whenIdle();
+		expect(assign).toHaveBeenCalledWith('/login?next=%2Fstocks');
+	});
+
+	it('로그인 주소는 기존 next 규칙을 따른다(서버 /login만 신뢰, 위험한 경로는 next 없이)', () => {
+		history.replaceState(null, '', '/assets?tab=flow');
+		expect(loginTarget(null)).toBe('/login?next=%2Fassets%3Ftab%3Dflow');
+		expect(loginTarget('/login?next=%2Fx')).toBe('/login?next=%2Fx');
+		expect(loginTarget('https://evil.example/login')).toBe('/login?next=%2Fassets%3Ftab%3Dflow');
+		expect(loginTarget('//evil.example')).toBe('/login?next=%2Fassets%3Ftab%3Dflow');
+		history.replaceState(null, '', '/');
+		expect(loginTarget(null)).toBe('/login');
+	});
+
+	it('요청 중에 세션이 바뀌면(응답 도착 전 다른 탭 로그아웃) 그 응답은 보관하지 않는다', async () => {
+		let release!: (r: Response) => void;
+		const native = vi.fn(() => new Promise<Response>((r) => (release = r)));
+		goingTo('/stocks');
+		const p = handle(native as never, dataUrl('/stocks').href);
+		setSid('gen9');
+		release(res(body('A')));
+		await p;
+		await whenIdle();
+		expect(pcKeys()).toEqual([]);
+	});
+
+	it('L2: 쓰기 요청이 네트워크 실패해도 보관을 비운다(오류는 그대로 던진다)', async () => {
+		await seed('/portfolio');
+		expect(pcKeys().length).toBe(1);
+		const boom = vi.fn(async () => {
+			throw new TypeError('Failed to fetch');
+		});
+		await expect(
+			handle(boom as never, new URL('/portfolio?/x', location.href).href, { method: 'POST' })
+		).rejects.toThrow('Failed to fetch');
 		expect(pcKeys()).toEqual([]);
 	});
 });

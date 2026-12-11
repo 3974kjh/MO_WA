@@ -408,8 +408,8 @@
 				<div class="cand-head">
 					<p class="hint" data-testid="budget-count" aria-live="polite">
 						{basisLabel} 기준 · 전체 {views.length}곳 중 내 기준 {matchCount}곳{#if form.onlyMatch && outCount > 0}
-							· 기준 밖 {outCount}곳 숨김{:else if outCount === 0}
-							· 모두 기준 안{/if}
+							{' '}· 기준 밖 {outCount}곳 숨김{:else if outCount === 0}
+							{' '}· 모두 기준 안{/if}
 					</p>
 					<label class="chk">
 						<input

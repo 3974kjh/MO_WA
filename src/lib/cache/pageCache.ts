@@ -33,11 +33,25 @@ export const MAX_TOTAL_BYTES = 3_000_000;
 
 const PREFIX = 'mowa-pc:';
 const SCOPE_KEY = 'mowa-pc-scope';
+/**
+ * B16-3 M1: 로그인 세대 표시 쿠키(서버 hooks가 로그인 상태면 무작위 값을 걸고, 비로그인·로그아웃이면 지운다. HttpOnly 아님).
+ * 인증 쿠키는 HttpOnly라 브라우저에서 못 읽으므로, '같은 세션인가'를 이 값으로 가볍게 확인한다. 값이 없으면 보관을 쓰지 않는다.
+ */
+export const SID_COOKIE = 'mowa-sid';
+/** 탭 사이 알림(로그아웃·사용자 바뀜·세션 만료). BroadcastChannel이 없으면 localStorage 'storage' 이벤트(값은 바로 지움). */
+export const CHANNEL = 'mowa-pc';
+export const PING_KEY = 'mowa-pc-ping';
 
 type Entry = { at: number; ct: string; body: string };
 /** Map 삽입 순서 = 최근 사용 순서. */
 const mem = new Map<string, Entry>();
 let scope: string | null = null;
+/** 마지막으로 본 세대 표시 값(undefined = 아직 안 봄). 바뀌면 이 탭 보관을 비운다. */
+let lastSid: string | null | undefined;
+/** 다른 탭이 로그아웃·사용자 바뀜·세션 만료를 알렸다: 이 탭은 다시 로그인 사용자를 확인(bindUser)할 때까지 보관을 쓰지도 쌓지도 않는다. */
+let halted = false;
+/** 이동 수단(테스트에서 바꿔 끼운다). */
+export const io = { assign: (href: string) => location.assign(href) };
 /** 이번 렌더 주기에 이미 뒤에서 새로 받는 중인 키(같은 화면을 두 번 받지 않는다). */
 const revalidating = new Set<string>();
 /** 저장 중인 작업(응답 본문 읽기는 비동기다) — 테스트가 끝나길 기다릴 수 있게 둔다. */
@@ -87,6 +101,83 @@ export function clearAll(): void {
 	}
 }
 
+/** 세대 표시 쿠키 값(없으면 null). */
+export function readSid(): string | null {
+	if (typeof document === 'undefined') return null;
+	for (const part of document.cookie.split(';')) {
+		const i = part.indexOf('=');
+		if (i > 0 && part.slice(0, i).trim() === SID_COOKIE) return part.slice(i + 1).trim() || null;
+	}
+	return null;
+}
+
+/** 지금 세션 확인: 세대 표시가 지난번과 다르면(다른 탭 로그아웃·재로그인·사용자 바뀜) 이 탭 보관을 비운다. */
+function currentSid(): string | null {
+	const sid = readSid();
+	if (lastSid !== undefined && sid !== lastSid) clearAll();
+	lastSid = sid;
+	return sid;
+}
+
+let channel: BroadcastChannel | null = null;
+/** 다른 모든 탭에 '보관 비우고 멈춰'를 알린다(보낸 탭 자신은 받지 않는다). */
+export function notifyAll(): void {
+	if (channel) {
+		try {
+			channel.postMessage('clear');
+			return;
+		} catch {
+			/* 아래 대체 경로 */
+		}
+	}
+	try {
+		localStorage.setItem(PING_KEY, String(Date.now()));
+		localStorage.removeItem(PING_KEY);
+	} catch {
+		/* 알릴 길이 없으면 각 탭의 세대 표시 확인(currentSid)에 맡긴다 */
+	}
+}
+
+/** 다른 탭의 알림을 받았다. */
+export function onRemoteClear(): void {
+	clearAll();
+	halted = true;
+}
+
+/** 서버가 로그인으로 보냈다(세션 만료·로그아웃): 전부 지우고 다른 탭에도 알린 뒤 로그인 화면으로. */
+function toLogin(location_?: string | null): void {
+	clearAll();
+	notifyAll();
+	io.assign(loginTarget(location_));
+}
+
+/**
+ * 로그인 주소. 서버가 준 `/login…`(서버 authGuardRedirect가 safeNextPath로 만든 값)이면 그대로, 아니면
+ * `/login?next=<지금 경로+쿼리>` — 서버 safeNextPath와 같은 규칙으로 걸러 안전하지 않으면 `?next` 없이. 로그인 뒤 서버가 다시 검증한다.
+ */
+export function loginTarget(serverLocation?: string | null): string {
+	if (serverLocation && /^\/login(\?|$)/.test(serverLocation)) return serverLocation;
+	const here = location.pathname + location.search;
+	return safeNext(here) ? `/login?next=${encodeURIComponent(here)}` : '/login';
+}
+
+function safeNext(raw: string): boolean {
+	if (
+		!raw ||
+		raw.length > 512 ||
+		!raw.startsWith('/') ||
+		raw.startsWith('//') ||
+		raw.includes('\\')
+	)
+		return false;
+	for (let i = 0; i < raw.length; i++) {
+		const c = raw.charCodeAt(i);
+		if (c < 0x20 || c === 0x7f) return false;
+	}
+	const p = raw.split(/[?#]/)[0];
+	return !(p === '/' || p === '/login' || p === '/logout' || p.startsWith('/api/'));
+}
+
 /** 로그인한 사용자를 알린다. 사용자가 바뀌었거나(또는 로그아웃 상태면) 이전 보관을 전부 버린다. */
 export function bindUser(userEmail: string | null | undefined): void {
 	const next = scopeOf(userEmail);
@@ -96,8 +187,13 @@ export function bindUser(userEmail: string | null | undefined): void {
 	} catch {
 		/* 무시 */
 	}
-	if (prev !== next) clearAll();
+	if (prev !== next) {
+		clearAll();
+		if (prev) notifyAll(); // 사용자 바뀜·로그아웃 상태: 다른 탭도 이전 사용자 보관을 버린다
+	}
 	scope = next;
+	halted = false;
+	currentSid();
 	try {
 		if (next) ss()?.setItem(SCOPE_KEY, next);
 		else ss()?.removeItem(SCOPE_KEY);
@@ -177,7 +273,9 @@ export function pageUrlOf(u: URL): string {
 
 /** 키 = 사용자 범위 + 요청 주소 전체(쿼리의 필터·탭·정렬, SvelteKit의 갱신 표시 포함). 다른 필터는 다른 항목이다. */
 export function keyOf(u: URL): string | null {
-	return scope ? scope + '|' + u.pathname + u.search : null;
+	if (!scope || halted) return null;
+	const sid = currentSid();
+	return sid ? scopeOf(scope + '|' + sid) + '|' + u.pathname + u.search : null;
 }
 
 /** 지금 '이동 중'인 목적지가 이 요청의 화면일 때만 보관분을 쓴다(invalidateAll·새로고침 재요청은 항상 새로 받는다). */
@@ -199,18 +297,39 @@ function replay(e: Entry): Response {
 
 type NativeFetch = typeof fetch;
 
-async function store(key: string, res: Response, at = Date.now()): Promise<string | null> {
-	const text = await res.clone().text();
-	if (/"type":"redirect"/.test(text) && /"location":"\/login/.test(text)) {
-		clearAll(); // 세션 만료(로그인으로 보내는 응답)
+/** 응답이 '로그인으로'(세션 만료·로그아웃)인가: 401 또는 SvelteKit 데이터 응답의 /login redirect. 그 위치를 돌려준다. */
+function loginRedirectOf(res: Response, text: string): { location: string | null } | null {
+	if (res.status === 401) return { location: null };
+	if (!/"type":"redirect"/.test(text)) return null;
+	try {
+		const loc = (JSON.parse(text) as { location?: unknown }).location;
+		return typeof loc === 'string' && /^\/login(\?|$)/.test(loc) ? { location: loc } : null;
+	} catch {
 		return null;
 	}
+}
+
+async function store(
+	key: string,
+	url: URL,
+	res: Response,
+	at = Date.now()
+): Promise<{ text: string | null; login: { location: string | null } | null }> {
+	const text = await res.clone().text();
+	const login = loginRedirectOf(res, text);
+	if (login) {
+		clearAll(); // 세션 만료(로그인으로 보내는 응답): 이 탭과 다른 탭 모두
+		notifyAll();
+		return { text: null, login };
+	}
+	// 요청 뒤 세션이 바뀌었으면(다른 탭 로그아웃·재로그인) 그 응답은 보관하지 않는다.
+	if (keyOf(url) !== key) return { text: null, login: null };
 	if (!cacheable(res, text)) {
 		drop(key);
-		return null;
+		return { text: null, login: null };
 	}
 	put(key, { at, ct: res.headers.get('content-type') ?? 'application/json', body: text });
-	return text;
+	return { text, login: null };
 }
 
 /** 뒤에서 새로 받아 값이 달라졌을 때만 화면을 갱신한다(같으면 아무것도 안 바뀐다 → 깜빡임·밀림 없음). */
@@ -224,8 +343,18 @@ async function revalidate(
 	revalidating.add(key);
 	try {
 		const res = await native(url.href, { headers: { accept: 'application/json' } });
-		if (revalidating.has(key) === false) return; // 그 사이 전체 삭제(로그아웃 등)
-		const text = await track(store(key, res));
+		if (revalidating.has(key) === false) {
+			// 그 사이 전체 삭제(로그아웃·다른 탭 알림 등): 보관하지 않되, 로그인으로 보내는 응답이면 따른다.
+			const l = loginRedirectOf(res, await res.clone().text());
+			if (l && normPage(location.pathname, location.search) === pageUrlOf(url)) toLogin(l.location);
+			return;
+		}
+		const { text, login } = await track(store(key, url, res));
+		if (login) {
+			// 보관분으로 그린 화면을 서버가 '로그인으로' 거절했다: 이전 사용자 화면을 남기지 않고 로그인으로(next 유지).
+			if (normPage(location.pathname, location.search) === pageUrlOf(url)) toLogin(login.location);
+			return;
+		}
 		if (text === null || text === before) return;
 		if (normPage(location.pathname, location.search) === pageUrlOf(url)) await invalidateAll();
 	} catch {
@@ -252,9 +381,12 @@ export async function handle(
 	}
 	if (url.origin !== location.origin) return native(input, init);
 	if (method !== 'GET' && method !== 'HEAD') {
-		const res = await native(input, init);
-		clearAll(); // 쓰기(폼 저장·MCP 연동 설정 등) 뒤: 관련 화면을 따로 고르지 않고 전부 버린다(오래된 값이 남을 길을 없앤다)
-		return res;
+		try {
+			return await native(input, init);
+		} finally {
+			// 쓰기(폼 저장·MCP 연동 설정 등) 뒤: 관련 화면을 따로 고르지 않고 전부 버린다. 네트워크 실패여도 서버에 닿았을 수 있어 지운다(L2).
+			clearAll();
+		}
 	}
 	if (method !== 'GET' || !url.pathname.endsWith('/__data.json')) return native(input, init);
 	const key = keyOf(url);
@@ -270,7 +402,12 @@ export async function handle(
 		drop(key);
 	}
 	const res = await native(input, init);
-	void track(store(key, res)).catch(() => {});
+	// 이동 응답의 로그인 redirect는 SvelteKit이 스스로 따라간다(여기서는 보관만 비우고 다른 탭에 알린다). 401만 직접 로그인으로.
+	void track(store(key, url, res))
+		.then((r) => {
+			if (r.login && res.status === 401) toLogin(null);
+		})
+		.catch(() => {});
 	return res;
 }
 
@@ -288,12 +425,31 @@ export function start(): void {
 	}
 	if (listening) return;
 	listening = true;
+	try {
+		channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(CHANNEL);
+		if (channel) channel.onmessage = () => onRemoteClear();
+	} catch {
+		channel = null;
+	}
+	// 대체 경로(그리고 BroadcastChannel이 없는 다른 탭이 보낸 신호): localStorage 'storage' 이벤트.
+	window.addEventListener('storage', (e) => {
+		if (e.key === PING_KEY && e.newValue) onRemoteClear();
+	});
 	// 브라우저가 직접 보내는 폼(로그아웃·로그인 포함)은 fetch를 거치지 않으므로 전송 시점에 지운다.
 	document.addEventListener(
 		'submit',
 		(e) => {
 			const f = e.target as HTMLFormElement | null;
-			if (f && (f.method ?? '').toLowerCase() === 'post') clearAll();
+			if (!f || (f.method ?? '').toLowerCase() !== 'post') return;
+			clearAll();
+			// 로그아웃·로그인(사용자 바뀜) 제출은 다른 탭에도 알린다.
+			let path = '';
+			try {
+				path = new URL(f.action, location.href).pathname;
+			} catch {
+				/* 무시 */
+			}
+			if (path === '/logout' || path === '/login') notifyAll();
 		},
 		true
 	);

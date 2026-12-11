@@ -236,3 +236,26 @@ export async function ensureUserProfile(supabase: SupabaseClient<Database>, user
 		{ onConflict: 'id' }
 	);
 }
+
+/**
+ * B16-3 M1: 로그인 세대 표시 쿠키(`mowa-sid`, HttpOnly 아님 — 값은 무작위, 사용자 정보 없음).
+ * 브라우저의 화면 보관(pageCache)이 '같은 로그인 세션인가'를 확인하는 데만 쓴다(인증 쿠키는 HttpOnly라 못 읽음).
+ * 로그인 상태인데 없으면 새로 걸고(로그인 직후·브라우저 재시작), 비로그인이면 지운다(로그아웃·세션 만료).
+ * 세션 쿠키(만료 없음)라 브라우저를 닫으면 사라진다. 요청당 쿠키 1개 읽기라 CPU 영향 없음.
+ */
+export const SESSION_MARKER_COOKIE = 'mowa-sid';
+
+export function syncSessionMarker(cookies: Cookies, signedIn: boolean, secure: boolean): void {
+	const has = !!cookies.get(SESSION_MARKER_COOKIE);
+	if (signedIn && !has) {
+		const b = crypto.getRandomValues(new Uint8Array(9));
+		const v = Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+		cookies.set(SESSION_MARKER_COOKIE, v, { path: '/', httpOnly: false, sameSite: 'lax', secure });
+	} else if (!signedIn && has) {
+		clearSessionMarker(cookies, secure);
+	}
+}
+
+export function clearSessionMarker(cookies: Cookies, secure: boolean): void {
+	cookies.delete(SESSION_MARKER_COOKIE, { path: '/', httpOnly: false, sameSite: 'lax', secure });
+}

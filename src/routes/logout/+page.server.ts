@@ -1,5 +1,6 @@
 import { redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
+import { clearSessionMarker } from '$lib/server/auth';
 
 /**
  * 전용 로그아웃 경로(FE-01 후속, #12 Low 2).
@@ -12,8 +13,10 @@ export const load: PageServerLoad = async () => {
 };
 
 export const actions: Actions = {
-	default: async ({ locals }) => {
+	default: async ({ locals, cookies, url }) => {
 		await locals.supabase.auth.signOut();
+		// B16-3 M1: 다른 탭의 화면 보관이 이 세션 값을 더는 못 쓰게 세대 표시도 지운다.
+		clearSessionMarker(cookies, url.protocol === 'https:');
 		redirect(303, '/login');
 	}
 };

@@ -16,6 +16,7 @@ function makeEvent(pathname = '/', cookieNames: string[] = []) {
 	const locals: Record<string, unknown> = {};
 	const cookies = {
 		getAll: () => cookieNames.map((name) => ({ name, value: 'stale' })),
+		get: (name: string) => (cookieNames.includes(name) ? 'stale' : undefined),
 		set: vi.fn(),
 		delete: vi.fn()
 	};

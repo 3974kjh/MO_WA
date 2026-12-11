@@ -8,6 +8,7 @@ import {
 	isMcpApiPath,
 	isWidgetApiPath,
 	resolveAuthenticatedUser,
+	syncSessionMarker,
 	type PendingSetCookie
 } from '$lib/server/auth';
 
@@ -67,6 +68,8 @@ export const handle: Handle = async ({ event, resolve }) => {
 	}
 
 	event.locals.user = resolution.user;
+	// B16-3 M1: 브라우저 화면 보관이 같은 세션인지 확인하는 세대 표시(로그인=있음, 비로그인=없음).
+	syncSessionMarker(event.cookies, !!resolution.user, event.url.protocol === 'https:');
 
 	return resolve(event, {
 		filterSerializedResponseHeaders(name) {
