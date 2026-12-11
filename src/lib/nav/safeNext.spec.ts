@@ -27,7 +27,13 @@ const BLOCKED: [string, string][] = [
 	['/logout', '로그아웃'],
 	['/api/mcp', 'API'],
 	['/%E0%A4%A', '깨진 인코딩'],
-	['/' + 'a'.repeat(600), '512자 초과']
+	['/' + 'a'.repeat(600), '512자 초과'],
+	['/%252e%252e//evil.com', '이중 인코딩된 .. + //'],
+	['/JavaScript:alert(1)', '대소문자 섞은 스킴 세그먼트'],
+	['/%6Aavascript:alert(1)', '인코딩으로 숨긴 스킴 세그먼트'],
+	['/data:text/html,x', 'data 스킴 세그먼트'],
+	['/a/%2e%2e/%2e%2e//evil.com', '여러 .. 뒤 //'],
+	['/%E0%A4%A?q=1', '깨진 인코딩(경로) + 쿼리']
 ];
 const ALLOWED: [string, string][] = [
 	['/portfolio?tab=x#y', '/portfolio?tab=x#y'],
@@ -35,7 +41,15 @@ const ALLOWED: [string, string][] = [
 	['/journal?kind=buy', '/journal?kind=buy'],
 	['/realestate?tab=map&at=09:30', '/realestate?tab=map&at=09:30'],
 	['/stocks/005930', '/stocks/005930'],
-	['/portfolio/../assets', '/assets']
+	['/portfolio/../assets', '/assets'],
+	// B18(B17 L-1): 쿼리·해시는 원문 그대로, 경로 안 `:`는 스킴 모양이 아닐 때 통과
+	['/search?q=100%25', '/search?q=100%25'],
+	['/search?q=%2F%2Fevil.com', '/search?q=%2F%2Fevil.com'],
+	['/journal?q=a%5Cb#x%25y', '/journal?q=a%5Cb#x%25y'],
+	['/stocks/BRK:B', '/stocks/BRK:B'],
+	['/stocks/BRK%3AB?tab=chart', '/stocks/BRK%3AB?tab=chart'],
+	['/briefings?at=09:30#t:1', '/briefings?at=09:30#t:1'],
+	['/search/100%25', '/search/100%25']
 ];
 
 describe('safeNextPath — 막혀야 하는 것', () => {
