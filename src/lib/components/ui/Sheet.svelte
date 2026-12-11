@@ -56,10 +56,19 @@
 	let lastLook: { transform: string; translate: string; opacity: string }[] | null = null;
 	function onclose() {
 		if (rootEl) {
-			lastLook = [...rootEl.querySelectorAll<HTMLElement>('.sheet, .scrim')].map((e) => {
+			const look = [...rootEl.querySelectorAll<HTMLElement>('.sheet, .scrim')].map((e) => {
 				const c = getComputedStyle(e);
 				return { transform: c.transform, translate: c.translate, opacity: c.opacity };
 			});
+			lastLook = look;
+			// B18(B16 L3): 부모가 이번 닫기 요청으로 바로 떼어 내지 않았으면(거절·나중에 다른 경로로 제거) 잡아 둔 모습은 낡은 값 →
+			// 두 프레임 뒤 비운다. 그 뒤의 제거는 '지금 열린 모습'에서 닫힌다(아래 onDestroy 대체 경로).
+			if (typeof requestAnimationFrame === 'function')
+				requestAnimationFrame(() =>
+					requestAnimationFrame(() => {
+						if (lastLook === look) lastLook = null;
+					})
+				);
 		}
 		onclosed();
 	}
@@ -216,6 +225,8 @@
 	let rootEl = $state<HTMLDivElement>();
 	let lastOpen = false;
 	$effect.pre(() => {
+		// 열림 상태가 바뀌면(다시 열림 등) 예전에 잡아 둔 닫힘 위치는 버린다(B18, B16 L3)
+		if (open !== lastOpen) lastLook = null;
 		lastOpen = open;
 	});
 	onDestroy(() => {
@@ -233,6 +244,10 @@
 		//  - 복제를 .open 으로 붙이면 @starting-style(투명 + 24px 아래)에서 시작해 진짜 시트가 사라진 뒤 복제가 투명하게 떠올랐다.
 		//  그래서 복제는 .open 없이 붙이고(시작 스타일 없음), 진짜 시트의 현재 transform·translate·opacity를 전환 없이 먼저 입힌 뒤 풀어 닫힘 값으로 간다.
 		const realParts = lastLook ?? [];
+		lastLook = null;
+		// B18(B16 L3): onclose를 거치지 않은 제거(부모가 직접 떼어 냄)는 잡아 둔 모습이 없다 → 복제를 열린 모습(.open)으로 전환 없이 붙였다가
+		// 다음 프레임 전에 .open을 떼어 닫힘 값으로 한 번 전환한다(예전엔 처음부터 닫힌 값이라 모션이 없었다).
+		const fromOpen = realParts.length === 0;
 		const g = root.cloneNode(true) as HTMLElement;
 		g.setAttribute('inert', '');
 		g.classList.add('sheet-ghost');
@@ -243,8 +258,10 @@
 			}
 		}
 		g.setAttribute('aria-hidden', 'true');
-		for (const e of g.querySelectorAll('.open')) e.classList.remove('open');
+		const opened = [...g.querySelectorAll('.open')];
+		if (!fromOpen) for (const e of opened) e.classList.remove('open');
 		const parts = [...g.querySelectorAll<HTMLElement>('.sheet, .scrim')];
+		if (fromOpen) for (const e of parts) e.style.transition = 'none';
 		parts.forEach((e, i) => {
 			const r = realParts[i];
 			if (!r) return;
@@ -259,6 +276,7 @@
 		const to = g.querySelector('.sheet-body');
 		if (from && to) to.scrollTop = from.scrollTop;
 		void g.offsetWidth;
+		if (fromOpen) for (const e of opened) e.classList.remove('open');
 		for (const e of parts) {
 			for (const k of ['transition', 'transform', 'translate', 'opacity', 'visibility'])
 				e.style.removeProperty(k);

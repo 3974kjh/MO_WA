@@ -44,8 +44,8 @@ function watch() {
 	};
 }
 
-async function openIt() {
-	render(Harness);
+async function openIt(props: { ignoreClose?: boolean } = {}) {
+	render(Harness, props);
 	document.querySelector<HTMLElement>('[data-testid="if-opener"]')!.click();
 	flushSync();
 	await sleep(500);
@@ -122,6 +122,41 @@ describe('시트 닫기 모션 1회(B16)', () => {
 		for (let i = 1; i < ys.length; i++) expect(ys[i]).toBeGreaterThanOrEqual(ys[i - 1] - 0.5);
 		expect(w.log).toEqual({ run: 1, cancel: 0 });
 		expect(ops.every((o) => o === '1')).toBe(true); // 투명해지며 사라지지 않는다(이동만)
+	});
+
+	it('B18(B16 L3): onclose를 거치지 않고 바깥에서 제거돼도 열린 자리·보이는 채에서 닫힘 전환이 정확히 1번', async () => {
+		await openIt();
+		const w = watch();
+		document.querySelector<HTMLElement>('[data-testid="if-remove"]')!.click();
+		flushSync();
+		const s = ghost()!.querySelector<HTMLElement>('.sheet')!;
+		const cs = getComputedStyle(s);
+		expect(cs.opacity).toBe('1');
+		expect(new DOMMatrix(cs.transform).m42).toBe(0); // 열린 자리에서 시작
+		await sleep(400);
+		w.stop();
+		expect(w.log).toEqual({ run: 1, cancel: 0 });
+		expect(ghost()).toBeNull();
+	});
+
+	it('B18(B16 L3): 닫기 요청이 거절된 뒤 나중에 바깥에서 제거되면 낡은 끌린 자리가 아니라 지금 열린 자리에서 닫힌다', async () => {
+		const sheet = await openIt({ ignoreClose: true });
+		const grab = sheet.querySelector<HTMLElement>('.grab')!;
+		const y0 = grab.getBoundingClientRect().y + 10;
+		pointer(grab, 'pointerdown', y0);
+		pointer(sheet, 'pointermove', y0 + 60);
+		pointer(sheet, 'pointerup', y0 + 60); // 닫기 요청(onclose) — 부모가 무시
+		flushSync();
+		await sleep(400); // 시트가 열린 자리로 돌아오고, 잡아 둔 모습은 낡아 비워진다
+		expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+		const w = watch();
+		document.querySelector<HTMLElement>('[data-testid="if-remove"]')!.click();
+		flushSync();
+		const s = ghost()!.querySelector<HTMLElement>('.sheet')!;
+		expect(new DOMMatrix(getComputedStyle(s).transform).m42).toBe(0); // 예전 끌린 자리(~60px) 아님
+		await sleep(400);
+		w.stop();
+		expect(w.log).toEqual({ run: 1, cancel: 0 });
 	});
 
 	it('reduced-motion: 복제 자체가 없다(닫기 모션 0번, 즉시)', async () => {
