@@ -107,16 +107,21 @@ describe('시트 닫기 모션 1회(B16)', () => {
 		pointer(sheet, 'pointerup', y0 + 60);
 		flushSync();
 		const s = ghost()!.querySelector<HTMLElement>('.sheet')!;
+		// B18(B17 L-4): 복제는 260ms 뒤 제거된다 — 값은 연결돼 있을 때만 루프 안에서 기록한다(부하로 루프가 늦어도 ''를 읽지 않음).
 		const ys: number[] = [];
+		const ops: string[] = [];
 		for (let i = 0; i < 8 && s.isConnected; i++) {
-			ys.push(new DOMMatrix(getComputedStyle(s).transform).m42);
+			const cs = getComputedStyle(s);
+			ys.push(new DOMMatrix(cs.transform).m42);
+			ops.push(cs.opacity);
 			await sleep(25);
 		}
 		w.stop();
+		expect(ys.length).toBeGreaterThan(0); // 첫 값은 flushSync 직후 동기로 잡힌다
 		expect(ys[0]).toBeGreaterThanOrEqual(dragged - 1); // 열린 자리(0)로 튀지 않는다
 		for (let i = 1; i < ys.length; i++) expect(ys[i]).toBeGreaterThanOrEqual(ys[i - 1] - 0.5);
 		expect(w.log).toEqual({ run: 1, cancel: 0 });
-		expect(getComputedStyle(s).opacity).toBe('1');
+		expect(ops.every((o) => o === '1')).toBe(true); // 투명해지며 사라지지 않는다(이동만)
 	});
 
 	it('reduced-motion: 복제 자체가 없다(닫기 모션 0번, 즉시)', async () => {
