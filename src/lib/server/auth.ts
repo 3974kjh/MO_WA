@@ -1,6 +1,7 @@
 import type { SupabaseClient, User, UserResponse } from '@supabase/supabase-js';
 import type { Cookies } from '@sveltejs/kit';
 import type { Database } from '$lib/types/database.types';
+import { safeNextPath } from '$lib/nav/safeNext';
 
 export type PublicUser = { id: string; email: string | null };
 
@@ -180,26 +181,9 @@ export const HOME_PATH = '/';
 
 /**
  * `?next=`로 받은 값이 이 사이트 안의 보호 페이지 경로일 때만 돌려준다(오픈 리다이렉트 방지).
- * `/`로 시작하고 `//`·`/\\`·제어 문자가 없어야 하며, 홈·로그인·로그아웃·API는 받지 않는다(null → 홈).
+ * 규칙은 브라우저와 같이 쓰는 `$lib/nav/safeNext`(B17 P1: 디코딩·정규화 뒤 최종 결과까지 재검사).
  */
-export function safeNextPath(raw: string | null | undefined): string | null {
-	if (!raw || raw.length > 512 || !raw.startsWith('/')) return null;
-	if (raw.startsWith('//') || raw.includes('\\')) return null;
-	for (let i = 0; i < raw.length; i++) {
-		const c = raw.charCodeAt(i);
-		if (c < 0x20 || c === 0x7f) return null; // URL 파서가 몰래 지우는 탭·줄바꿈 포함
-	}
-	let u: URL;
-	try {
-		u = new URL(raw, 'http://mo-wa.invalid');
-	} catch {
-		return null;
-	}
-	if (u.origin !== 'http://mo-wa.invalid') return null;
-	const p = u.pathname;
-	if (p === HOME_PATH || p === '/login' || p === '/logout' || p.startsWith('/api/')) return null;
-	return `${p}${u.search}${u.hash}`;
-}
+export { safeNextPath };
 
 /**
  * Protected-route redirect decisions based on verified `user` (not session).

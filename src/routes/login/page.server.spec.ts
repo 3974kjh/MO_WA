@@ -222,3 +222,43 @@ describe('login 도착지 (t497)', () => {
 		).resolves.toBeUndefined();
 	});
 });
+
+// B17 P1: 주소창에 그대로 친 값(인코딩 안 함)으로 로그인 액션·로드의 303 Location을 고정한다.
+describe('login 303 Location — 오픈 리다이렉트 막기 (B17 P1)', () => {
+	const act = (rawQuery: string) => {
+		const c = call({ email: 'a@b.co', password: 'pw' }, null, undefined, rawQuery);
+		c.getUser.mockResolvedValue({ data: { user: { id: 'u1' } } });
+		return c.run();
+	};
+	const signedInLoad = (rawQuery: string) =>
+		(load as unknown as (e: unknown) => Promise<unknown>)({
+			locals: { user: { id: 'u1' } },
+			url: new URL(`http://localhost/login${rawQuery}`)
+		});
+	const BAD = [
+		'?next=/..//evil.com',
+		'?next=/.//evil.com',
+		'?next=/%2e%2e//evil.com',
+		'?next=/%252e%252e//evil.com',
+		'?next=/\\evil.com',
+		'?next=/%5Cevil.com',
+		'?next=/%255Cevil.com',
+		'?next=//evil.com',
+		'?next=/%2F%2Fevil.com',
+		'?next=https://evil.com',
+		'?next=javascript:alert(1)'
+	];
+	it.each(BAD)('로그인 액션 %s → 303 / (외부로 안 나감)', async (q) => {
+		await expect(act(q)).rejects.toMatchObject({ status: 303, location: '/' });
+	});
+	it.each(BAD)('이미 로그인한 /login%s → 303 /', async (q) => {
+		await expect(signedInLoad(q)).rejects.toMatchObject({ status: 303, location: '/' });
+	});
+	it.each([
+		['?next=%2Fportfolio%3Ftab%3Dx%23y', '/portfolio?tab=x#y'],
+		['?next=/assets', '/assets']
+	])('안전한 %s → 303 %s', async (q, loc) => {
+		await expect(act(q)).rejects.toMatchObject({ status: 303, location: loc });
+		await expect(signedInLoad(q)).rejects.toMatchObject({ status: 303, location: loc });
+	});
+});

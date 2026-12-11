@@ -17,6 +17,7 @@ import {
 	io,
 	keyOf,
 	loginTarget,
+	notifyAll,
 	normPage,
 	scopeOf,
 	start,
@@ -524,6 +525,48 @@ describe('B16-3 M1 — 다른 탭·세션 만료에서 이전 사용자 화면�
 		await p;
 		await whenIdle();
 		expect(pcKeys()).toEqual([]);
+	});
+
+	it('L-d2: 지금 경로가 // · 역슬래시 · 이중 인코딩 · 정규화 우회 모양이면 next 없이 /login(서버와 같은 safeNextPath)', () => {
+		for (const bad of [
+			'/%2F%2Fevil.com',
+			'/%5Cevil.com',
+			'/%252F%252Fevil.com',
+			'/%2e%2e//evil.com'
+		]) {
+			history.replaceState(null, '', bad);
+			expect(loginTarget(null), bad).toBe('/login');
+		}
+		for (const loc of ['//evil.com/login', '/\\evil.com', 'javascript:alert(1)', '/loginx']) {
+			history.replaceState(null, '', '/assets');
+			expect(loginTarget(loc), loc).toBe('/login?next=%2Fassets');
+		}
+		history.replaceState(null, '', '/portfolio?tab=x');
+		expect(loginTarget(null)).toBe('/login?next=%2Fportfolio%3Ftab%3Dx');
+	});
+
+	it('N-d1: BroadcastChannel 보내기가 실패하면 localStorage ping으로 알리고 값은 바로 지운다', async () => {
+		start();
+		vi.spyOn(BroadcastChannel.prototype, 'postMessage').mockImplementation(() => {
+			throw new Error('closed');
+		});
+		const set = vi.spyOn(Storage.prototype, 'setItem');
+		const del = vi.spyOn(Storage.prototype, 'removeItem');
+		notifyAll();
+		const pingSet = set.mock.calls.filter(([k]) => k === PING_KEY);
+		expect(pingSet.length).toBe(1);
+		expect(pingSet[0][1]).toMatch(/^\d+$/);
+		expect(del).toHaveBeenCalledWith(PING_KEY);
+		expect(localStorage.getItem(PING_KEY)).toBeNull();
+	});
+
+	it('N-d1: BroadcastChannel로 보낼 수 있으면 localStorage는 건드리지 않는다', () => {
+		start();
+		const post = vi.spyOn(BroadcastChannel.prototype, 'postMessage');
+		const set = vi.spyOn(Storage.prototype, 'setItem');
+		notifyAll();
+		expect(post).toHaveBeenCalledWith('clear');
+		expect(set.mock.calls.filter(([k]) => k === PING_KEY)).toEqual([]);
 	});
 
 	it('L2: 쓰기 요청이 네트워크 실패해도 보관을 비운다(오류는 그대로 던진다)', async () => {

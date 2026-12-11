@@ -225,3 +225,51 @@ describe('hooks.server handle (BE-02 / M-1 / H-1)', () => {
 		expect(createSupabaseServerClient).not.toHaveBeenCalled();
 	});
 });
+
+// B17 L-d1: 훅이 세대 표시 쿠키(mowa-sid)를 맞추는지 고정한다 — 이 호출이 빠지면 화면 보관이 조용히 꺼진다.
+describe('hooks.server handle — 세대 표시 쿠키 mowa-sid (B16-3 M1)', () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+		getSupabasePublicConfig.mockReturnValue({
+			url: 'https://testproject.supabase.co',
+			anonKey: 'test-anon-key',
+			configured: true
+		});
+	});
+	const run = async (user: unknown, cookieNames: string[], pathname = '/stocks') => {
+		createSupabaseServerClient.mockReturnValue({
+			auth: {
+				getUser: vi.fn(async () => ({
+					data: { user },
+					error: user ? null : new AuthSessionMissingError()
+				}))
+			}
+		});
+		const event = makeEvent(pathname, cookieNames);
+		await handle({ event: event as never, resolve: async () => new Response('ok') } as never);
+		return event.cookies;
+	};
+
+	it('로그인 상태인데 표시가 없으면 건다', async () => {
+		const c = await run({ id: 'u1', email: 'a@b.co' }, []);
+		expect(c.set).toHaveBeenCalledWith(
+			'mowa-sid',
+			expect.stringMatching(/^[0-9a-f]{18}$/),
+			expect.objectContaining({ path: '/', httpOnly: false })
+		);
+	});
+	it('로그인 상태이고 이미 있으면 다시 걸지 않는다', async () => {
+		const c = await run({ id: 'u1', email: 'a@b.co' }, ['mowa-sid']);
+		expect(c.set).not.toHaveBeenCalledWith('mowa-sid', expect.anything(), expect.anything());
+	});
+	it('비로그인(세션 없음·만료)이면 표시를 지운다', async () => {
+		const c = await run(null, ['mowa-sid']);
+		expect(c.delete).toHaveBeenCalledWith('mowa-sid', expect.objectContaining({ path: '/' }));
+	});
+	it('MCP 경로는 쿠키 인증을 건너뛰므로 표시도 건드리지 않는다', async () => {
+		const event = makeEvent('/api/mcp', ['mowa-sid']);
+		await handle({ event: event as never, resolve: async () => new Response('ok') } as never);
+		expect(event.cookies.set).not.toHaveBeenCalled();
+		expect(event.cookies.delete).not.toHaveBeenCalled();
+	});
+});

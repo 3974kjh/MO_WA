@@ -13,6 +13,7 @@
 import { navigating } from '$app/state';
 import { invalidateAll } from '$app/navigation';
 import { clearHistoryCache } from '$lib/realestate/historyClient';
+import { safeNextPath } from '$lib/nav/safeNext';
 
 /** 값이 자주 변하는 화면(시세·지표·보유): 5초 안은 그대로, 지나면 뒤에서 새로 받는다. 5분이 넘으면 쓰지 않는다. */
 const LIVE = { revalidateAfter: 5_000, maxAge: 5 * 60_000 };
@@ -153,29 +154,12 @@ function toLogin(location_?: string | null): void {
 
 /**
  * 로그인 주소. 서버가 준 `/login…`(서버 authGuardRedirect가 safeNextPath로 만든 값)이면 그대로, 아니면
- * `/login?next=<지금 경로+쿼리>` — 서버 safeNextPath와 같은 규칙으로 걸러 안전하지 않으면 `?next` 없이. 로그인 뒤 서버가 다시 검증한다.
+ * `/login?next=<지금 경로+쿼리>` — 서버와 같은 함수(`$lib/nav/safeNext`)로 걸러 안전하지 않으면 `?next` 없이. 로그인 뒤 서버가 다시 검증한다.
  */
 export function loginTarget(serverLocation?: string | null): string {
 	if (serverLocation && /^\/login(\?|$)/.test(serverLocation)) return serverLocation;
 	const here = location.pathname + location.search;
-	return safeNext(here) ? `/login?next=${encodeURIComponent(here)}` : '/login';
-}
-
-function safeNext(raw: string): boolean {
-	if (
-		!raw ||
-		raw.length > 512 ||
-		!raw.startsWith('/') ||
-		raw.startsWith('//') ||
-		raw.includes('\\')
-	)
-		return false;
-	for (let i = 0; i < raw.length; i++) {
-		const c = raw.charCodeAt(i);
-		if (c < 0x20 || c === 0x7f) return false;
-	}
-	const p = raw.split(/[?#]/)[0];
-	return !(p === '/' || p === '/login' || p === '/logout' || p.startsWith('/api/'));
+	return safeNextPath(here) ? `/login?next=${encodeURIComponent(here)}` : '/login';
 }
 
 /** 로그인한 사용자를 알린다. 사용자가 바뀌었거나(또는 로그아웃 상태면) 이전 보관을 전부 버린다. */
