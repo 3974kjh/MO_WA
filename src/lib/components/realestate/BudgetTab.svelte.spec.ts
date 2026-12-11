@@ -420,7 +420,7 @@ describe('B16(t575) 내 기준만 보기', () => {
 		flushSync();
 		expect(check().checked).toBe(true);
 		expect(stored()).toMatchObject({ onlyMatch: true });
-		expect(q('[data-testid="budget-count"]').textContent).toContain('기준 밖 3곳 숨김');
+		expect(q('[data-testid="budget-count"]').textContent).toMatch(/곳 · 기준 밖 3곳 숨김/); // N1: '·' 앞 공백;
 		// 체크를 바꾸면 '더 보기'는 다시 접힌다
 		expect(names()).toHaveLength(40);
 		expect(more()!.textContent?.trim()).toBe('5곳 더 보기');
@@ -440,7 +440,7 @@ describe('B16(t575) 내 기준만 보기', () => {
 
 	it('모두 기준 안이면 그렇다고 적는다', () => {
 		const r = render(BudgetTab, { data: data({ candidates: many().slice(0, 3) }) });
-		expect(q('[data-testid="budget-count"]').textContent).toContain('모두 기준 안');
+		expect(q('[data-testid="budget-count"]').textContent).toMatch(/곳 · 모두 기준 안/);
 		r.unmount();
 	});
 });

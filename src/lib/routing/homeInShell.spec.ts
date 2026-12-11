@@ -461,7 +461,11 @@ describe('전용 로그아웃 경로 (#12 Low 2)', () => {
 	it('기본 액션은 signOut 후 303 /login', async () => {
 		const signOut = vi.fn(async () => ({ error: null }));
 		const r = await catchRedirect(() =>
-			logoutActions.default({ locals: { supabase: { auth: { signOut } } } } as never)
+			logoutActions.default({
+				locals: { supabase: { auth: { signOut } } },
+				cookies: { delete: vi.fn() },
+				url: new URL('http://localhost/logout')
+			} as never)
 		);
 		expect(signOut).toHaveBeenCalledTimes(1);
 		expect(r).toEqual({ status: 303, location: '/login' });
