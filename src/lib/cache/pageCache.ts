@@ -85,8 +85,17 @@ function ss(): Storage | null {
 	}
 }
 
+/**
+ * 보관 세대(B18, B16 L1): 지울 때마다·쓰기를 시작할 때마다 올린다. 요청을 시작한 때의 세대와 응답을 저장하려는 때의 세대가 다르면
+ * (그 사이 저장·로그아웃 등으로 지워졌으면) 그 응답은 쓰기 전 값일 수 있어 보관하지 않는다.
+ */
+let gen = 0;
+/** 진행 중인 쓰기 요청 수. 0이 아니면 데이터 응답을 보관하지 않는다(쓰기 중에 읽은 값은 쓰기 전 값일 수 있다). */
+let writing = 0;
+
 /** 모두 지운다(메모리 + sessionStorage + 단지 시세 보관). 로그아웃·401·사용자 바뀜·쓰기 뒤에 부른다. */
 export function clearAll(): void {
+	gen++;
 	mem.clear();
 	revalidating.clear();
 	clearHistoryCache();
@@ -297,6 +306,7 @@ async function store(
 	key: string,
 	url: URL,
 	res: Response,
+	startedGen: number,
 	at = Date.now()
 ): Promise<{ text: string | null; login: { location: string | null } | null }> {
 	const text = await res.clone().text();
@@ -308,6 +318,8 @@ async function store(
 	}
 	// 요청 뒤 세션이 바뀌었으면(다른 탭 로그아웃·재로그인) 그 응답은 보관하지 않는다.
 	if (keyOf(url) !== key) return { text: null, login: null };
+	// 요청이 진행되는 동안 지워졌으면(쓰기·로그아웃 등) 쓰기 전 값일 수 있다 → 보관하지 않는다.
+	if (gen !== startedGen || writing > 0) return { text: null, login: null };
 	if (!cacheable(res, text)) {
 		drop(key);
 		return { text: null, login: null };
@@ -325,6 +337,7 @@ async function revalidate(
 ): Promise<void> {
 	if (revalidating.has(key)) return;
 	revalidating.add(key);
+	const g = gen;
 	try {
 		const res = await native(url.href, { headers: { accept: 'application/json' } });
 		if (revalidating.has(key) === false) {
@@ -333,7 +346,7 @@ async function revalidate(
 			if (l && normPage(location.pathname, location.search) === pageUrlOf(url)) toLogin(l.location);
 			return;
 		}
-		const { text, login } = await track(store(key, url, res));
+		const { text, login } = await track(store(key, url, res, g));
 		if (login) {
 			// 보관분으로 그린 화면을 서버가 '로그인으로' 거절했다: 이전 사용자 화면을 남기지 않고 로그인으로(next 유지).
 			if (normPage(location.pathname, location.search) === pageUrlOf(url)) toLogin(login.location);
@@ -365,9 +378,12 @@ export async function handle(
 	}
 	if (url.origin !== location.origin) return native(input, init);
 	if (method !== 'GET' && method !== 'HEAD') {
+		gen++; // 쓰기 시작: 지금 진행 중인 데이터 요청의 응답은 보관하지 않는다
+		writing++;
 		try {
 			return await native(input, init);
 		} finally {
+			writing--;
 			// 쓰기(폼 저장·MCP 연동 설정 등) 뒤: 관련 화면을 따로 고르지 않고 전부 버린다. 네트워크 실패여도 서버에 닿았을 수 있어 지운다(L2).
 			clearAll();
 		}
@@ -385,9 +401,10 @@ export async function handle(
 		}
 		drop(key);
 	}
+	const g = gen;
 	const res = await native(input, init);
 	// 이동 응답의 로그인 redirect는 SvelteKit이 스스로 따라간다(여기서는 보관만 비우고 다른 탭에 알린다). 401만 직접 로그인으로.
-	void track(store(key, url, res))
+	void track(store(key, url, res, g))
 		.then((r) => {
 			if (r.login && res.status === 401) toLogin(null);
 		})

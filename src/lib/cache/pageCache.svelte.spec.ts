@@ -569,6 +569,74 @@ describe('B16-3 M1 — 다른 탭·세션 만료에서 이전 사용자 화면�
 		expect(set.mock.calls.filter(([k]) => k === PING_KEY)).toEqual([]);
 	});
 
+	it('B16 L1: 저장(쓰기) 전에 시작해 저장 뒤에 끝난 데이터 요청은 보관하지 않는다(세대 카운터)', async () => {
+		let release!: (r: Response) => void;
+		const slow = vi.fn(() => new Promise<Response>((r) => (release = r)));
+		goingTo('/portfolio');
+		const p = handle(slow as never, dataUrl('/portfolio').href); // 쓰기 전 값을 가지고 오는 중
+		await handle(
+			(async () => res('{}')) as never,
+			new URL('/portfolio?/save', location.href).href,
+			{
+				method: 'POST'
+			}
+		);
+		release(res(body('before-write')));
+		await p;
+		await whenIdle();
+		expect(pcKeys()).toEqual([]);
+		const native = vi.fn(async () => res(body('after-write')));
+		goingTo('/portfolio');
+		expect(await text(handle(native as never, dataUrl('/portfolio').href))).toBe(
+			body('after-write')
+		);
+		expect(native).toHaveBeenCalledTimes(1);
+	});
+
+	it('B16 L1: 쓰기가 진행 중일 때 시작한 데이터 요청도 보관하지 않는다', async () => {
+		let releasePost!: (r: Response) => void;
+		const post = handle(
+			(() => new Promise<Response>((r) => (releasePost = r))) as never,
+			new URL('/portfolio?/save', location.href).href,
+			{ method: 'POST' }
+		);
+		goingTo('/portfolio');
+		await handle((async () => res(body('mid-write'))) as never, dataUrl('/portfolio').href);
+		await whenIdle();
+		expect(pcKeys()).toEqual([]);
+		releasePost(res('{}'));
+		await post;
+	});
+
+	it('B16 L1: 뒤 갱신 중에 지워지면(쓰기) 그 응답도 보관하지 않는다', async () => {
+		history.replaceState(null, '', '/stocks');
+		goingTo('/stocks');
+		await handle((async () => res(body('old'))) as never, dataUrl('/stocks').href);
+		await whenIdle();
+		await vi.advanceTimersByTimeAsync(6_000);
+		let release!: (r: Response) => void;
+		goingTo('/stocks');
+		await handle(
+			(() => new Promise<Response>((r) => (release = r))) as never,
+			dataUrl('/stocks').href
+		);
+		await handle((async () => res('{}')) as never, new URL('/stocks?/x', location.href).href, {
+			method: 'POST'
+		});
+		release(res(body('pre-write')));
+		await whenIdle();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(pcKeys()).toEqual([]);
+		expect(invalidateAll).not.toHaveBeenCalled();
+	});
+
+	it('세대가 그대로면(지운 적 없음) 평소처럼 보관한다', async () => {
+		goingTo('/portfolio');
+		await handle((async () => res(body('ok'))) as never, dataUrl('/portfolio').href);
+		await whenIdle();
+		expect(pcKeys().length).toBe(1);
+	});
+
 	it('L2: 쓰기 요청이 네트워크 실패해도 보관을 비운다(오류는 그대로 던진다)', async () => {
 		await seed('/portfolio');
 		expect(pcKeys().length).toBe(1);
