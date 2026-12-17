@@ -25,12 +25,17 @@ export function rowToSaved(row: GoalPlanRow): SavedPlan {
 			? [{ drop: o.drop, extra: o.extra }]
 			: [];
 	});
+	const assump = obj(row.assumptions);
 	const draft = draftFromColumns({
 		title: row.title,
 		instruments,
 		cost_profile: cost,
 		rules: { ...(rules as Partial<RulesRaw>), tiers },
-		assumptions: { form: obj(obj(row.assumptions).form) }
+		assumptions: {
+			form: obj(assump.form),
+			weightOverrides: assump.weightOverrides,
+			valuationMode: assump.valuationMode
+		}
 	});
 	return {
 		...draft,

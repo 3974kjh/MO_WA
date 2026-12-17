@@ -12,6 +12,14 @@
 	import { EMPTY_RULES, parseRules, type RulesRaw } from '$lib/goal/rules';
 	import type { ThesisState } from '$lib/goal/thesis';
 	import {
+		DEFAULT_WEIGHT_REGISTRY,
+		isDefaultWeightConfig,
+		normalizeWeightConfig,
+		type FactorInputs,
+		type WeightConfig,
+		type WeightRegistry
+	} from '$lib/goal/weights';
+	import {
 		PLAN_MAX_INSTRUMENTS,
 		type PlanDraft,
 		type SavedPlan,
@@ -28,6 +36,7 @@
 	import HistorySource from './HistorySource.svelte';
 	import CostWaterfall from './CostWaterfall.svelte';
 	import DropCompare from './DropCompare.svelte';
+	import type { Component } from 'svelte';
 	import ThesisCheck from './ThesisCheck.svelte';
 	import FanChart from './FanChart.svelte';
 	import GoalForm from './GoalForm.svelte';
@@ -45,7 +54,8 @@
 		today = kstDateOf(new Date()),
 		savedPlan = { status: 'unavailable' },
 		planError = null,
-		thesis = { status: 'unavailable' }
+		thesis = { status: 'unavailable' },
+		factorInputs
 	}: {
 		holdings?: readonly HoldingChoice[];
 		holdingsError?: string | null;
@@ -56,6 +66,8 @@
 		planError?: string | null;
 		/** G10 논지 점검 기록 */
 		thesis?: ThesisState;
+		/** G9 지표 입력(선택, 테스트·실데이터 주입용) */
+		factorInputs?: FactorInputs;
 	} = $props();
 
 	// G5: 저장된 계획이 있으면 그 입력 그대로(빈 칸은 빈 칸) 시작한다. 처음 한 번만 — 이후 입력은 사용자 것
@@ -68,6 +80,21 @@
 	let aiIds = $state<string[]>(
 		initial?.instruments.filter((i) => i.aiExposed).map((i) => i.holdingId) ?? []
 	);
+	let weights = $state<WeightConfig>(normalizeWeightConfig(initial?.weights));
+	let weightRegistry = $state.raw<WeightRegistry>(DEFAULT_WEIGHT_REGISTRY);
+	/** G9 가중치·기여도 카드는 필요할 때만 지연 로드(/goal 초기 번들 유지) */
+	let WeightsComp = $state.raw<Component<{
+		config: WeightConfig;
+		registry: WeightRegistry;
+		adjustment: typeof view.weights;
+		onconfig: (c: WeightConfig) => void;
+		onregistry: (r: WeightRegistry) => void;
+	}> | null>(null);
+	$effect(() => {
+		if ((view.status === 'ok' || view.weights.hasUserOverride) && !WeightsComp) {
+			import('./WeightsCard.svelte').then((m) => (WeightsComp = m.default));
+		}
+	});
 
 	function copyRules(r: RulesRaw): RulesRaw {
 		return { ...r, tiers: r.tiers.map((t) => ({ ...t })) };
@@ -79,6 +106,7 @@
 		planTitle = p?.title ?? '';
 		rules = copyRules(p?.rules ?? EMPTY_RULES);
 		aiIds = p?.instruments.filter((i) => i.aiExposed).map((i) => i.holdingId) ?? [];
+		weights = normalizeWeightConfig(p?.weights);
 	}
 	$effect(() => {
 		// 값만 얕게 복사한다(칸은 모두 문자열·불리언). $state.snapshot은 홈까지 나눠 쓰는 런타임 묶음을 키운다.
@@ -120,7 +148,10 @@
 			holdings,
 			series: merged,
 			run,
-			seriesLoading: loadingKey
+			seriesLoading: loadingKey,
+			weights,
+			weightRegistry,
+			factorInputs
 		})
 	);
 	const parsedForm = $derived(parseGoalForm(committed).parsed);
@@ -144,7 +175,8 @@
 				ticker: h.ticker?.slice(0, 20) ?? null,
 				currency: h.currency,
 				aiExposed: aiIds.includes(h.id)
-			}))
+			})),
+		...(isDefaultWeightConfig(weights) ? {} : { weights })
 	});
 	/** 저장할 때 같이 남기는 결과 요약(글자 그대로, 계산이 다 됐을 때만) */
 	const lastResult = $derived<Record<string, string>>(
@@ -299,6 +331,30 @@
 			{monthly}
 			rules={parsedRules}
 		/>
+	</Card>
+
+	<Card title="가중치 조정 · 기여도">
+		{#if view.status === 'ok' || view.weights.hasUserOverride}
+			{#if WeightsComp}
+				<WeightsComp
+					config={weights}
+					registry={weightRegistry}
+					adjustment={view.weights}
+					onconfig={(c) => (weights = c)}
+					onregistry={(r) => (weightRegistry = r)}
+				/>
+			{:else}
+				<p class="muted">가중치 조정 도구를 불러오는 중이에요.</p>
+			{/if}
+		{:else}
+			<div class="slot">
+				<p class="slot-state">입력 필요</p>
+				<p class="muted">
+					목표와 금액을 넣으면 종목·경제지표 가중치와 기여도 막대를 조정할 수 있어요. 현재는 모두
+					미검증이라 기본 0이에요.
+				</p>
+			</div>
+		{/if}
 	</Card>
 
 	<Card title="분기 논지 점검">

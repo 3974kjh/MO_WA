@@ -1,0 +1,109 @@
+{
+  "version": "v1",
+  "updatedAt": "2026-12-18",
+  "passRule": {
+    "minBrierImprovementPct": 5,
+    "minIndependentWindows": 8,
+    "requireSignConsistent": true
+  },
+  "factors": [
+    {
+      "id": "valuation",
+      "group": "stock",
+      "label": "밸류에이션(PER·PBR)",
+      "verified": false,
+      "defaultWeight": 0,
+      "status": "unverified",
+      "brierImprovementPct": null,
+      "independentWindows": 0,
+      "signConsistent": null,
+      "source": "종목 밸류에이션 장기 이력 미수집",
+      "period": null,
+      "reason": "장기 이력 없음(독립 구간 8개 미만) — 미검증, 기본 0"
+    },
+    {
+      "id": "earnings_rev",
+      "group": "stock",
+      "label": "실적 추정치 변화",
+      "verified": false,
+      "defaultWeight": 0,
+      "status": "unverified",
+      "brierImprovementPct": null,
+      "independentWindows": 0,
+      "signConsistent": null,
+      "source": "실적 추정치 장기 이력 미수집",
+      "period": null,
+      "reason": "장기 이력 없음(독립 구간 8개 미만) — 미검증, 기본 0"
+    },
+    {
+      "id": "profit_margin",
+      "group": "stock",
+      "label": "이익률",
+      "verified": false,
+      "defaultWeight": 0,
+      "status": "unverified",
+      "brierImprovementPct": null,
+      "independentWindows": 0,
+      "signConsistent": null,
+      "source": "이익률 장기 이력 미수집",
+      "period": null,
+      "reason": "장기 이력 없음(독립 구간 8개 미만) — 미검증, 기본 0"
+    },
+    {
+      "id": "rate",
+      "group": "macro",
+      "label": "금리",
+      "verified": false,
+      "defaultWeight": 0,
+      "status": "unverified",
+      "brierImprovementPct": null,
+      "independentWindows": 0,
+      "signConsistent": null,
+      "source": "market_indicators(ust10y, 약 2.5개월)",
+      "period": "2026-10 ~ 2026-12",
+      "reason": "DB 지표 약 2.5개월(독립 구간 8개 미만) — 미검증, 기본 0"
+    },
+    {
+      "id": "fx",
+      "group": "macro",
+      "label": "환율",
+      "verified": false,
+      "defaultWeight": 0,
+      "status": "unverified",
+      "brierImprovementPct": null,
+      "independentWindows": 0,
+      "signConsistent": null,
+      "source": "market_indicators(usdkrw, 약 2.5개월)",
+      "period": "2026-10 ~ 2026-12",
+      "reason": "DB 지표 약 2.5개월(독립 구간 8개 미만) — 미검증, 기본 0"
+    },
+    {
+      "id": "economy",
+      "group": "macro",
+      "label": "경기",
+      "verified": false,
+      "defaultWeight": 0,
+      "status": "unverified",
+      "brierImprovementPct": null,
+      "independentWindows": 0,
+      "signConsistent": null,
+      "source": "경기 지표 장기 이력 미수집",
+      "period": null,
+      "reason": "장기 이력 없음(독립 구간 8개 미만) — 미검증, 기본 0"
+    },
+    {
+      "id": "vix",
+      "group": "macro",
+      "label": "VIX",
+      "verified": false,
+      "defaultWeight": 0,
+      "status": "unverified",
+      "brierImprovementPct": null,
+      "independentWindows": 0,
+      "signConsistent": null,
+      "source": "market_indicators(vix, 약 2.5개월)",
+      "period": "2026-10 ~ 2026-12",
+      "reason": "DB 지표 약 2.5개월(독립 구간 8개 미만) — 미검증, 기본 0"
+    }
+  ]
+}

@@ -26,7 +26,15 @@ import {
 } from './form';
 import { analyzeGoal, type GoalAnalysis } from './goal';
 import { futureValue, krwRateFromUsd, principalOf, requiredCagr, type Ymd } from './math';
-import { seriesKeyForHolding } from './returnSeries';
+import { FX_SERIES_KEY, seriesKeyForHolding } from './returnSeries';
+import {
+	computeWeightAdjustment,
+	fxInputFromLevels,
+	type FactorInputs,
+	type WeightAdjustment,
+	type WeightConfig,
+	type WeightRegistry
+} from './weights';
 import type { HistoryRequest, HistoryRun } from './sim/engine';
 import { quantile, shareAtLeast } from './sim/paths';
 import {
@@ -126,6 +134,8 @@ export interface GoalView {
 	costsNeed: MissingInput[];
 	monthlyNeed: { text: string; foot: string } | null;
 	warnings: GoalWarning[];
+	/** G9 가중치 조정·기여도 */
+	weights: WeightAdjustment;
 }
 
 const MINUS = '\u2212';
@@ -251,6 +261,10 @@ export function buildGoalView(args: {
 	run?: HistoryRun | null;
 	/** 고른 종목의 시계열을 받아 오는 중이면 그 키(G8 L-3: 종목 시계열은 고를 때만 받는다) */
 	seriesLoading?: string | null;
+	/** G9 가중치 설정·레지스트리·지표 입력(전부 기본이면 G8과 동일) */
+	weights?: WeightConfig | null;
+	weightRegistry?: WeightRegistry;
+	factorInputs?: FactorInputs;
 }): GoalView {
 	const { raw, today, holdings } = args;
 	const series: GoalSeriesState = args.series ?? { status: 'unavailable' };
@@ -262,6 +276,31 @@ export function buildGoalView(args: {
 			? 'overseas_stock'
 			: 'domestic_stock'
 		: raw.assetClass;
+
+	// G9: 기대수익률(원화 기준)·변동성에 가중치 조정 적용(모두 0이면 기준값 그대로)
+	const fxChangeMissing = assetClass === 'overseas_stock' && p.fxChange === null;
+	const baseKrwRate =
+		p.expectedRate === null
+			? null
+			: assetClass === 'overseas_stock'
+				? p.fxChange === null
+					? null
+					: krwRateFromUsd(p.expectedRate, p.fxChange)
+				: p.expectedRate;
+	const mergedInputs: FactorInputs = { ...(args.factorInputs ?? {}) };
+	if (mergedInputs.fx === undefined && series.status === 'ready') {
+		const fxS = series.series.find((s) => s.series_key === FX_SERIES_KEY);
+		if (fxS) mergedInputs.fx = fxInputFromLevels(fxS.levels, fxS.last_month);
+	}
+	const weightAdj = computeWeightAdjustment({
+		baseReturn: baseKrwRate,
+		baseVolatility: p.volatility,
+		registry: args.weightRegistry,
+		config: args.weights,
+		inputs: mergedInputs
+	});
+	const krwRate = weightAdj.adjustedReturn;
+	const effVol = weightAdj.adjustedVolatility;
 
 	const base: GoalView = {
 		status: 'empty',
@@ -282,7 +321,8 @@ export function buildGoalView(args: {
 		waterfall: null,
 		costsNeed: [],
 		monthlyNeed: null,
-		warnings: []
+		warnings: [],
+		weights: weightAdj
 	};
 
 	const coreMissing = (['targetDate', 'target', 'start', 'monthly'] as const).filter(
@@ -311,16 +351,7 @@ export function buildGoalView(args: {
 	const targetDate = p.targetDate as string;
 	const target = p.target as NonNullable<ParsedGoal['target']>;
 
-	// 기대수익률을 원화 기준으로: 달러 자산은 환율 연 변화를 사용자가 직접 정해야 한다(비우면 숫자를 만들지 않는다 — 0%도 직접 골라야 한다).
-	const fxChangeMissing = assetClass === 'overseas_stock' && p.fxChange === null;
-	const krwRate =
-		p.expectedRate === null
-			? null
-			: assetClass === 'overseas_stock'
-				? p.fxChange === null
-					? null
-					: krwRateFromUsd(p.expectedRate, p.fxChange)
-				: p.expectedRate;
+	// krwRate·fxChangeMissing은 위에서 G9 가중치 조정과 함께 계산했다(가중치 0이면 기준값 그대로).
 
 	const analysis: GoalAnalysis = analyzeGoal({
 		asOf: today,
@@ -444,7 +475,10 @@ export function buildGoalView(args: {
 		months,
 		start,
 		monthly,
-		satellite
+		satellite,
+		weightShift: weightAdj.active
+			? { returnPp: weightAdj.totalReturnPp, volPp: weightAdj.totalVolPp }
+			: null
 	});
 	// 고른 종목 시계열을 받는 중이면 지수 대체 결과를 잠깐 보여 주지 않는다(깜빡임·오해 방지)
 	const loadingHolding = holdingKey !== null && args.seriesLoading === holdingKey;
@@ -654,8 +688,8 @@ export function buildGoalView(args: {
 			const n = netAtMedian(start, monthly, b.final.p50);
 			if (n && n.status === 'ok') waterfall = n;
 		}
-	} else if (needAssump.length === 0 && krwRate !== null && p.volatility !== null) {
-		const idx: AssetAssumption = { weight: 1, annualRate: krwRate, volatility: p.volatility };
+	} else if (needAssump.length === 0 && krwRate !== null && effVol !== null) {
+		const idx: AssetAssumption = { weight: 1, annualRate: krwRate, volatility: effVol };
 		const mkRow = (
 			key: StrategyKey,
 			label: string,
@@ -685,7 +719,7 @@ export function buildGoalView(args: {
 			core = blank('coresat', '코어·위성', need.join('·') + '을(를) 넣으면 계산돼요');
 		} else {
 			core = mkRow('coresat', '코어·위성', start, monthly, [
-				{ weight: 1 - w, annualRate: krwRate, volatility: p.volatility },
+				{ weight: 1 - w, annualRate: krwRate, volatility: effVol },
 				{ weight: w, annualRate: stockRate, volatility: p.stockVol }
 			]);
 		}

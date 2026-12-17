@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { EMPTY_FORM } from '$lib/goal/form';
 import { MAX_TIERS } from '$lib/goal/rules';
 import { PLAN_MAX_INSTRUMENTS, type PlanDraft } from '$lib/goal/savedPlan';
+import { FACTOR_IDS, WEIGHT_MAX_PP, WEIGHT_MIN_PP } from '$lib/goal/weights';
 
 const cellStr = z.string().max(40);
 const formShape: Record<string, z.ZodType> = {};
@@ -42,12 +43,27 @@ export const instrumentSchema = z
 	})
 	.strict();
 
+const factorOverrideSchema = z
+	.object({
+		retPp: z.number().finite().min(WEIGHT_MIN_PP).max(WEIGHT_MAX_PP).optional(),
+		volPp: z.number().finite().min(WEIGHT_MIN_PP).max(WEIGHT_MAX_PP).optional()
+	})
+	.strict();
+
+export const weightsSchema = z
+	.object({
+		valuationMode: z.enum(['off', 'conservative', 'custom']),
+		overrides: z.partialRecord(z.enum(FACTOR_IDS), factorOverrideSchema)
+	})
+	.strict();
+
 export const draftSchema = z
 	.object({
 		title: z.string().max(80),
 		form: formSchema,
 		rules: rulesSchema,
-		instruments: z.array(instrumentSchema).max(PLAN_MAX_INSTRUMENTS)
+		instruments: z.array(instrumentSchema).max(PLAN_MAX_INSTRUMENTS),
+		weights: weightsSchema.optional()
 	})
 	.strict();
 

@@ -6,6 +6,14 @@
  */
 import { EMPTY_FORM, parseGoalForm, type GoalFormRaw } from './form';
 import { EMPTY_RULES, parseRules, type RulesRaw } from './rules';
+import {
+	isDefaultWeightConfig,
+	normalizeWeightConfig,
+	type FactorId,
+	type FactorOverride,
+	type ValuationMode,
+	type WeightConfig
+} from './weights';
 
 export const PLAN_SCHEMA_VERSION = 1;
 export const PLAN_TITLE_MAX = 40;
@@ -36,6 +44,8 @@ export interface PlanDraft {
 	form: GoalFormRaw;
 	rules: RulesRaw;
 	instruments: PlanInstrument[];
+	/** G9 가중치 사용자 조정(기본이면 생략, assumptions JSONB에 저장) */
+	weights?: WeightConfig;
 }
 
 export interface SavedPlan extends PlanDraft {
@@ -78,7 +88,12 @@ export interface PlanColumns {
 	}>;
 	cost_profile: Record<string, string>;
 	rules: RulesRaw & { schema_version: number };
-	assumptions: { schema_version: number; form: Omit<GoalFormRaw, (typeof COST_KEYS)[number]> };
+	assumptions: {
+		schema_version: number;
+		form: Omit<GoalFormRaw, (typeof COST_KEYS)[number]>;
+		weightOverrides?: Partial<Record<FactorId, FactorOverride>>;
+		valuationMode?: ValuationMode;
+	};
 	last_result: Record<string, string>;
 }
 
@@ -181,10 +196,18 @@ export function checkPlanDraft(d: PlanDraft, lastResult: Record<string, string> 
 		})),
 		cost_profile: cost,
 		rules: { ...d.rules, schema_version: PLAN_SCHEMA_VERSION },
-		assumptions: {
-			schema_version: PLAN_SCHEMA_VERSION,
-			form: rest as PlanColumns['assumptions']['form']
-		},
+		assumptions: (() => {
+			const w = normalizeWeightConfig(d.weights);
+			const baseA: PlanColumns['assumptions'] = {
+				schema_version: PLAN_SCHEMA_VERSION,
+				form: rest as PlanColumns['assumptions']['form']
+			};
+			if (!isDefaultWeightConfig(w)) {
+				baseA.valuationMode = w.valuationMode;
+				baseA.weightOverrides = w.overrides;
+			}
+			return baseA;
+		})(),
 		last_result: lastResult
 	};
 	for (const k of Object.keys(PLAN_DB_BYTES) as (keyof typeof PLAN_DB_BYTES)[])
@@ -198,7 +221,11 @@ export function draftFromColumns(c: {
 	instruments: PlanColumns['instruments'];
 	cost_profile: Record<string, string>;
 	rules: Partial<RulesRaw>;
-	assumptions: { form?: Partial<GoalFormRaw> };
+	assumptions: {
+		form?: Partial<GoalFormRaw>;
+		weightOverrides?: unknown;
+		valuationMode?: unknown;
+	};
 }): PlanDraft {
 	// 아는 칸만, 같은 타입일 때만 가져온다(저장 뒤 칸이 늘거나 줄어도 화면이 깨지지 않게)
 	const form: GoalFormRaw = { ...EMPTY_FORM };
@@ -214,6 +241,10 @@ export function draftFromColumns(c: {
 	const rr = rules as unknown as Record<string, unknown>;
 	for (const k of Object.keys(EMPTY_RULES))
 		if (k !== 'tiers' && typeof rs[k] === 'string') rr[k] = rs[k];
+	const weights = normalizeWeightConfig({
+		valuationMode: c.assumptions.valuationMode,
+		overrides: c.assumptions.weightOverrides
+	});
 	return {
 		title: c.title,
 		form,
@@ -224,6 +255,7 @@ export function draftFromColumns(c: {
 			ticker: i.ticker,
 			currency: i.currency,
 			aiExposed: i.ai_exposed
-		}))
+		})),
+		...(isDefaultWeightConfig(weights) ? {} : { weights })
 	};
 }

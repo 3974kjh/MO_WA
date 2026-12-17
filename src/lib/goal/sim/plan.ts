@@ -162,6 +162,46 @@ function evaluate(key: string, byKey: Map<string, GoalSeries>, months: number): 
 	};
 }
 
+/** G9: 가중치 조정(기대수익률·변동폭 %p)을 월 수익률 배열에 반영. 둘 다 0이면 호출하지 않는다 */
+function shiftMonthlyReturns(mr: MonthlyReturns, returnPp: number, volPp: number): MonthlyReturns {
+	const dm = returnPp / 100 / 12;
+	const dv = volPp / 100;
+	let scale = 1;
+	let mean = 0;
+	if (dv !== 0) {
+		let sum = 0;
+		let cnt = 0;
+		for (let i = 0; i < mr.r.length; i++) {
+			const x = mr.r[i];
+			if (Number.isFinite(x)) {
+				sum += x;
+				cnt++;
+			}
+		}
+		if (cnt > 1) {
+			mean = sum / cnt;
+			let ss = 0;
+			for (let i = 0; i < mr.r.length; i++) {
+				const x = mr.r[i];
+				if (Number.isFinite(x)) ss += (x - mean) * (x - mean);
+			}
+			const annVol = Math.sqrt(ss / (cnt - 1)) * Math.sqrt(12);
+			if (annVol > 0) scale = Math.max(0.1, (annVol + dv) / annVol);
+		}
+	}
+	const out = new Float64Array(mr.r.length);
+	for (let i = 0; i < mr.r.length; i++) {
+		const x = mr.r[i];
+		if (!Number.isFinite(x)) {
+			out[i] = x;
+			continue;
+		}
+		const next = (scale === 1 ? x : mean + (x - mean) * scale) + dm;
+		out[i] = Math.max(-0.99, next);
+	}
+	return { first: mr.first, r: out };
+}
+
 export function planHistory(args: {
 	state: GoalSeriesState;
 	/** 고른 보유 종목의 시리즈 키(없으면 null) */
@@ -172,6 +212,8 @@ export function planHistory(args: {
 	monthly: number;
 	/** 코어·위성 설정(위성 비중·종목 할인폭, 소수). 없으면 null */
 	satellite: { weight: number; discount: number } | null;
+	/** G9 가중치 조정(%p). null이거나 둘 다 0이면 G8과 비트 단위로 동일 */
+	weightShift?: { returnPp: number; volPp: number } | null;
 }): HistoryPlan {
 	const { state, months } = args;
 	if (state.status !== 'ready') return { status: state.status };
@@ -209,7 +251,14 @@ export function planHistory(args: {
 			: { status: 'blocked', reason: 'NO_OVERLAP' };
 	}
 
-	const key = [
+	const ws =
+		args.weightShift && (args.weightShift.returnPp !== 0 || args.weightShift.volPp !== 0)
+			? args.weightShift
+			: null;
+	const targetR = ws ? shiftMonthlyReturns(main.r, ws.returnPp, ws.volPp) : main.r;
+	const adjCoresat =
+		ws && coresatR ? shiftMonthlyReturns(coresatR, ws.returnPp, ws.volPp) : coresatR;
+	const keyParts = [
 		main.used.key,
 		main.used.sha8,
 		months,
@@ -218,7 +267,9 @@ export function planHistory(args: {
 		coresat.status === 'ready'
 			? `${coresat.core.key}:${coresat.core.sha8}+${coresat.satellite.key}:${coresat.satellite.sha8}@${args.satellite?.weight}/${args.satellite?.discount}`
 			: '-'
-	].join('|');
+	];
+	if (ws) keyParts.push(`w:${ws.returnPp.toFixed(2)}/${ws.volPp.toFixed(2)}`);
+	const key = keyParts.join('|');
 	return {
 		status: 'ready',
 		request: {
@@ -226,8 +277,8 @@ export function planHistory(args: {
 			months,
 			start: args.start,
 			monthly: args.monthly,
-			target: main.r,
-			coresat: coresatR
+			target: targetR,
+			coresat: adjCoresat
 		},
 		used: main.used,
 		fallbackFrom: holdingEval && !holdingEval.ok ? holdingEval.tried : null,
