@@ -311,10 +311,10 @@
 {#if sheetItem}
 	<Sheet open onclose={closeSheet} title={sheetItem.name} variant="bottom">
 		<div data-testid="score-sheet">
-			<ComplexInfo item={sheetItem} history />
+			<ComplexInfo item={sheetItem} history rationale />
 			<p class="why">
-				점수는 단지 평가 총점(100점 만점)이고, 등급은 관심 여부와 봇 별점으로 정해요. 항목별 세부
-				점수는 자료가 들어오면 여기에 보여요.
+				점수는 단지 평가 총점(100점 만점)이고, 등급은 관심 여부와 봇 별점으로 정해요. 항목별 점수와
+				근거는 위 '점수 근거'에서 볼 수 있어요.
 			</p>
 		</div>
 		{#snippet footer()}

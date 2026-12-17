@@ -13,6 +13,7 @@
 import { navigating } from '$app/state';
 import { invalidateAll } from '$app/navigation';
 import { clearHistoryCache } from '$lib/realestate/historyClient';
+import { clearRationaleCache } from '$lib/realestate/rationaleClient';
 import { safeNextPath } from '$lib/nav/safeNext';
 
 /** 값이 자주 변하는 화면(시세·지표·보유): 5초 안은 그대로, 지나면 뒤에서 새로 받는다. 5분이 넘으면 쓰지 않는다. */
@@ -99,6 +100,7 @@ export function clearAll(): void {
 	mem.clear();
 	revalidating.clear();
 	clearHistoryCache();
+	clearRationaleCache();
 	const s = ss();
 	if (!s) return;
 	try {

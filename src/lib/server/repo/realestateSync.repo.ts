@@ -55,6 +55,19 @@ export async function findExistingRe(
 	return { rows: (data ?? []) as Row[], missing: false, error: null };
 }
 
+/**
+ * re-rationale: rationale 칸이 있는지 확인(마이그레이션 20261218100000 전이면 missing). 쓰기 전에 불러 아무것도 쓰기 전에 거절한다.
+ */
+export async function probeRationaleColumn(
+	repo: RepoClient
+): Promise<{ missing: boolean; error: DbErr }> {
+	let q = fromRepo(repo, 're_complexes').select('rationale');
+	q = withOwnerFilter(q, requireOwnerId(repo));
+	const { error } = await q.limit(1);
+	if (error) return { missing: miss(error), error: miss(error) ? null : (error as Error) };
+	return { missing: false, error: null };
+}
+
 /** 단지·청약 upsert(열 구성별로 나눠서). 반환 행은 id·키만. */
 export async function upsertReRows(
 	repo: RepoClient,

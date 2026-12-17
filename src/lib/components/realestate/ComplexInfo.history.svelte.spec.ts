@@ -68,7 +68,12 @@ describe('시세 추이 지연 조회', () => {
 		await vi.waitFor(() =>
 			expect(document.querySelector('[data-testid="history-empty"]')).not.toBeNull()
 		);
-		expect(spy).toHaveBeenCalledTimes(1);
-		expect(String(spy.mock.calls[0]![0])).toContain(`/complex/${item.id}/history`);
+		// 시트를 열면 이 단지의 시세 기록과 점수 근거를 한 번씩만 부른다(re-rationale)
+		await vi.waitFor(() => expect(spy.mock.calls.length).toBeGreaterThanOrEqual(2));
+		const urls = spy.mock.calls.map((c) => String(c[0])).sort();
+		expect(urls).toEqual([
+			`/realestate/complex/${item.id}/history`,
+			`/realestate/complex/${item.id}/rationale`
+		]);
 	});
 });

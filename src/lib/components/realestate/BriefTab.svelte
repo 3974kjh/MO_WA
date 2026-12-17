@@ -23,6 +23,8 @@
 		headline: string | null;
 		summary: string | null;
 		report_date: string;
+		/** 같은 날 부속 리포트(점수 근거) — 줄 수에 안 세고 링크로만 */
+		companion?: { slug: string; title: string };
 	};
 	let {
 		briefs,
@@ -42,6 +44,7 @@
 			.map((l) => l.trim())
 			.filter(Boolean)
 	);
+	const compHref = (i: Item) => (i.companion ? href({ ...i, slug: i.companion.slug }) : '');
 	const href = (i: Item, mode?: 'detail') =>
 		`${resolve('/(app)/realestate/briefs/[date]/[slug]', { date: i.report_date, slug: i.slug })}${mode ? `?mode=${mode}` : ''}`;
 </script>
@@ -95,6 +98,13 @@
 					href={href(latest, 'detail')}
 					data-testid="re-brief-open-detail">상세 보기</a
 				>
+				{#if latest.companion}
+					<a
+						class="btn preset-outlined-surface-500"
+						href={compHref(latest)}
+						data-testid="re-brief-open-companion">점수 근거 리포트</a
+					>
+				{/if}
 				<!-- eslint-enable svelte/no-navigation-without-resolve -->
 			</div>
 		</Card>
@@ -103,11 +113,19 @@
 			<div data-testid="re-brief-list">
 				<MonthGroupList {groups} itemKey={(it) => it.id}>
 					{#snippet item(it: Item)}
-						<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- href()가 resolve()로 만든 주소 -->
-						<a class="row" href={href(it)}>
-							<span class="d num">{shortBriefingDate(it.report_date)}</span>
-							<span class="t">{headlineText(it.headline, it.summary).text}</span>
-						</a>
+						<div class="rw">
+							<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- href()가 resolve()로 만든 주소 -->
+							<a class="row" href={href(it)}>
+								<span class="d num">{shortBriefingDate(it.report_date)}</span>
+								<span class="t">{headlineText(it.headline, it.summary).text}</span>
+							</a>
+							{#if it.companion}
+								<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- href()가 resolve()로 만든 주소 -->
+								<a class="comp" href={compHref(it)} data-testid="re-brief-companion"
+									>점수 근거<span class="sr-only"> ({shortBriefingDate(it.report_date)})</span></a
+								>
+							{/if}
+						</div>
 					{/snippet}
 				</MonthGroupList>
 			</div>
@@ -154,6 +172,28 @@
 		flex-wrap: wrap;
 		gap: 8px;
 		margin-top: 16px;
+	}
+	.rw {
+		display: flex;
+		align-items: stretch;
+	}
+	.rw .row {
+		flex: 1;
+		min-width: 0;
+	}
+	.comp {
+		display: inline-flex;
+		align-items: center;
+		flex: none;
+		min-height: 44px;
+		padding: 0 16px 0 8px;
+		font-size: var(--text-sm);
+		font-weight: 600;
+		color: var(--color-accent);
+		text-decoration: none;
+	}
+	.comp:hover {
+		text-decoration: underline;
 	}
 	.row {
 		display: grid;

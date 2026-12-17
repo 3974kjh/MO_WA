@@ -40,7 +40,7 @@ export function isMissingSchemaError(
 	const c = err.code ?? '';
 	if (c === '42703' || c === '42P01' || c === 'PGRST204' || c === 'PGRST205') return true;
 	return (
-		/last_seen_date|re_sync_runs/.test(err.message ?? '') &&
+		/last_seen_date|re_sync_runs|rationale/.test(err.message ?? '') &&
 		/column|relation|table|schema cache/i.test(err.message ?? '')
 	);
 }
