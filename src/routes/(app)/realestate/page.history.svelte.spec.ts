@@ -4,6 +4,7 @@
  * 얕은 replaceState(주소창·page.state만 바뀜)와 링크 이동·뒤로를 SvelteKit처럼 재현한다.
  * 지도 탭은 키가 없는 폴백(목록 행 = 핀 선택)으로 본다. 지도 핀 경로는 MapTab.link.svelte.spec.ts.
  */
+import { DEFAULT_CRITERIA } from '$lib/realestate/criteria';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { page } from 'vitest/browser';
@@ -62,6 +63,13 @@ const dataFor = (href: string) => {
 		briefs: [],
 		trend: null,
 		trendQuery: { src: 'reb', cad: 'weekly', metric: 'sale' },
+		criteria: {
+			value: DEFAULT_CRITERIA,
+			isDefault: true,
+			updatedAt: null,
+			updatedBy: null,
+			error: false
+		},
 		error: null,
 		priceError: null,
 		mapKeyId: null,

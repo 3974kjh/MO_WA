@@ -10,8 +10,10 @@
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import { cachedRationale, fetchRationale } from '$lib/realestate/rationaleClient';
 	import type { RationaleView, RationaleViewItem } from '$lib/realestate/rationale';
+	import { RATIONALE_SLOT_H } from '$lib/realestate/rationaleLayout';
 
 	let { id }: { id: string } = $props();
+	const SKEL_ROWS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 
 	let status = $state<'loading' | 'ready' | 'error'>('loading');
 	let view = $state<RationaleView | null>(null);
@@ -66,6 +68,7 @@
 	aria-label="점수 근거"
 	data-testid="complex-rationale"
 	aria-busy={status === 'loading'}
+	style:--rat-slot-h="{RATIONALE_SLOT_H}px"
 >
 	<div class="head">
 		<h4>점수 근거</h4>
@@ -73,7 +76,11 @@
 	</div>
 
 	{#if status === 'loading'}
-		<div class="skel" role="status" aria-label="점수 근거를 불러오는 중"></div>
+		<div class="skel" role="status" aria-label="점수 근거를 불러오는 중">
+			{#each SKEL_ROWS as n (n)}
+				<span class="sk-row"><i class="sk-l"></i><i class="sk-b"></i></span>
+			{/each}
+		</div>
 	{:else if status === 'error'}
 		<div class="box" role="alert">
 			<p>점수 근거를 불러오지 못했어요</p>
@@ -205,12 +212,38 @@
 		font-size: var(--text-xs);
 		color: var(--color-subtle);
 	}
+	/* 불러오는 동안 높이를 다 읽어 온 뒤 모습(막대 9줄 접힘 + 순서 + 링크)에 가깝게 잡아 둔다 — 도착해도 아래 내용이 밀리지 않게(R1 리뷰 Info). */
+	.rat[aria-busy='true'] {
+		min-height: var(--rat-slot-h);
+	}
 	.skel {
-		height: 132px;
+		height: calc(var(--rat-slot-h) - 49px);
 		margin-top: 8px;
-		border-radius: var(--radius-sm, 8px);
-		background: var(--color-surface-2);
+		display: grid;
+		grid-auto-rows: 51px;
+		align-content: start;
+		gap: 0;
 		animation: rat-pulse 1.2s ease-in-out infinite;
+	}
+	.sk-row {
+		display: grid;
+		align-content: center;
+		gap: 10px;
+		padding: 0 22px 0 0;
+		border-bottom: 1px solid var(--color-line);
+	}
+	.sk-row i {
+		display: block;
+		height: 8px;
+		border-radius: var(--radius-full, 999px);
+		background: var(--color-surface-2);
+	}
+	.sk-l {
+		width: 42%;
+	}
+	.sk-b {
+		width: 100%;
+		height: 6px !important;
 	}
 	@keyframes rat-pulse {
 		50% {
@@ -314,7 +347,8 @@
 		gap: 4px 8px;
 		width: 100%;
 		min-height: 44px;
-		padding: 8px 0;
+		/* 오른쪽 22px = 펼침 화살표 자리. 상세가 없는 줄도 같게 비워 변동 칸이 줄마다 같은 자리에 선다(R1 리뷰 N-1) */
+		padding: 8px 22px 8px 0;
 		box-sizing: border-box;
 		position: relative;
 		text-align: left;
@@ -325,7 +359,6 @@
 		border: 0;
 		background: transparent;
 		cursor: pointer;
-		padding-right: 22px;
 		width: 100%;
 	}
 	.btn-row:focus-visible,

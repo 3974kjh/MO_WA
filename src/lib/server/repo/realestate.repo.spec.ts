@@ -209,8 +209,11 @@ describe('FE-12 realestate.repo (읽기 전용)', () => {
 		expect(r.table).toBe('reports');
 		expect(r.params.get('kind')).toBe('eq.realestate_brief');
 		expect(r.params.get('archived_at')).toBe('is.null');
-		expect(r.params.get('order')).toBe('report_date.desc,slug.asc');
+		expect(r.params.get('order')).toBe('report_date.desc,slug.asc,id.asc');
+		// 한 쪽 = RE_BRIEF_ROWS_MAX 행(자료가 그보다 적으면 한 번으로 끝)
 		expect(r.params.get('limit')).toBe(String(RE_BRIEF_ROWS_MAX));
+		expect(r.params.get('offset')).toBe('0');
+		expect(requests).toHaveLength(1);
 		expect(new Set(r.params.getAll('owner_id'))).toEqual(new Set([`eq.${OWNER}`]));
 		const cols = r.params.get('select')!.replace(/\s/g, '').split(',');
 		expect(cols).toEqual(['id', 'slug', 'title', 'headline', 'summary', 'report_date']);
