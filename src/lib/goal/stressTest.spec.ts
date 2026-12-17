@@ -220,39 +220,41 @@ describe('deriveEpisodeWindow & runStressTests', () => {
 		});
 	});
 
-	it('실제 월말 시계열(IDX_SP500, 2026-12-18 배치본) 교차 검증: 공개 낙폭(~49%/~57%/~25%)과 월말 종가 허용 오차 내 일치', () => {
-		const sp500Path = '/workspace/mowa-goal/fdr-batch/runs/2026-12-18/series/IDX_SP500.json';
-		if (!existsSync(sp500Path)) return;
-		const j = JSON.parse(readFileSync(sp500Path, 'utf8')) as {
-			first_month: string;
-			levels: (number | null)[];
-		};
-		// 월말 종가 기준이라 일간 고점·저점 공개 수치(−49%, −57%, −25%) 대비 최대 ±5%p 차이 허용
-		const expected = [
-			{ id: 'dotcom', pub: 0.49, tol: 0.05 },
-			{ id: 'gfc', pub: 0.57, tol: 0.05 },
-			{ id: 'y2022', pub: 0.25, tol: 0.05 }
-		] as const;
-		for (const ex of expected) {
-			const spec = STRESS_EPISODES.find((e) => e.id === ex.id)!;
-			const win = deriveEpisodeWindow(j.levels, j.first_month, spec.searchFrom, spec.searchTo);
-			expect(win.ok).toBe(true);
-			if (win.ok) {
-				expect(Math.abs(win.drawdown - ex.pub)).toBeLessThanOrEqual(ex.tol);
-				expect(win.recoveryMonths).toBeGreaterThan(0);
-			}
-		}
-		// 추가로 2000·2008·2022 모든 기준 시계열이 덮이는지 확인
-		for (const f of ['IDX_SP500TR.json', 'US_SPY.json', 'US_QQQ.json', 'IDX_KOSPI.json']) {
-			const p = '/workspace/mowa-goal/fdr-batch/runs/2026-12-18/series/' + f;
-			const s = JSON.parse(readFileSync(p, 'utf8')) as {
+	const sp500Path = '/workspace/mowa-goal/fdr-batch/runs/2026-12-18/series/IDX_SP500.json';
+	it.skipIf(!existsSync(sp500Path))(
+		'실제 월말 시계열(IDX_SP500, 2026-12-18 배치본) 교차 검증: 공개 낙폭(~49%/~57%/~25%)과 월말 종가 허용 오차 내 일치',
+		() => {
+			const j = JSON.parse(readFileSync(sp500Path, 'utf8')) as {
 				first_month: string;
 				levels: (number | null)[];
 			};
-			for (const spec of STRESS_EPISODES) {
-				const win = deriveEpisodeWindow(s.levels, s.first_month, spec.searchFrom, spec.searchTo);
-				expect(win.ok, f + ' ' + spec.id).toBe(true);
+			// 월말 종가 기준이라 일간 고점·저점 공개 수치(−49%, −57%, −25%) 대비 최대 ±5%p 차이 허용
+			const expected = [
+				{ id: 'dotcom', pub: 0.49, tol: 0.05 },
+				{ id: 'gfc', pub: 0.57, tol: 0.05 },
+				{ id: 'y2022', pub: 0.25, tol: 0.05 }
+			] as const;
+			for (const ex of expected) {
+				const spec = STRESS_EPISODES.find((e) => e.id === ex.id)!;
+				const win = deriveEpisodeWindow(j.levels, j.first_month, spec.searchFrom, spec.searchTo);
+				expect(win.ok).toBe(true);
+				if (win.ok) {
+					expect(Math.abs(win.drawdown - ex.pub)).toBeLessThanOrEqual(ex.tol);
+					expect(win.recoveryMonths).toBeGreaterThan(0);
+				}
+			}
+			// 추가로 2000·2008·2022 모든 기준 시계열이 덮이는지 확인
+			for (const f of ['IDX_SP500TR.json', 'US_SPY.json', 'US_QQQ.json', 'IDX_KOSPI.json']) {
+				const p = '/workspace/mowa-goal/fdr-batch/runs/2026-12-18/series/' + f;
+				const s = JSON.parse(readFileSync(p, 'utf8')) as {
+					first_month: string;
+					levels: (number | null)[];
+				};
+				for (const spec of STRESS_EPISODES) {
+					const win = deriveEpisodeWindow(s.levels, s.first_month, spec.searchFrom, spec.searchTo);
+					expect(win.ok, f + ' ' + spec.id).toBe(true);
+				}
 			}
 		}
-	});
+	);
 });

@@ -82,12 +82,15 @@
 	let weightRegistry = $state.raw<WeightRegistry>(DEFAULT_WEIGHT_REGISTRY);
 	/** 하단 확장 카드(G11 스트레스·G10 급락 비교·G9 가중치·G10 논지 점검)를 단일 지연 청크로 로드 */
 	let ExtrasComp = $state.raw<Component<Record<string, unknown>> | null>(null);
+	let extrasFailed = $state(false);
+	function loadExtras() {
+		extrasFailed = false;
+		import('./GoalExtras.svelte')
+			.then((m) => (ExtrasComp = m.default as Component<Record<string, unknown>>))
+			.catch(() => (extrasFailed = true));
+	}
 	$effect(() => {
-		if (!ExtrasComp) {
-			import('./GoalExtras.svelte').then(
-				(m) => (ExtrasComp = m.default as Component<Record<string, unknown>>)
-			);
-		}
+		if (!ExtrasComp && !extrasFailed) loadExtras();
 	});
 
 	function copyRules(r: RulesRaw): RulesRaw {
@@ -334,6 +337,13 @@
 			onconfig={(c: WeightConfig) => (weights = c)}
 			onregistry={(r: WeightRegistry) => (weightRegistry = r)}
 		/>
+	{:else if extrasFailed}
+		<Card title="추가 분석">
+			<p class="muted">추가 분석 카드를 불러오지 못했어요.</p>
+			<button type="button" class="retry-btn" onclick={loadExtras} data-testid="goal-extras-retry"
+				>다시 불러오기</button
+			>
+		</Card>
 	{/if}
 
 	<p class="disclaimer" data-testid="goal-disclaimer">{GOAL_DISCLAIMER}</p>
@@ -391,6 +401,19 @@
 		border-radius: var(--radius-sm);
 		padding: 20px 16px;
 		text-align: center;
+	}
+	.retry-btn {
+		margin-top: 8px;
+		min-height: 44px;
+		min-width: 44px;
+		padding: 0 14px;
+		border-radius: var(--radius-md);
+		border: 1px solid var(--color-line-strong);
+		background: var(--color-surface-2);
+		color: var(--color-text);
+		font-size: var(--text-xs);
+		font-weight: 600;
+		cursor: pointer;
 	}
 	.slot-state {
 		font-size: var(--text-base);

@@ -73,7 +73,10 @@
 								<dt>최저 잔액</dt>
 								<dd data-testid={'goal-stress-low-' + ep.id}>
 									<strong>{krwText(ep.lowestBalance)}</strong>
-									<small class="down">{pct1(ep.drawdown)} · {ep.lowestMonth}</small>
+									<small class="down">기준가 {pct1(ep.drawdown)} ({ep.troughMonth})</small>
+									{#if ep.lowestMonth !== ep.troughMonth}
+										<small>최저 잔액 시점 {ep.lowestMonth}</small>
+									{/if}
 								</dd>
 							</div>
 							<div>
