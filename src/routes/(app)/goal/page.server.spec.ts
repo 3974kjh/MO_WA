@@ -212,7 +212,7 @@ describe('/goal load — 과거 시계열(G7b), 표가 없어도 안전', () => 
 			'IDX:KOSPI'
 		]);
 	});
-	it('ready: levels는 그대로 넘기고 판단 보류는 오늘(KST)로 다시 계산, 확률용 returns는 여전히 unavailable(G8 전)', async () => {
+	it('ready: 메타데이터·판단 보류만 넘기고 levels(값)는 싣지 않는다(G8까지), 판단 보류는 오늘(KST)로 다시 계산, 확률용 returns는 여전히 unavailable(G8 전)', async () => {
 		heldTwo();
 		repo.listReturnSeries.mockResolvedValue({
 			data: [
@@ -231,7 +231,16 @@ describe('/goal load — 과거 시계열(G7b), 표가 없어도 안전', () => 
 		expect(d.returnSeries.status).toBe('ready');
 		expect(d.returnSeries.asOf).toBe('2026-12-18');
 		const [g, k] = d.returnSeries.series!;
-		expect(g.levels).toHaveLength(131);
+		expect(g).not.toHaveProperty('levels');
+		expect(k).not.toHaveProperty('levels');
+		expect(JSON.stringify(d.returnSeries)).not.toContain('"levels"');
+		expect(g).toMatchObject({
+			series_key: 'US:GOOGL',
+			first_month: expect.any(String),
+			last_month: expect.any(String)
+		});
+		// 값은 안 보내도 hold 계산에는 쓴다(131개월 → SHORT_HISTORY 아님)
+		expect((g.hold as { historyMonths: number }).historyMonths).toBe(130);
 		expect(g.hold).toMatchObject({ hold: false, reasons: [] });
 		expect(k.hold).toMatchObject({ hold: true });
 		expect((k.hold as { reasons: string[] }).reasons).toEqual(['SHORT_HISTORY', 'STALE']);

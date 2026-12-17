@@ -21,7 +21,8 @@ import { kstDateOf } from '$lib/goal/math';
 
 /**
  * G7b: 화면이 읽는 과거 시계열 묶음. 표가 아직 없거나(마이그레이션 전) 못 읽으면 'unavailable' — 화면은 지금의 '준비 중' 그대로(오류 없음).
- * 'empty' = 표는 있으나 읽을 시리즈가 아직 없음. 계산은 G8(Web Worker)에서 하므로 levels는 그대로 넘긴다. hold는 오늘(KST)로 다시 계산.
+ * 'empty' = 표는 있으나 읽을 시리즈가 아직 없음. G7b는 메타데이터·가용성만 넘긴다: levels(값)는 서버에서 판단 보류(hold) 계산에만 쓰고
+ * 페이지 데이터에는 싣지 않는다(쓰는 화면이 없는 데이터를 모바일로 보내지 않음, PM 결정). 값은 G8에서 계산 화면과 함께 넘긴다. hold는 오늘(KST)로 다시 계산.
  */
 export type GoalSeriesState =
 	| { status: 'unavailable' }
@@ -37,7 +38,6 @@ export type GoalSeries = Pick<
 	| 'dividends_included'
 	| 'first_month'
 	| 'last_month'
-	| 'levels'
 > & { fetchedAt: string; hold: HoldResult };
 
 /**
@@ -111,7 +111,6 @@ async function loadGoalSeries(
 				dividends_included: s.dividends_included,
 				first_month: s.first_month,
 				last_month: s.last_month,
-				levels: s.levels,
 				fetchedAt: s.fetched_at,
 				hold: assessHold(s, asOf)
 			}))
