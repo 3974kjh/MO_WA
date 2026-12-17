@@ -11,6 +11,7 @@ export type SectionId =
 	| 'portfolio'
 	| 'assets'
 	| 'journal'
+	| 'goal'
 	| 'stocks'
 	| 'realestate'
 	| 'rules'
@@ -23,6 +24,7 @@ export type NavIcon =
 	| 'chart-pie'
 	| 'wallet'
 	| 'notebook'
+	| 'target'
 	| 'chart-line'
 	| 'building'
 	| 'shield'
@@ -40,6 +42,7 @@ export interface NavEntry {
 		| '/portfolio'
 		| '/assets'
 		| '/journal'
+		| '/goal'
 		| '/archive'
 		| '/settings'
 		| '/stocks'
@@ -66,8 +69,10 @@ export const PRIMARY_NAV: NavEntry[] = [
 /**
  * '투자' 묶음(v1.6.2 B안): PC 사이드바 접기 · 태블릿 레일 플라이아웃 · 모바일 더보기가 같은 목록을 쓴다.
  * 사이드바 기본 목록(PRIMARY_NAV)에는 넣지 않는다. 기업분석은 메뉴가 없다(종목 상세에서 들어감).
+ * 목표 전략(/goal, 사용자 확정 2026-12-18 00:07): 투자 묶음 첫 항목, 모바일은 더보기 시트 '투자' 그룹.
  */
 export const INVEST_NAV: NavEntry[] = [
+	{ id: 'goal', label: '목표 전략', icon: 'target', href: '/goal' },
 	{ id: 'stocks', label: '종목', icon: 'chart-line', href: '/stocks' },
 	{ id: 'realestate', label: '부동산', icon: 'building', href: '/realestate' },
 	{ id: 'rules', label: '투자 원칙', icon: 'shield', href: '/principles' }

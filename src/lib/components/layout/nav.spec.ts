@@ -31,6 +31,7 @@ describe('FE-01 내비 정의', () => {
 	});
 	it("FE-11·FE-12·IP-1 '투자' 묶음: 종목·부동산·투자 원칙 열림, 기업분석 메뉴 없음", () => {
 		expect(INVEST_NAV.map((n) => [n.label, n.href])).toEqual([
+			['목표 전략', '/goal'],
 			['종목', '/stocks'],
 			['부동산', '/realestate'],
 			['투자 원칙', '/principles']
@@ -43,6 +44,19 @@ describe('FE-01 내비 정의', () => {
 		expect(sectionFromPath('/stocks')).toBe('stocks');
 		expect(sectionFromPath('/stocks/005930')).toBe('stocks');
 		expect(sectionFromPath('/analyses/plan-108490')).toBe('stocks');
+	});
+	it('목표 전략(/goal): 투자 묶음 첫 항목, 상세 경로도 같은 섹션, 1차·하단 탭에는 없음', () => {
+		expect(INVEST_NAV[0]).toEqual({
+			id: 'goal',
+			label: '목표 전략',
+			icon: 'target',
+			href: '/goal'
+		});
+		expect(sectionFromPath('/goal')).toBe('goal');
+		expect(sectionFromPath('/goal/x')).toBe('goal');
+		expect(sectionFromPath('/goals')).toBeNull();
+		expect(PRIMARY_NAV.some((n) => n.id === 'goal')).toBe(false);
+		expect(TAB_NAV.some((n) => n.id === 'goal')).toBe(false);
 	});
 	it('경로 → 현재 섹션', () => {
 		expect(sectionFromPath('/')).toBe('dashboard');

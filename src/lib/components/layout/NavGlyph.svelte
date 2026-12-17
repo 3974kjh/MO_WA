@@ -10,6 +10,7 @@
 	import Wallet from '@lucide/svelte/icons/wallet';
 	import Settings from '@lucide/svelte/icons/settings';
 	import ShieldCheck from '@lucide/svelte/icons/shield-check';
+	import Target from '@lucide/svelte/icons/target';
 	import type { NavIcon } from './nav';
 
 	let { icon, size = 20 }: { icon: NavIcon; size?: number } = $props();
@@ -20,6 +21,7 @@
 		'chart-pie': ChartPie,
 		wallet: Wallet,
 		notebook: Notebook,
+		target: Target,
 		'chart-line': ChartLine,
 		building: Building2,
 		shield: ShieldCheck,
