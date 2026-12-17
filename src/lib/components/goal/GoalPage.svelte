@@ -35,9 +35,7 @@
 	import type { HistoryRun } from '$lib/goal/sim/engine';
 	import HistorySource from './HistorySource.svelte';
 	import CostWaterfall from './CostWaterfall.svelte';
-	import DropCompare from './DropCompare.svelte';
 	import type { Component } from 'svelte';
-	import ThesisCheck from './ThesisCheck.svelte';
 	import FanChart from './FanChart.svelte';
 	import GoalForm from './GoalForm.svelte';
 	import KpiRow from './KpiRow.svelte';
@@ -82,17 +80,13 @@
 	);
 	let weights = $state<WeightConfig>(normalizeWeightConfig(initial?.weights));
 	let weightRegistry = $state.raw<WeightRegistry>(DEFAULT_WEIGHT_REGISTRY);
-	/** G9 가중치·기여도 카드는 필요할 때만 지연 로드(/goal 초기 번들 유지) */
-	let WeightsComp = $state.raw<Component<{
-		config: WeightConfig;
-		registry: WeightRegistry;
-		adjustment: typeof view.weights;
-		onconfig: (c: WeightConfig) => void;
-		onregistry: (r: WeightRegistry) => void;
-	}> | null>(null);
+	/** 하단 확장 카드(G11 스트레스·G10 급락 비교·G9 가중치·G10 논지 점검)를 단일 지연 청크로 로드 */
+	let ExtrasComp = $state.raw<Component<Record<string, unknown>> | null>(null);
 	$effect(() => {
-		if ((view.status === 'ok' || view.weights.hasUserOverride) && !WeightsComp) {
-			import('./WeightsCard.svelte').then((m) => (WeightsComp = m.default));
+		if (!ExtrasComp) {
+			import('./GoalExtras.svelte').then(
+				(m) => (ExtrasComp = m.default as Component<Record<string, unknown>>)
+			);
 		}
 	});
 
@@ -323,43 +317,24 @@
 		</Card>
 	</ExplainOverlay>
 
-	<Card title="급락 때 팔았다면 vs 규칙대로 샀다면">
-		<DropCompare
+	{#if ExtrasComp}
+		<ExtrasComp
+			viewOk={view.status === 'ok'}
+			assetClass={view.assetClass}
 			series={merged}
 			preferKey={wantKey}
 			start={parsedForm.start}
 			{monthly}
+			lossLimit={parsedForm.lossLimit}
 			rules={parsedRules}
+			{weights}
+			{weightRegistry}
+			weightAdjustment={view.weights}
+			{thesis}
+			onconfig={(c: WeightConfig) => (weights = c)}
+			onregistry={(r: WeightRegistry) => (weightRegistry = r)}
 		/>
-	</Card>
-
-	<Card title="가중치 조정 · 기여도">
-		{#if view.status === 'ok' || view.weights.hasUserOverride}
-			{#if WeightsComp}
-				<WeightsComp
-					config={weights}
-					registry={weightRegistry}
-					adjustment={view.weights}
-					onconfig={(c) => (weights = c)}
-					onregistry={(r) => (weightRegistry = r)}
-				/>
-			{:else}
-				<p class="muted">가중치 조정 도구를 불러오는 중이에요.</p>
-			{/if}
-		{:else}
-			<div class="slot">
-				<p class="slot-state">입력 필요</p>
-				<p class="muted">
-					목표와 금액을 넣으면 종목·경제지표 가중치와 기여도 막대를 조정할 수 있어요. 현재는 모두
-					미검증이라 기본 0이에요.
-				</p>
-			</div>
-		{/if}
-	</Card>
-
-	<Card title="분기 논지 점검">
-		<ThesisCheck {thesis} />
-	</Card>
+	{/if}
 
 	<p class="disclaimer" data-testid="goal-disclaimer">{GOAL_DISCLAIMER}</p>
 </section>
