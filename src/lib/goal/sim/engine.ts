@@ -5,6 +5,7 @@
  * 분포와 비교하면 모든 경로에 비용·세금을 넣은 것과 같은 확률이 나온다(view.ts).
  */
 import { blockBootstrap, BOOT_PATHS, BOOT_SEED } from './bootstrap';
+import type { PathProtection } from '../glidePath';
 import type { PathStats } from './paths';
 import type { MonthlyReturns } from './series';
 import { rollingWindows } from './windows';
@@ -20,6 +21,8 @@ export interface HistoryRequest {
 	coresat: MonthlyReturns | null;
 	paths?: number;
 	seed?: number;
+	/** G12 글라이드 패스 + 조기 달성 이익 실현(없으면 G8/G9과 동일) */
+	protection?: PathProtection | null;
 }
 
 export interface HistoryStats {
@@ -37,7 +40,13 @@ export interface HistoryRun extends HistoryStats {
 }
 
 function statsOf(r: MonthlyReturns, req: HistoryRequest): HistoryStats {
-	const base = { r: r.r, months: req.months, start: req.start, monthly: req.monthly };
+	const base = {
+		r: r.r,
+		months: req.months,
+		start: req.start,
+		monthly: req.monthly,
+		protection: req.protection
+	};
 	return {
 		boot: blockBootstrap({ ...base, paths: req.paths ?? BOOT_PATHS, seed: req.seed ?? BOOT_SEED }),
 		windows: rollingWindows(base)

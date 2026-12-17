@@ -10,6 +10,7 @@
  * - 낙폭은 적립을 뺀 '수익률 지수(기준가)'로 잰다 — 적립이 섞인 평가금액으로 재면 낙폭이 줄어 보인다.
  * - 난수는 고정 시드(mulberry32 + Box–Muller)라 같은 입력은 같은 결과다(화면이 입력할 때마다 흔들리지 않는다).
  */
+import type { PathProtection } from './glidePath';
 import { annualToMonthly, percentile } from './math';
 
 export const ASSUMPTION_SEED = 20261218;
@@ -41,6 +42,8 @@ export interface AssumedRun {
 	final: { p5: number; p10: number; p50: number; p90: number };
 	/** 경로별 최대 낙폭(0~1) */
 	drawdowns: Float64Array;
+	/** G12: 조기 달성 이익 실현 발동 비율(0~1) */
+	earlyTriggerShare?: number;
 }
 
 export type AssumedResult = { ok: true; run: AssumedRun } | { ok: false; reason: 'INVALID_INPUT' };
@@ -75,6 +78,7 @@ export function simulateAssumed(args: {
 	assets: readonly AssetAssumption[];
 	paths?: number;
 	seed?: number;
+	protection?: PathProtection | null;
 }): AssumedResult {
 	const { start, monthly, months, assets } = args;
 	const paths = args.paths ?? DEFAULT_PATHS;
@@ -129,22 +133,36 @@ export function simulateAssumed(args: {
 		return r * Math.cos(2 * Math.PI * v);
 	};
 
+	const prot = args.protection ?? null;
+	let earlyTriggers = 0;
 	for (let p = 0; p < paths; p++) {
 		let value = start;
 		let nav = 1;
 		let peak = 1;
 		let worst = 0;
+		let triggered = false;
+		let safeFloor = 0;
 		values[p * S + 0] = value;
 		for (let m = 1; m <= months; m++) {
 			const z = flat ? 0 : normal();
 			let growth = 0;
 			for (let k = 0; k < g.length; k++) growth += w[k] * g[k] * Math.exp(sm[k] * z - half[k]);
+			if (prot) {
+				const sched = prot.stockWeights ? prot.stockWeights[m] : 1;
+				const stockW = triggered ? Math.min(sched, 1 - safeFloor) : sched;
+				growth = stockW * growth + (1 - stockW) * (1 + prot.safeMonthlyRate);
+			}
 			value = value * growth + monthly;
 			nav *= growth;
 			if (nav > peak) peak = nav;
 			else {
 				const dd = 1 - nav / peak;
 				if (dd > worst) worst = dd;
+			}
+			if (prot?.earlyProfit && !triggered && value >= prot.earlyProfit.triggerAmount) {
+				triggered = true;
+				safeFloor = prot.earlyProfit.shiftRatio;
+				earlyTriggers++;
 			}
 			const c = col.get(m);
 			if (c !== undefined) values[p * S + c] = value;
@@ -163,5 +181,15 @@ export function simulateAssumed(args: {
 		points.push({ month: sample[c], p10: q(0.1), p50: q(0.5), p90: q(0.9) });
 		if (c === S - 1) final = { p5: q(0.05), p10: q(0.1), p50: q(0.5), p90: q(0.9) };
 	}
-	return { ok: true, run: { months, paths, points, final, drawdowns } };
+	return {
+		ok: true,
+		run: {
+			months,
+			paths,
+			points,
+			final,
+			drawdowns,
+			...(prot?.earlyProfit ? { earlyTriggerShare: paths > 0 ? earlyTriggers / paths : 0 } : {})
+		}
+	};
 }

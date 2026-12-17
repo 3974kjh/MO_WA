@@ -17,6 +17,7 @@ import {
 	monthAdd,
 	type HoldResult
 } from '../returnSeries';
+import type { PathProtection } from '../glidePath';
 import type { HistoryRequest } from './engine';
 import { BOOT_BLOCK } from './bootstrap';
 import { blendMonthly, historyMonthsOf, krwMonthlyReturns, type MonthlyReturns } from './series';
@@ -214,6 +215,8 @@ export function planHistory(args: {
 	satellite: { weight: number; discount: number } | null;
 	/** G9 가중치 조정(%p). null이거나 둘 다 0이면 G8과 비트 단위로 동일 */
 	weightShift?: { returnPp: number; volPp: number } | null;
+	/** G12 글라이드 패스 + 조기 달성 이익 실현(null이면 G8/G9과 비트 단위로 동일) */
+	protection?: { active: PathProtection; keySuffix: string } | null;
 }): HistoryPlan {
 	const { state, months } = args;
 	if (state.status !== 'ready') return { status: state.status };
@@ -269,6 +272,7 @@ export function planHistory(args: {
 			: '-'
 	];
 	if (ws) keyParts.push(`w:${ws.returnPp.toFixed(2)}/${ws.volPp.toFixed(2)}`);
+	if (args.protection) keyParts.push(args.protection.keySuffix);
 	const key = keyParts.join('|');
 	return {
 		status: 'ready',
@@ -278,7 +282,8 @@ export function planHistory(args: {
 			start: args.start,
 			monthly: args.monthly,
 			target: targetR,
-			coresat: adjCoresat
+			coresat: adjCoresat,
+			...(args.protection ? { protection: args.protection.active } : {})
 		},
 		used: main.used,
 		fallbackFrom: holdingEval && !holdingEval.ok ? holdingEval.tried : null,

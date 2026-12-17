@@ -8,6 +8,7 @@
  */
 import { percentile } from '../math';
 import type { FanPoint } from '../assumption';
+import type { PathProtection } from '../glidePath';
 
 export interface PathStats {
 	/** 경로 수 */
@@ -22,6 +23,8 @@ export interface PathStats {
 	/** 적립식 분포를 표시할 달별로(경로 차트) */
 	points: FanPoint[];
 	final: { p5: number; p10: number; p50: number; p90: number };
+	/** G12: 조기 달성 이익 실현이 발동한 경로 비율(0~1, 미설정 시 undefined) */
+	earlyTriggerShare?: number;
 }
 
 const asArr = (a: Float64Array) => a as unknown as number[];
@@ -36,8 +39,10 @@ export function collectPaths(args: {
 	monthly: number;
 	sample: readonly number[];
 	next: (path: number, out: Float64Array) => void;
+	protection?: PathProtection | null;
 }): PathStats {
 	const { n, months, start, monthly, sample } = args;
+	const prot = args.protection ?? null;
 	const S = sample.length;
 	const col = new Int32Array(months + 1).fill(-1);
 	sample.forEach((m, i) => (col[m] = i));
@@ -47,21 +52,46 @@ export function collectPaths(args: {
 	const cagr = new Float64Array(n);
 	const dd = new Float64Array(n);
 	const buf = new Float64Array(months);
+	let earlyTriggers = 0;
 	for (let p = 0; p < n; p++) {
 		args.next(p, buf);
 		let v = start;
 		let nav = 1;
 		let peak = 1;
 		let worst = 0;
+		let triggered = false;
+		let safeFloor = 0;
 		if (col[0] >= 0) values[p * S + col[0]] = v;
-		for (let m = 1; m <= months; m++) {
-			const g = 1 + buf[m - 1];
-			v = v * g + monthly;
-			nav *= g;
-			if (nav > peak) peak = nav;
-			else if (1 - nav / peak > worst) worst = 1 - nav / peak;
-			const c = col[m];
-			if (c >= 0) values[p * S + c] = v;
+		if (!prot) {
+			for (let m = 1; m <= months; m++) {
+				const g = 1 + buf[m - 1];
+				v = v * g + monthly;
+				nav *= g;
+				if (nav > peak) peak = nav;
+				else if (1 - nav / peak > worst) worst = 1 - nav / peak;
+				const c = col[m];
+				if (c >= 0) values[p * S + c] = v;
+			}
+		} else {
+			const sw = prot.stockWeights;
+			const safeG = 1 + prot.safeMonthlyRate;
+			const ep = prot.earlyProfit;
+			for (let m = 1; m <= months; m++) {
+				const sched = sw ? sw[m] : 1;
+				const stockW = triggered ? Math.min(sched, 1 - safeFloor) : sched;
+				const g = stockW * (1 + buf[m - 1]) + (1 - stockW) * safeG;
+				v = v * g + monthly;
+				nav *= g;
+				if (nav > peak) peak = nav;
+				else if (1 - nav / peak > worst) worst = 1 - nav / peak;
+				if (!triggered && ep && v >= ep.triggerAmount) {
+					triggered = true;
+					safeFloor = ep.shiftRatio;
+					earlyTriggers++;
+				}
+				const c = col[m];
+				if (c >= 0) values[p * S + c] = v;
+			}
 		}
 		dca[p] = v;
 		lump[p] = start * nav;
@@ -87,7 +117,8 @@ export function collectPaths(args: {
 		cagrSorted: cagr,
 		drawdowns: dd,
 		points,
-		final: { p5: q(0.05), p10: q(0.1), p50: q(0.5), p90: q(0.9) }
+		final: { p5: q(0.05), p10: q(0.1), p50: q(0.5), p90: q(0.9) },
+		...(prot?.earlyProfit ? { earlyTriggerShare: n > 0 ? earlyTriggers / n : 0 } : {})
 	};
 }
 

@@ -3,6 +3,7 @@
  * 빈 달(NaN)이 하나라도 낀 구간은 쓰지 않는다(보간 금지).
  */
 import { sampleMonths } from '../assumption';
+import type { PathProtection } from '../glidePath';
 import { collectPaths, type PathStats } from './paths';
 
 /** 길이 H의 구간 시작 위치(빈 달 없는 것만) */
@@ -21,6 +22,7 @@ export function rollingWindows(args: {
 	months: number;
 	start: number;
 	monthly: number;
+	protection?: PathProtection | null;
 }): PathStats | null {
 	const { r, months } = args;
 	const starts = windowStarts(r, months);
@@ -31,6 +33,7 @@ export function rollingWindows(args: {
 		start: args.start,
 		monthly: args.monthly,
 		sample: sampleMonths(months),
+		protection: args.protection,
 		next: (p, out) => {
 			const s = starts[p];
 			for (let m = 0; m < months; m++) out[m] = r[s + m];

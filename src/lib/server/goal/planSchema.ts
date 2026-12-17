@@ -57,13 +57,35 @@ export const weightsSchema = z
 	})
 	.strict();
 
+export const protectionSchema = z
+	.object({
+		glide: z
+			.object({
+				mode: z.enum(['off', 'linear', 'step']),
+				startStockPct: z.number().finite().min(0).max(100).nullable(),
+				endStockPct: z.number().finite().min(0).max(100).nullable(),
+				safeAnnualRatePct: z.number().finite().min(-5).max(15).nullable(),
+				steps: z.number().int().min(2).max(10).optional()
+			})
+			.strict(),
+		earlyProfit: z
+			.object({
+				enabled: z.boolean(),
+				triggerPct: z.number().finite().min(50).max(200).nullable(),
+				shiftPct: z.number().finite().min(1).max(100).nullable()
+			})
+			.strict()
+	})
+	.strict();
+
 export const draftSchema = z
 	.object({
 		title: z.string().max(80),
 		form: formSchema,
 		rules: rulesSchema,
 		instruments: z.array(instrumentSchema).max(PLAN_MAX_INSTRUMENTS),
-		weights: weightsSchema.optional()
+		weights: weightsSchema.optional(),
+		protection: protectionSchema.optional()
 	})
 	.strict();
 

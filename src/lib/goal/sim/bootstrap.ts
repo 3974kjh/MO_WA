@@ -5,6 +5,7 @@
  * - 달러 자산은 입력 수익률이 이미 같은 달 환율과 묶여 있어(series.ts) 블록째 뽑으면 환율·주가 상관이 그대로 남는다.
  */
 import { mulberry32, sampleMonths } from '../assumption';
+import type { PathProtection } from '../glidePath';
 import { collectPaths, type PathStats } from './paths';
 import { windowStarts } from './windows';
 
@@ -20,6 +21,7 @@ export function blockBootstrap(args: {
 	paths?: number;
 	block?: number;
 	seed?: number;
+	protection?: PathProtection | null;
 }): PathStats | null {
 	const { r, months } = args;
 	const block = args.block ?? BOOT_BLOCK;
@@ -32,6 +34,7 @@ export function blockBootstrap(args: {
 		start: args.start,
 		monthly: args.monthly,
 		sample: sampleMonths(months),
+		protection: args.protection,
 		next: (_p, out) => {
 			let m = 0;
 			while (m < months) {

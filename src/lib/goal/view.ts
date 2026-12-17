@@ -27,6 +27,7 @@ import {
 import { analyzeGoal, type GoalAnalysis } from './goal';
 import { futureValue, krwRateFromUsd, principalOf, requiredCagr, type Ymd } from './math';
 import { FX_SERIES_KEY, seriesKeyForHolding } from './returnSeries';
+import { resolveProtection, type GlidePoint, type ProtectionConfig } from './glidePath';
 import {
 	computeWeightAdjustment,
 	fxInputFromLevels,
@@ -136,6 +137,13 @@ export interface GoalView {
 	warnings: GoalWarning[];
 	/** G9 가중치 조정·기여도 */
 	weights: WeightAdjustment;
+	/** G12 글라이드 패스 + 조기 달성 이익 실현 요약 */
+	protection: {
+		active: boolean;
+		schedule: GlidePoint[];
+		missing: string[];
+		earlyTriggerShare: number | null;
+	};
 }
 
 const MINUS = '\u2212';
@@ -265,6 +273,8 @@ export function buildGoalView(args: {
 	weights?: WeightConfig | null;
 	weightRegistry?: WeightRegistry;
 	factorInputs?: FactorInputs;
+	/** G12 글라이드 패스 + 조기 달성 이익 실현(기본 off면 G8/G9과 동일) */
+	protection?: ProtectionConfig | null;
 }): GoalView {
 	const { raw, today, holdings } = args;
 	const series: GoalSeriesState = args.series ?? { status: 'unavailable' };
@@ -322,7 +332,8 @@ export function buildGoalView(args: {
 		costsNeed: [],
 		monthlyNeed: null,
 		warnings: [],
-		weights: weightAdj
+		weights: weightAdj,
+		protection: { active: false, schedule: [], missing: [], earlyTriggerShare: null }
 	};
 
 	const coreMissing = (['targetDate', 'target', 'start', 'monthly'] as const).filter(
@@ -468,6 +479,11 @@ export function buildGoalView(args: {
 		p.satelliteWeight !== null && p.stockDiscount !== null
 			? { weight: p.satelliteWeight, discount: p.stockDiscount }
 			: null;
+	const protPlan = resolveProtection({
+		config: args.protection,
+		months,
+		targetNominal: analysis.targetNominal
+	});
 	const plan = planHistory({
 		state: series,
 		holdingKey,
@@ -478,7 +494,8 @@ export function buildGoalView(args: {
 		satellite,
 		weightShift: weightAdj.active
 			? { returnPp: weightAdj.totalReturnPp, volPp: weightAdj.totalVolPp }
-			: null
+			: null,
+		protection: protPlan.active ? { active: protPlan.active, keySuffix: protPlan.keySuffix } : null
 	});
 	// 고른 종목 시계열을 받는 중이면 지수 대체 결과를 잠깐 보여 주지 않는다(깜빡임·오해 방지)
 	const loadingHolding = holdingKey !== null && args.seriesLoading === holdingKey;
@@ -577,6 +594,7 @@ export function buildGoalView(args: {
 	if (p.volatility === null) needAssump.push('연 변동성');
 	if (fxChangeMissing) needAssump.push('환율 연 변화');
 	const strategies: StrategyRow[] = [];
+	let earlyTriggerShare: number | null = histRun?.boot?.earlyTriggerShare ?? null;
 	let fan: FanModel | null = null;
 	let fanNeed: string | null = null;
 	let worstKpi: KpiCell = {
@@ -697,7 +715,13 @@ export function buildGoalView(args: {
 			m: number,
 			assets: AssetAssumption[]
 		): StrategyRow => {
-			const sim = simulateAssumed({ start: s, monthly: m, months, assets });
+			const sim = simulateAssumed({
+				start: s,
+				monthly: m,
+				months,
+				assets,
+				protection: protPlan.active
+			});
 			if (!sim.ok) return blank(key, label, '가정 값을 다시 확인해 주세요');
 			return rowOf(key, label, s, m, sim.run.final.p50, sim.run.final.p5, sim.run.drawdowns);
 		};
@@ -726,8 +750,16 @@ export function buildGoalView(args: {
 		strategies.push(lump, dca, core);
 
 		// 경로 차트와 KPI는 사용자의 계획(적립식)
-		const sim = simulateAssumed({ start, monthly, months, assets: [idx] });
+		const sim = simulateAssumed({
+			start,
+			monthly,
+			months,
+			assets: [idx],
+			protection: protPlan.active
+		});
 		if (sim.ok) {
+			if (earlyTriggerShare === null && sim.run.earlyTriggerShare !== undefined)
+				earlyTriggerShare = sim.run.earlyTriggerShare;
 			fan = fanFrom(sim.run.points, 'assumed');
 			const worst = sim.run.final.p5;
 			worstKpi = {
@@ -777,7 +809,13 @@ export function buildGoalView(args: {
 		waterfall,
 		costsNeed: fxChangeMissing && !historyMode ? [...costMissing, 'fx_change'] : costMissing,
 		monthlyNeed,
-		warnings
+		warnings,
+		protection: {
+			active: protPlan.active !== null,
+			schedule: protPlan.schedule,
+			missing: protPlan.missing,
+			earlyTriggerShare
+		}
 	};
 }
 

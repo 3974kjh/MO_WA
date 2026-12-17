@@ -34,7 +34,8 @@ export function rowToSaved(row: GoalPlanRow): SavedPlan {
 		assumptions: {
 			form: obj(assump.form),
 			weightOverrides: assump.weightOverrides,
-			valuationMode: assump.valuationMode
+			valuationMode: assump.valuationMode,
+			protection: assump.protection
 		}
 	});
 	return {

@@ -5,11 +5,13 @@
 	 * 하나의 동적 청크로 묶어 app.js mapDeps 항목 증가 없이 /goal 초기 번들 여유를 확보한다.
 	 */
 	import Card from '$lib/components/ui/Card.svelte';
+	import type { GlidePoint, ProtectionConfig } from '$lib/goal/glidePath';
 	import type { GoalRules } from '$lib/goal/rules';
 	import type { ThesisState } from '$lib/goal/thesis';
 	import type { GoalSeriesState } from '$lib/goal/view';
 	import type { WeightAdjustment, WeightConfig, WeightRegistry } from '$lib/goal/weights';
 	import DropCompare from './DropCompare.svelte';
+	import GlidePathCard from './GlidePathCard.svelte';
 	import StressTest from './StressTest.svelte';
 	import ThesisCheck from './ThesisCheck.svelte';
 	import WeightsCard from './WeightsCard.svelte';
@@ -27,8 +29,13 @@
 		weightRegistry,
 		weightAdjustment,
 		thesis,
+		protection,
+		protectionSummary,
+		probabilityText,
+		worstText,
 		onconfig,
-		onregistry
+		onregistry,
+		onprotection
 	}: {
 		viewOk: boolean;
 		assetClass: 'domestic_stock' | 'overseas_stock';
@@ -42,10 +49,31 @@
 		weightRegistry: WeightRegistry;
 		weightAdjustment: WeightAdjustment;
 		thesis: ThesisState;
+		protection: ProtectionConfig;
+		protectionSummary: {
+			active: boolean;
+			schedule: GlidePoint[];
+			missing: string[];
+			earlyTriggerShare: number | null;
+		};
+		probabilityText: string;
+		worstText: string;
 		onconfig: (c: WeightConfig) => void;
 		onregistry: (r: WeightRegistry) => void;
+		onprotection: (p: ProtectionConfig) => void;
 	} = $props();
 </script>
+
+<Card title="글라이드 패스 · 조기 달성 이익 실현">
+	<GlidePathCard
+		ready={viewOk}
+		config={protection}
+		summary={protectionSummary}
+		{probabilityText}
+		{worstText}
+		onchange={onprotection}
+	/>
+</Card>
 
 <Card title="스트레스 테스트 (2000 · 2008 · 2022)">
 	<StressTest

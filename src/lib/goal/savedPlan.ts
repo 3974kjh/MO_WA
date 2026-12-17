@@ -7,6 +7,11 @@
 import { EMPTY_FORM, parseGoalForm, type GoalFormRaw } from './form';
 import { EMPTY_RULES, parseRules, type RulesRaw } from './rules';
 import {
+	isDefaultProtectionConfig,
+	normalizeProtectionConfig,
+	type ProtectionConfig
+} from './glidePath';
+import {
 	isDefaultWeightConfig,
 	normalizeWeightConfig,
 	type FactorId,
@@ -46,6 +51,8 @@ export interface PlanDraft {
 	instruments: PlanInstrument[];
 	/** G9 가중치 사용자 조정(기본이면 생략, assumptions JSONB에 저장) */
 	weights?: WeightConfig;
+	/** G12 글라이드 패스 + 조기 달성 이익 실현(기본 off면 생략, assumptions JSONB에 저장) */
+	protection?: ProtectionConfig;
 }
 
 export interface SavedPlan extends PlanDraft {
@@ -93,6 +100,7 @@ export interface PlanColumns {
 		form: Omit<GoalFormRaw, (typeof COST_KEYS)[number]>;
 		weightOverrides?: Partial<Record<FactorId, FactorOverride>>;
 		valuationMode?: ValuationMode;
+		protection?: ProtectionConfig;
 	};
 	last_result: Record<string, string>;
 }
@@ -206,6 +214,10 @@ export function checkPlanDraft(d: PlanDraft, lastResult: Record<string, string> 
 				baseA.valuationMode = w.valuationMode;
 				baseA.weightOverrides = w.overrides;
 			}
+			const prot = normalizeProtectionConfig(d.protection);
+			if (!isDefaultProtectionConfig(prot)) {
+				baseA.protection = prot;
+			}
 			return baseA;
 		})(),
 		last_result: lastResult
@@ -225,6 +237,7 @@ export function draftFromColumns(c: {
 		form?: Partial<GoalFormRaw>;
 		weightOverrides?: unknown;
 		valuationMode?: unknown;
+		protection?: unknown;
 	};
 }): PlanDraft {
 	// 아는 칸만, 같은 타입일 때만 가져온다(저장 뒤 칸이 늘거나 줄어도 화면이 깨지지 않게)
@@ -256,6 +269,10 @@ export function draftFromColumns(c: {
 			currency: i.currency,
 			aiExposed: i.ai_exposed
 		})),
-		...(isDefaultWeightConfig(weights) ? {} : { weights })
+		...(isDefaultWeightConfig(weights) ? {} : { weights }),
+		...(() => {
+			const protection = normalizeProtectionConfig(c.assumptions.protection);
+			return isDefaultProtectionConfig(protection) ? {} : { protection };
+		})()
 	};
 }

@@ -9,6 +9,11 @@
 	import Card from '$lib/components/ui/Card.svelte';
 	import ExplainOverlay from '$lib/components/ui/ExplainOverlay.svelte';
 	import { EMPTY_FORM, parseGoalForm, type GoalFormRaw } from '$lib/goal/form';
+	import {
+		isDefaultProtectionConfig,
+		normalizeProtectionConfig,
+		type ProtectionConfig
+	} from '$lib/goal/glidePath';
 	import { EMPTY_RULES, parseRules, type RulesRaw } from '$lib/goal/rules';
 	import type { ThesisState } from '$lib/goal/thesis';
 	import {
@@ -80,6 +85,7 @@
 	);
 	let weights = $state<WeightConfig>(normalizeWeightConfig(initial?.weights));
 	let weightRegistry = $state.raw<WeightRegistry>(DEFAULT_WEIGHT_REGISTRY);
+	let protection = $state<ProtectionConfig>(normalizeProtectionConfig(initial?.protection));
 	/** 하단 확장 카드(G11 스트레스·G10 급락 비교·G9 가중치·G10 논지 점검)를 단일 지연 청크로 로드 */
 	let ExtrasComp = $state.raw<Component<Record<string, unknown>> | null>(null);
 	let extrasFailed = $state(false);
@@ -104,6 +110,7 @@
 		rules = copyRules(p?.rules ?? EMPTY_RULES);
 		aiIds = p?.instruments.filter((i) => i.aiExposed).map((i) => i.holdingId) ?? [];
 		weights = normalizeWeightConfig(p?.weights);
+		protection = normalizeProtectionConfig(p?.protection);
 	}
 	$effect(() => {
 		// 값만 얕게 복사한다(칸은 모두 문자열·불리언). $state.snapshot은 홈까지 나눠 쓰는 런타임 묶음을 키운다.
@@ -148,7 +155,8 @@
 			seriesLoading: loadingKey,
 			weights,
 			weightRegistry,
-			factorInputs
+			factorInputs,
+			protection
 		})
 	);
 	const parsedForm = $derived(parseGoalForm(committed).parsed);
@@ -173,7 +181,8 @@
 				currency: h.currency,
 				aiExposed: aiIds.includes(h.id)
 			})),
-		...(isDefaultWeightConfig(weights) ? {} : { weights })
+		...(isDefaultWeightConfig(weights) ? {} : { weights }),
+		...(isDefaultProtectionConfig(protection) ? {} : { protection })
 	});
 	/** 저장할 때 같이 남기는 결과 요약(글자 그대로, 계산이 다 됐을 때만) */
 	const lastResult = $derived<Record<string, string>>(
@@ -334,8 +343,13 @@
 			{weightRegistry}
 			weightAdjustment={view.weights}
 			{thesis}
+			{protection}
+			protectionSummary={view.protection}
+			probabilityText={view.kpi.probability.text}
+			worstText={view.kpi.worst.text}
 			onconfig={(c: WeightConfig) => (weights = c)}
 			onregistry={(r: WeightRegistry) => (weightRegistry = r)}
+			onprotection={(p: ProtectionConfig) => (protection = p)}
 		/>
 	{:else if extrasFailed}
 		<Card title="추가 분석">
