@@ -17,6 +17,7 @@ const base: Omit<NetPlan, 'grossAnnualRate'> = {
 	months: 120,
 	dividendYield: 0.015,
 	assetClass: 'overseas_stock',
+	dividendOrigin: 'us',
 	sellYears: 1,
 	otherRealizedByYear: [],
 	otherFinancialIncomeAnnual: 0,

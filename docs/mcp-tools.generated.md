@@ -95,7 +95,7 @@ Notable gate rule IDs from `errors.ts` / `tool-gate.ts` / `scopes.ts`:
 
 ## Tools
 
-Registered tools: **47** (must match `ALL_MCP_TOOL_NAMES`).
+Registered tools: **49** (must match `ALL_MCP_TOOL_NAMES`).
 
 ### `add_journal_entry`
 
@@ -1260,6 +1260,39 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
 #### Notable rule IDs (from description + implementing module)
 
 `R-PERM-13`, `R-PERM-19`, `R-SYS-01`
+
+### `list_return_series`
+
+- **Title:** List monthly return series (freshness check, no levels)
+- **Source:** `src/lib/server/mcp/tools/returnSeries.ts`
+- **Required scope:** `read`
+- **Annotations:** readOnlyHint=true, idempotentHint=true
+
+올라온 시계열의 키·기간·가져온 시각·판단 보류(오늘 KST 기준 재계산)를 읽는다. levels(값)는 돌려주지 않는다. 최대 50개, series_keys(≤20)로 좁힐 수 있다.
+
+#### Input JSON Schema
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "series_keys": {
+      "maxItems": 20,
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "include_archived": {
+      "type": "boolean"
+    }
+  }
+}
+```
+
+#### Notable rule IDs (from description + implementing module)
+
+`R-PERM-03`, `R-RET-00`, `R-RET-02`, `R-RET-06`
 
 ### `propose_position_change`
 
@@ -3807,6 +3840,46 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
 #### Notable rule IDs (from description + implementing module)
 
 `R-FMT-02`, `R-FMT-14`, `R-PERM-16`, `R-SYS-01`
+
+### `upsert_return_series`
+
+- **Title:** Upsert monthly return series (FDR batch → return_series)
+- **Source:** `src/lib/server/mcp/tools/returnSeries.ts`
+- **Required scope:** `returns:write`
+- **Annotations:** idempotentHint=true, destructiveHint=false
+
+과거 월말 수준값 시계열(목표 전략의 과거 수익률 분포용)을 올린다(scope returns:write 전용, finance-manager 박스 배치). 요청 ≤128KB, 항목 1~8개, 소유자당 시리즈 ≤200개. 항목마다 series_key 기준: 없으면 inserted, 같은 sha256·first_month·last_month면 unchanged(쓰기 없음), 다르면 전체 덮어쓰기 updated(과거 값이 바뀌면 감사 경고 R-RET-02), 다른 키가 만든 행은 rejected CONFLICT, 사용자가 보관한 행은 rejected ARCHIVED. dry_run=true면 검증·비교만 하고 쓰지 않는다. levels는 first_month~last_month 칸 수와 같아야 하고(빠진 달은 null, 보간 금지) 처음·끝 값은 있어야 한다. KRX 시리즈는 배당 미포함. sha256은 배치가 계산한 정규 JSON 해시를 그대로 보낸다(서버는 비교만). 항목 모양(strict, 모르는 키 거부): {series_key 'KRX:005930'|'US:GOOGL'|'IDX:KOSPI'|'FX:USDKRW', name, asset_class stock|etf|index|fx, market, currency KRW|USD, basis total_return|price, dividends_included, first_month 'YYYY-MM', last_month 'YYYY-MM', levels (number>0|null)[2..1200], source{primary,primary_column,fallback_used,cross_check,krx_regular_close,nxt_excluded,dividends,month_end_rule,fdr_version,pandas_version,batch_version,fetched_at}, quality{flagged_months,nxt_diff_months,record_only_months,cross_check_coverage,missing_months,dropped_rows,flag_threshold_pp}, sha256}. hold는 보내지 않는다(읽는 쪽이 오늘 날짜로 계산). 삭제 도구는 없다. 소유자는 키에서만 정한다(R-PERM-03).
+
+#### Input JSON Schema
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "propertyNames": {
+          "type": "string"
+        },
+        "additionalProperties": {}
+      },
+      "description": "ReturnSeriesItem[1..8]"
+    },
+    "dry_run": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "items"
+  ]
+}
+```
+
+#### Notable rule IDs (from description + implementing module)
+
+`R-PERM-03`, `R-RET-00`, `R-RET-02`, `R-RET-06`
 
 ### `upsert_stock_profile`
 

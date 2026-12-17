@@ -37,7 +37,10 @@ describe('scope-filtered tools/list', () => {
 	});
 
 	it('read key lists exactly the read tools', () => {
-		expect(toolsForContext({ scopes: ['read'] }).sort()).toEqual([...READ_TOOLS].sort());
+		// read 키는 read.ts 도구 + read 스코프로 열리는 list_return_series(G7b)를 본다.
+		expect(toolsForContext({ scopes: ['read'] }).sort()).toEqual(
+			[...READ_TOOLS, 'list_return_series'].sort()
+		);
 	});
 
 	it('empty scopes lists nothing', () => {

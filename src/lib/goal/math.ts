@@ -14,6 +14,11 @@ const MS_PER_HOUR = 3_600_000;
 const KST_OFFSET_HOURS = 9;
 
 /** 필요 수익률 탐색 범위: 연 -99% ~ +1000%. 밖이면 도달 불가·사실상 이미 달성으로 본다. */
+/** 입력 금액 상한(원). 10조원 — 이보다 큰 값은 오입력으로 보고 계산하지 않는다(부동소수 정밀도 보호) */
+export const MAX_AMOUNT_KRW = 1e13;
+/** 목표 금액 상한(원). 100조원 */
+export const MAX_TARGET_KRW = 1e14;
+
 export const RATE_SEARCH_MIN = -0.99;
 export const RATE_SEARCH_MAX = 10;
 

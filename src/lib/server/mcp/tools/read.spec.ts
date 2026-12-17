@@ -93,6 +93,9 @@ const READ_TOOL_NAMES = [
 	'get_principle_stats'
 ];
 
+/** read 스코프로 열리지만 read.ts 밖 모듈에서 등록하는 읽기 도구(G7b list_return_series). */
+const READ_SCOPE_EXTRA_TOOLS = ['list_return_series'];
+
 const R_LIVE = '10000000-0000-4000-8000-000000000001';
 const R_ARCHIVED = '10000000-0000-4000-8000-000000000002';
 const R_OTHER_OWNER = '10000000-0000-4000-8000-000000000003';
@@ -560,7 +563,9 @@ describe('owner isolation via owner-scoped repo (R-SYS-01)', () => {
 
 describe('scope-filtered tool list', () => {
 	it('read scope lists all read tools', () => {
-		expect(toolsForContext({ scopes: ['read'] }).sort()).toEqual([...READ_TOOL_NAMES].sort());
+		expect(toolsForContext({ scopes: ['read'] }).sort()).toEqual(
+			[...READ_TOOL_NAMES, ...READ_SCOPE_EXTRA_TOOLS].sort()
+		);
 		expect(READ_TOOL_DEFS.map((d) => d.name).sort()).toEqual([...READ_TOOL_NAMES].sort());
 	});
 
@@ -603,7 +608,9 @@ describe('registered via runAuditedToolCall', () => {
 			name: string;
 			annotations?: { readOnlyHint?: boolean; idempotentHint?: boolean };
 		}>;
-		expect(tools.map((t) => t.name).sort()).toEqual([...READ_TOOL_NAMES].sort());
+		expect(tools.map((t) => t.name).sort()).toEqual(
+			[...READ_TOOL_NAMES, ...READ_SCOPE_EXTRA_TOOLS].sort()
+		);
 		for (const t of tools) {
 			expect(t.annotations).toMatchObject({ readOnlyHint: true, idempotentHint: true });
 		}

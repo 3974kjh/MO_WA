@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	buildGoalWarnings,
 	EMERGENCY_MIN_MONTHS,
+	isValidEmergencyMinMonths,
 	SHORT_HORIZON_MONTHS,
 	wonText,
 	type WarningInput
@@ -79,5 +80,42 @@ describe('buildGoalWarnings', () => {
 	});
 	it('wonText', () => {
 		expect(wonText(1234567.4)).toBe('1,234,567원');
+	});
+});
+
+describe('비상금 기준 개월 수 검증(L-2)', () => {
+	const base = {
+		horizonMonths: 60,
+		fundsNeededWithin3y: null,
+		emergency: { cash: 4_000_000, monthlyExpense: 2_000_000 }
+	};
+	const codes = (m: unknown) =>
+		buildGoalWarnings({ ...base, emergencyMinMonths: m as number }).map((w) => w.code);
+	it('NaN·0·음수·Infinity·너무 큰 값·숫자 아님은 무시하고 기본 3개월로 판단(경고가 조용히 사라지지 않는다)', () => {
+		for (const bad of [NaN, 0, -3, Infinity, -Infinity, 121, '6' as unknown])
+			expect(codes(bad)).toContain('EMERGENCY_LOW');
+	});
+	it('유효한 값은 그대로: 0.5, 2(2개월치면 부족하지 않음), 120', () => {
+		expect(codes(2)).not.toContain('EMERGENCY_LOW');
+		expect(codes(6)).toContain('EMERGENCY_LOW');
+		expect(isValidEmergencyMinMonths(0.5)).toBe(true);
+		expect(isValidEmergencyMinMonths(120)).toBe(true);
+		expect(isValidEmergencyMinMonths(121)).toBe(false);
+	});
+	it('기본값은 3이고 안내 문구에 임시 표기가 없다', () => {
+		expect(EMERGENCY_MIN_MONTHS).toBe(3);
+		const msg = buildGoalWarnings({
+			...base,
+			emergency: { cash: 1_000_000, monthlyExpense: 2_000_000 }
+		}).find((w) => w.code === 'EMERGENCY_LOW')!.message;
+		expect(msg).toContain('기준 3개월');
+		expect(msg).not.toContain('임시');
+	});
+	it('환율 변화 미입력 경고(info)', () => {
+		const w = buildGoalWarnings({ ...base, fxChangeMissing: true }).find(
+			(x) => x.code === 'FX_CHANGE_MISSING'
+		)!;
+		expect(w.severity).toBe('info');
+		expect(w.message).toContain('0%');
 	});
 });

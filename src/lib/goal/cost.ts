@@ -6,7 +6,10 @@
  *   손실은 다음 해로 이월되지 않는다. 양도차익 = 양도가액 − 취득가액 − 필요경비(위탁매매수수료·SEC fee 등 양도비).
  *   양도가액·취득가액은 각 거래일 기준환율로 원화 환산하므로 환차익도 양도차익에 들어간다. 환전수수료는 필요경비가 아니다.
  * - 금융소득(이자+배당) 연 2천만원 초과분은 종합과세 — 이 모델은 계산하지 않고 경고만 낸다. 해외주식 양도차익은 금융소득이 아니다.
- * - 배당 원천징수 15%(사용자 확정 값). 국내 배당의 지방소득세 포함 15.4%와는 다르다 → 세율은 TaxRules에서 바꾼다.
+ * - 배당 원천징수는 자산·나라별로 다르다. 미국 15%(외국납부세액공제로 국내 추가 세금 없음, 소득세법 §129④, 사용자 확정),
+ *   국내 상장주식 15.4%(소득세 14% + 지방소득세 1.4%), 그 밖의 나라는 세율을 추정하지 않고 사용자가 직접 넣는다(없으면 missing_inputs).
+ * - 종합과세 판정용 배당은 달력 연도(1~12월)별로 묶는다(startMonth가 시작 월). 연말 시작 12개월은 두 해로 나뉜다.
+ * - 금액 입력은 상한(10조 원)을 넘으면 invalid — 터무니없는 값으로 계산하지 않는다.
  * - 국내 주식 양도차익은 소액주주 비과세로 보고 증권거래세만(세율은 사용자 입력, 기본값 없음).
  *
  * 모델 가정(리뷰에서 확인할 것)
@@ -17,15 +20,21 @@
  * - 취득가액 = 환전 뒤 실제 산 주식 가치(중간 환율 기준) + 재투자 배당. 매수 수수료는 필요경비로 따로 뺀다.
  * - 목표일 평가금액을 sellYears년에 걸쳐 같은 비율로 나눠 판다고 보고(가격 변동 없음), 매년 공제·통산을 따로 적용한다.
  * - 양도세는 판 해에 낸 것으로 본다(실제 납부는 다음 해 5월, 시차는 무시).
+ * - 양도세는 이 계획이 더하는 증분만 뺀다: tax(차익+다른 손익) − tax(다른 손익). 같은 해 다른 이익이 있는데 이 계획이 손실이면
+ *   증분이 음수(통산으로 줄어든 세금)이고, 0으로 막지 않는다(PM 결정 L-D1). 예: 손실 200만 + 다른 이익 1천만 → −44만.
+ *   그래서 워터폴의 '해외주식 양도세(통산 효과 포함)' 줄은 + 금액일 수 있다(그 밖의 비용·세금 줄은 0 이하).
  * - 국내 상장 해외 ETF(배당소득세 15.4% 과세)·대주주·ISA/연금 계좌는 지원하지 않는다.
  */
-import { annualToMonthly, requiredCagr } from './math';
+import { annualToMonthly, MAX_AMOUNT_KRW, requiredCagr } from './math';
 
 export interface TaxRules {
 	taxYear: number;
 	overseasCgtRate: number;
 	overseasCgtDeduction: number;
+	/** 미국 배당 원천징수 15%(외국 납부세액을 빼면 국내 추가 세금 없음, 소득세법 §129④) */
 	dividendWithholdingRate: number;
+	/** 국내 상장주식 배당소득세 15.4%(소득세 14% + 지방소득세 1.4%) */
+	domesticDividendRate: number;
 	financialIncomeThreshold: number;
 }
 
@@ -35,6 +44,7 @@ export const TAX_RULES_2026: TaxRules = {
 	overseasCgtRate: 0.22,
 	overseasCgtDeduction: 2_500_000,
 	dividendWithholdingRate: 0.15,
+	domesticDividendRate: 0.154,
 	financialIncomeThreshold: 20_000_000
 };
 
@@ -54,7 +64,18 @@ export interface CostInputs {
 	domesticTxTaxRate: number | null;
 }
 
+/** 계산에 필요한데 비어 있는 입력. fx_change는 화면(view)이 달러 자산일 때 덧붙인다. */
+export type MissingInput = keyof CostInputs | 'fx_change' | 'dividend_origin' | 'dividend_tax_rate';
+
+export type DividendOrigin = 'us' | 'other';
+
 export interface NetPlan {
+	/** 계획을 시작하는 달력 월(1~12). 배당을 달력 연도별로 묶어 종합과세를 판정한다. 비우면 1 */
+	startMonth?: number;
+	/** 해외주식 배당이 나오는 나라: us = 미국(15%), other = 그 밖의 나라(세율을 사용자가 입력). 배당이 있는 해외주식은 꼭 필요 */
+	dividendOrigin?: DividendOrigin | null;
+	/** 그 밖의 나라 배당에 실제로 떼는 총 세율(0~1). 사용자 입력, 추정하지 않는다 */
+	otherDividendRate?: number | null;
 	start: number;
 	monthly: number;
 	months: number;
@@ -88,7 +109,7 @@ export type WaterfallKey =
 export interface WaterfallRow {
 	key: WaterfallKey;
 	label: string;
-	/** 세전·세후 합계는 양수, 비용·세금은 음수 */
+	/** 세전·세후 합계는 양수, 비용·세금은 0 이하. 단 양도세(cgt) 줄은 같은 해 통산으로 세금이 줄면 양수일 수 있다(L-D1) */
 	amount: number;
 }
 
@@ -118,7 +139,7 @@ export type NetResult =
 			netMoneyWeightedRate: number | null;
 			rulesLabel: string;
 	  }
-	| { status: 'missing_inputs'; missing: (keyof CostInputs)[] }
+	| { status: 'missing_inputs'; missing: MissingInput[] }
 	| { status: 'invalid'; field: string };
 
 const COMMON_REQUIRED: (keyof CostInputs)[] = ['buyFeeRate', 'sellFeeRate'];
@@ -141,6 +162,32 @@ export function missingCostInputs(assetClass: AssetClass, costs: CostInputs): (k
 	return requiredCostFields(assetClass).filter((k) => costs[k] === null);
 }
 
+/** 비용 칸 + 해외 배당 나라·세율. 배당이 없으면(수익률 0) 배당 칸은 묻지 않는다. */
+export function missingNetInputs(
+	plan: Pick<
+		NetPlan,
+		'assetClass' | 'costs' | 'dividendYield' | 'dividendOrigin' | 'otherDividendRate'
+	>
+): MissingInput[] {
+	const out: MissingInput[] = missingCostInputs(plan.assetClass, plan.costs);
+	if (plan.assetClass === 'overseas_stock' && plan.dividendYield > 0) {
+		if (!plan.dividendOrigin) out.push('dividend_origin');
+		else if (plan.dividendOrigin === 'other' && (plan.otherDividendRate ?? null) === null)
+			out.push('dividend_tax_rate');
+	}
+	return out;
+}
+
+/** 이 계획의 배당 원천징수율. 모르면 null(만들지 않는다) */
+export function dividendRateOf(
+	plan: Pick<NetPlan, 'assetClass' | 'dividendOrigin' | 'otherDividendRate' | 'rules'>
+): number | null {
+	if (plan.assetClass === 'domestic_stock') return plan.rules.domesticDividendRate;
+	if (plan.dividendOrigin === 'us') return plan.rules.dividendWithholdingRate;
+	if (plan.dividendOrigin === 'other') return plan.otherDividendRate ?? null;
+	return null;
+}
+
 const MAX_RATE = 0.5; // 비율 입력이 50%를 넘으면 오입력으로 본다
 
 function bad(n: number, lo: number, hi: number): boolean {
@@ -148,16 +195,26 @@ function bad(n: number, lo: number, hi: number): boolean {
 }
 
 function validate(p: NetPlan): string | null {
-	if (bad(p.start, 0, Number.MAX_SAFE_INTEGER)) return 'start';
-	if (bad(p.monthly, 0, Number.MAX_SAFE_INTEGER)) return 'monthly';
+	if (bad(p.start, 0, MAX_AMOUNT_KRW)) return 'start';
+	if (bad(p.monthly, 0, MAX_AMOUNT_KRW)) return 'monthly';
+	if (
+		p.startMonth !== undefined &&
+		!(Number.isInteger(p.startMonth) && p.startMonth >= 1 && p.startMonth <= 12)
+	)
+		return 'startMonth';
+	if (p.dividendOrigin != null && p.dividendOrigin !== 'us' && p.dividendOrigin !== 'other')
+		return 'dividendOrigin';
+	if (p.otherDividendRate != null && bad(p.otherDividendRate, 0, 1)) return 'otherDividendRate';
 	if (!Number.isInteger(p.months) || p.months < 1 || p.months > 1200) return 'months';
 	if (!Number.isFinite(p.grossAnnualRate) || p.grossAnnualRate <= -1) return 'grossAnnualRate';
 	if (bad(p.dividendYield, 0, 1)) return 'dividendYield';
 	if (!Number.isInteger(p.sellYears) || p.sellYears < 1 || p.sellYears > 30) return 'sellYears';
-	if (p.otherRealizedByYear.length > 30 || p.otherRealizedByYear.some((v) => !Number.isFinite(v)))
+	if (
+		p.otherRealizedByYear.length > 30 ||
+		p.otherRealizedByYear.some((v) => bad(v, -MAX_AMOUNT_KRW, MAX_AMOUNT_KRW))
+	)
 		return 'otherRealizedByYear';
-	if (bad(p.otherFinancialIncomeAnnual, 0, Number.MAX_SAFE_INTEGER))
-		return 'otherFinancialIncomeAnnual';
+	if (bad(p.otherFinancialIncomeAnnual, 0, MAX_AMOUNT_KRW)) return 'otherFinancialIncomeAnnual';
 	for (const k of [
 		'buyFeeRate',
 		'sellFeeRate',
@@ -174,6 +231,7 @@ function validate(p: NetPlan): string | null {
 	if (
 		bad(r.overseasCgtRate, 0, 1) ||
 		bad(r.dividendWithholdingRate, 0, 1) ||
+		bad(r.domesticDividendRate, 0, 1) ||
 		bad(r.overseasCgtDeduction, 0, Number.MAX_SAFE_INTEGER) ||
 		bad(r.financialIncomeThreshold, 0, Number.MAX_SAFE_INTEGER)
 	)
@@ -184,6 +242,7 @@ function validate(p: NetPlan): string | null {
 interface Sim {
 	value: number;
 	basis: number;
+	/** 달력 연도별 배당 총액(세전). 첫 칸은 계획을 시작한 해 */
 	dividendsGrossByYear: number[];
 	withheld: number;
 }
@@ -197,6 +256,7 @@ function simulate(p: {
 	dividendYield: number;
 	buyCost: number;
 	withholding: number;
+	startMonth: number;
 }): Sim {
 	const i = annualToMonthly(p.rate);
 	const ym = p.dividendYield > 0 ? Math.expm1(Math.log1p(p.dividendYield) / 12) : 0;
@@ -205,14 +265,17 @@ function simulate(p: {
 	let value = p.start * keep;
 	let basis = value;
 	let withheld = 0;
-	const divs: number[] = Array.from({ length: Math.ceil(p.months / 12) }, () => 0);
+	const divs: number[] = Array.from(
+		{ length: Math.ceil((p.startMonth - 1 + p.months) / 12) },
+		() => 0
+	);
 	for (let m = 1; m <= p.months; m++) {
 		value *= 1 + priceGrowth;
 		const d = value * ym;
 		const w = d * p.withholding;
 		value += d - w;
 		basis += d - w;
-		divs[Math.floor((m - 1) / 12)] += d;
+		divs[Math.floor((p.startMonth - 1 + m - 1) / 12)] += d;
 		withheld += w;
 		const add = p.monthly * keep;
 		value += add;
@@ -224,7 +287,7 @@ function simulate(p: {
 export function computeNet(plan: NetPlan): NetResult {
 	const badField = validate(plan);
 	if (badField) return { status: 'invalid', field: badField };
-	const missing = missingCostInputs(plan.assetClass, plan.costs);
+	const missing = missingNetInputs(plan);
 	if (missing.length > 0) return { status: 'missing_inputs', missing };
 
 	const overseas = plan.assetClass === 'overseas_stock';
@@ -236,14 +299,15 @@ export function computeNet(plan: NetPlan): NetResult {
 		: 0;
 	const txRate = overseas ? 0 : (plan.costs.domesticTxTaxRate ?? 0);
 	const c = 1 - (1 - f) * (1 - s);
-	const w = plan.dividendYield > 0 ? plan.rules.dividendWithholdingRate : 0;
+	const w = plan.dividendYield > 0 ? (dividendRateOf(plan) ?? 0) : 0;
 
 	const base = {
 		start: plan.start,
 		monthly: plan.monthly,
 		months: plan.months,
 		rate: plan.grossAnnualRate,
-		dividendYield: plan.dividendYield
+		dividendYield: plan.dividendYield,
+		startMonth: plan.startMonth ?? 1
 	};
 	const a = simulate({ ...base, buyCost: 0, withholding: 0 });
 	const b = simulate({ ...base, buyCost: c, withholding: 0 });
@@ -296,7 +360,8 @@ export function computeNet(plan: NetPlan): NetResult {
 		{ key: 'sell_fee', label: '매도 수수료', amount: -sellFee },
 		{ key: 'sell_exchange', label: '매도 거래소 비용', amount: -exchange },
 		{ key: 'sell_fx', label: '환전 수수료(매도)', amount: -fxBack },
-		{ key: 'cgt', label: '해외주식 양도세', amount: -cgt },
+		// 같은 해 다른 이익이 있는데 이 계획이 손실이면 증분 세금이 음수(통산으로 줄어든 세금) → 이 줄은 + 금액이 된다(PM 결정: 0으로 막지 않음)
+		{ key: 'cgt', label: '해외주식 양도세(통산 효과 포함)', amount: -cgt },
 		{ key: 'tx_tax', label: '증권거래세', amount: -txTax },
 		{ key: 'net_end', label: '세후 손에 남는 돈', amount: netEnd }
 	];

@@ -13,6 +13,7 @@ export type GoalWarningCode =
 	| 'EMERGENCY_LOW'
 	| 'EMERGENCY_UNKNOWN'
 	| 'FX_MISSING'
+	| 'FX_CHANGE_MISSING'
 	| 'INFLATION_MISSING'
 	| 'COSTS_MISSING'
 	| 'COMPREHENSIVE_TAX';
@@ -27,6 +28,13 @@ export interface GoalWarning {
 export const SHORT_HORIZON_MONTHS = 36;
 /** 비상금이 이 개월 수 미만이면 경고. PM 확정 기본값 3개월 — 사용자가 바꿀 수 있게 호출하는 쪽이 값을 넘긴다. */
 export const EMERGENCY_MIN_MONTHS = 3;
+/** 사용자가 바꿀 수 있는 비상금 기준 개월 수의 상한 */
+export const EMERGENCY_MIN_MONTHS_MAX = 120;
+
+/** 유한한 숫자이고 0보다 크고 상한 이하일 때만 쓴다(NaN·0·음수·Infinity는 거부) */
+export function isValidEmergencyMinMonths(v: unknown): v is number {
+	return typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= EMERGENCY_MIN_MONTHS_MAX;
+}
 
 const SEVERITY_ORDER: Record<WarningSeverity, number> = { block: 0, warn: 1, info: 2 };
 
@@ -51,6 +59,8 @@ export interface WarningInput {
 	costsMissing?: boolean;
 	/** G3 비용 모델의 종합과세 가능성 */
 	comprehensiveTaxRisk?: boolean;
+	/** 달러 자산인데 환율 연 변화를 안 넣어 원화 계산을 못 했을 때 true */
+	fxChangeMissing?: boolean;
 }
 
 export function buildGoalWarnings(i: WarningInput): GoalWarning[] {
@@ -86,12 +96,14 @@ export function buildGoalWarnings(i: WarningInput): GoalWarning[] {
 		);
 
 	const { cash, monthlyExpense } = i.emergency;
-	const min = i.emergencyMinMonths ?? EMERGENCY_MIN_MONTHS;
+	const min = isValidEmergencyMinMonths(i.emergencyMinMonths)
+		? i.emergencyMinMonths
+		: EMERGENCY_MIN_MONTHS;
 	if (cash === null || monthlyExpense === null || !(monthlyExpense > 0))
 		add(
 			'EMERGENCY_UNKNOWN',
 			'info',
-			'비상금을 판단할 현금·지출 값이 없어요. 가계 화면 입력이 필요해요.'
+			'비상금(현금·예금)과 월 지출을 넣으면 비상금이 충분한지 확인해 드려요.'
 		);
 	else if (cash <= 0)
 		add(
@@ -115,6 +127,12 @@ export function buildGoalWarnings(i: WarningInput): GoalWarning[] {
 			'FX_MISSING',
 			'block',
 			'오늘 환율이 없어서 달러 자산을 원화로 바꾸지 못했어요. 환율이 들어오면 보여 드릴게요.'
+		);
+	if (i.fxChangeMissing)
+		add(
+			'FX_CHANGE_MISSING',
+			'info',
+			'달러 자산은 환율 연 변화를 직접 정해야 원화로 계산해요. 변하지 않는다고 보면 0%를 골라 주세요.'
 		);
 	if (i.inflationMissing)
 		add(
