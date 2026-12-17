@@ -585,3 +585,91 @@ describe('buildGoalView — 세후·손에 남는 돈은 화면의 중간 경로
 		expect(hi.waterfall!.grossEnd).toBeLessThan(lo.waterfall!.grossEnd);
 	});
 });
+
+describe('buildGoalView — G8 후속(L-1 연속 구간 없음·L-3 불러오는 중·N-2 환율 안내)', () => {
+	const FIVE: Partial<GoalFormRaw> = {
+		...CORE,
+		targetDate: '2031-12-18',
+		targetValue: '100000000'
+	};
+	const runOf = (
+		o: Partial<GoalFormRaw>,
+		series: GoalSeriesState,
+		holdings: HoldingChoice[] = []
+	) => {
+		const first = buildGoalView({ raw: f(o), today: TODAY, holdings, series });
+		const run = first.historyRequest ? runHistory({ ...first.historyRequest, paths: 500 }) : null;
+		return { first, run, v: buildGoalView({ raw: f(o), today: TODAY, holdings, series, run }) };
+	};
+	it('L-1: 빠진 달이 많아 연속 12개월 구간이 없으면 판단 보류(계산 중에 멈추지 않는다)', () => {
+		const gaps = Array.from({ length: 37 }, (_, i) => 5 + i * 10);
+		const holey = synthSeries({
+			key: 'IDX:KOSPI',
+			name: '코스피',
+			n: 378,
+			ret: noisy(2, 0.007, 0.06),
+			gaps
+		});
+		expect(holey.hold.hold).toBe(false);
+		const { first, v } = runOf({ ...FIVE, assetClass: 'domestic_stock' }, ready([holey]));
+		expect(first.historyRequest).toBeNull();
+		expect(v.kpi.probability.text).not.toBe('계산 중');
+		expect(v.kpi.probability).toMatchObject({ state: 'blocked', text: '판단 보류' });
+		expect(v.kpi.probability.foot).toContain('빠진 달이 많아');
+		expect(v.verdict?.kind).toBe('hold');
+		expect(v.verdict?.reasons).toContain('GAPS');
+	});
+	it('L-3: 고른 종목 시계열을 받는 중이면 워커 요청 없이 계산 중', () => {
+		const kospi = synthSeries({
+			key: 'IDX:KOSPI',
+			name: '코스피',
+			n: 378,
+			ret: noisy(2, 0.007, 0.06)
+		});
+		const h: HoldingChoice = {
+			id: 'h1',
+			name: '삼성',
+			ticker: '005930',
+			currency: 'KRW',
+			valueKrw: null
+		};
+		const v = buildGoalView({
+			raw: f({ ...FIVE, holdingId: 'h1', assetClass: 'domestic_stock' }),
+			today: TODAY,
+			holdings: [h],
+			series: ready([kospi]),
+			seriesLoading: 'KRX:005930'
+		});
+		expect(v.historyRequest).toBeNull();
+		expect(v.kpi.probability.text).toBe('계산 중');
+		const after = buildGoalView({
+			raw: f({ ...FIVE, holdingId: 'h1', assetClass: 'domestic_stock' }),
+			today: TODAY,
+			holdings: [h],
+			series: ready([kospi]),
+			seriesLoading: null
+		});
+		expect(after.historyRequest).not.toBeNull();
+	});
+	it('N-2: 과거 데이터 모드(해외)에서는 환율 연 변화 안내·요청을 숨긴다', () => {
+		const sp = synthSeries({
+			key: 'IDX:SP500TR',
+			name: 'S&P500',
+			n: 378,
+			ret: noisy(3, 0.008, 0.05)
+		});
+		const fx = synthSeries({
+			key: 'FX:USDKRW',
+			name: '원달러',
+			n: 378,
+			ret: noisy(4, 0.001, 0.02)
+		});
+		const o = { ...FIVE, assetClass: 'overseas_stock' as const };
+		const assumed = view(o);
+		expect(assumed.costsNeed).toContain('fx_change');
+		const { v } = runOf(o, ready([sp, fx]));
+		expect(v.fan?.basis).toBe('history');
+		expect(v.costsNeed).not.toContain('fx_change');
+		expect(v.warnings.map((w) => w.code)).not.toContain('FX_CHANGE_MISSING');
+	});
+});

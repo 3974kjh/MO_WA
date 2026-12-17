@@ -182,7 +182,8 @@ export const HOLD_REASON_TEXT: Record<string, string> = {
 	FEW_INDEPENDENT_WINDOWS: '목표 기간에 비해 겹치지 않는 과거 구간이 3개보다 적어요',
 	FX_HOLD: '환율 데이터가 판단 보류예요',
 	FX_MISSING: '환율 데이터가 아직 없어요',
-	NOT_LOADED: '과거 데이터가 아직 없어요'
+	NOT_LOADED: '과거 데이터가 아직 없어요',
+	GAPS: '빠진 달이 많아 연속된 과거 구간을 만들 수 없어요'
 };
 
 const CORESAT_BLOCKED: Record<string, string> = {
@@ -248,6 +249,8 @@ export function buildGoalView(args: {
 	series?: GoalSeriesState;
 	/** 워커가 돌려준 계산 결과(지금 요청과 key가 같을 때만 쓴다) */
 	run?: HistoryRun | null;
+	/** 고른 종목의 시계열을 받아 오는 중이면 그 키(G8 L-3: 종목 시계열은 고를 때만 받는다) */
+	seriesLoading?: string | null;
 }): GoalView {
 	const { raw, today, holdings } = args;
 	const series: GoalSeriesState = args.series ?? { status: 'unavailable' };
@@ -443,12 +446,24 @@ export function buildGoalView(args: {
 		monthly,
 		satellite
 	});
-	const histRun =
-		plan.status === 'ready' && run && run.key === plan.request.key && run.boot ? run : null;
-	const historyRequest = plan.status === 'ready' ? plan.request : null;
+	// 고른 종목 시계열을 받는 중이면 지수 대체 결과를 잠깐 보여 주지 않는다(깜빡임·오해 방지)
+	const loadingHolding = holdingKey !== null && args.seriesLoading === holdingKey;
+	const matched =
+		!loadingHolding && plan.status === 'ready' && run && run.key === plan.request.key ? run : null;
+	const histRun = matched?.boot ? matched : null;
+	// 엔진이 경로를 하나도 못 만들었으면(연속 구간 없음) '계산 중'에 멈추지 않고 보류로 보인다(G8 L-1 안전망)
+	const emptyRun = matched !== null && !matched.boot;
+	const historyRequest = plan.status === 'ready' && !loadingHolding ? plan.request : null;
 
 	let distribution: HistoricalDistribution | null = null;
-	if (plan.status === 'hold') {
+	if (emptyRun)
+		distribution = {
+			p50: Number.NaN,
+			p75: Number.NaN,
+			windows: 0,
+			hold: { hold: true, reasons: ['GAPS'] }
+		};
+	else if (plan.status === 'hold') {
 		const reasons = [...new Set(plan.tried.flatMap((t) => t.reasons))];
 		distribution = { p50: Number.NaN, p75: Number.NaN, windows: 0, hold: { hold: true, reasons } };
 	} else if (histRun?.windows) {
@@ -468,7 +483,14 @@ export function buildGoalView(args: {
 	// 달성 확률(범위): 세후 목표에 닿는 세전 만기 금액(G*) 이상인 경로 비율.
 	// 세후 금액은 같은 계획에서 만기 금액이 클수록 커지므로 이 비율 = 모든 경로에 비용·세금을 넣은 뒤 목표에 닿는 비율(M-1과 같은 대응).
 	let probabilityKpi: KpiCell = PENDING_PROB;
-	if (plan.status === 'hold') probabilityKpi = holdKpi(plan.tried);
+	if (loadingHolding) probabilityKpi = CALC_PROB;
+	else if (emptyRun)
+		probabilityKpi = {
+			state: 'blocked',
+			text: '판단 보류',
+			foot: HOLD_REASON_TEXT.GAPS + ' · 확률을 숨겼어요'
+		};
+	else if (plan.status === 'hold') probabilityKpi = holdKpi(plan.tried);
 	else if (plan.status === 'ready' && !histRun) probabilityKpi = CALC_PROB;
 	else if (plan.status === 'ready' && histRun?.boot) {
 		if (requiredGross === null)
@@ -594,6 +616,7 @@ export function buildGoalView(args: {
 		basis
 	});
 
+	const historyMode = !!histRun?.boot && plan.status === 'ready';
 	if (histRun?.boot && plan.status === 'ready') {
 		const b = histRun.boot;
 		const lumpRow =
@@ -700,7 +723,8 @@ export function buildGoalView(args: {
 		inflationMissing,
 		costsMissing: !costsComplete,
 		comprehensiveTaxRisk: waterfall?.comprehensiveTaxRisk ?? false,
-		fxChangeMissing
+		// 과거 데이터 모드에서는 같은 달 환율이 이미 들어 있어 '환율 연 변화' 가정 안내가 필요 없다(G8 N-2)
+		fxChangeMissing: fxChangeMissing && !historyMode
 	});
 
 	return {
@@ -717,7 +741,7 @@ export function buildGoalView(args: {
 		fanNeed,
 		strategies,
 		waterfall,
-		costsNeed: fxChangeMissing ? [...costMissing, 'fx_change'] : costMissing,
+		costsNeed: fxChangeMissing && !historyMode ? [...costMissing, 'fx_change'] : costMissing,
 		monthlyNeed,
 		warnings
 	};

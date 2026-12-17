@@ -8,4 +8,10 @@
 
 <svelte:head><title>목표 전략 · MO_WA</title></svelte:head>
 
-<GoalPage holdings={data.holdings} holdingsError={data.holdingsError} series={data.returnSeries} />
+<GoalPage
+	holdings={data.holdings}
+	holdingsError={data.holdingsError}
+	series={data.returnSeries}
+	savedPlan={data.savedPlan}
+	planError={data.planError}
+/>

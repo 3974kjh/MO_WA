@@ -18,7 +18,9 @@ import {
 	type HoldResult
 } from '../returnSeries';
 import type { HistoryRequest } from './engine';
+import { BOOT_BLOCK } from './bootstrap';
 import { blendMonthly, historyMonthsOf, krwMonthlyReturns, type MonthlyReturns } from './series';
+import { windowStarts } from './windows';
 
 /** /goal 서버가 넘기는 시리즈 한 개(값 포함 — 표가 있고 행이 있을 때만) */
 export interface GoalSeries {
@@ -46,13 +48,21 @@ export interface GoalSeries {
 export type GoalSeriesState =
 	| { status: 'unavailable' }
 	| { status: 'empty' }
-	| { status: 'ready'; asOf: string; series: GoalSeries[] };
+	| {
+			status: 'ready';
+			asOf: string;
+			series: GoalSeries[];
+			/** 표에 있지만 값은 아직 안 받은 보유 종목 키 — 그 종목을 고를 때만 /goal/series/[key]로 받는다(G8 L-3) */
+			onRequest?: string[];
+	  };
 
 export type PlanHoldReason =
 	| 'SHORT_HISTORY'
 	| 'FLAGGED_OVER_2PCT'
 	| 'STALE'
 	| 'FEW_INDEPENDENT_WINDOWS'
+	/** 빠진 달이 많아 연속 12개월 블록이나 목표 기간 길이의 연속 구간이 하나도 없다(G8 리뷰 L-1·I-2) */
+	| 'GAPS'
 	| 'FX_HOLD'
 	| 'FX_MISSING'
 	| 'NOT_LOADED';
@@ -125,6 +135,9 @@ function evaluate(key: string, byKey: Map<string, GoalSeries>, months: number): 
 	if (hist < MIN_HISTORY_MONTHS) reasons.add('SHORT_HISTORY');
 	const independent = Math.floor(hist / months);
 	if (independent < MIN_INDEPENDENT_WINDOWS) reasons.add('FEW_INDEPENDENT_WINDOWS');
+	// 부트스트랩은 연속 12개월 블록, 구간 방식은 연속 H개월이 있어야 결과가 나온다 → 없으면 '계산 중'에 멈추지 않게 보류
+	if (r && (windowStarts(r.r, BOOT_BLOCK).length === 0 || windowStarts(r.r, months).length === 0))
+		reasons.add('GAPS');
 	if (reasons.size > 0 || !r)
 		return { ok: false, tried: { key, name: s.name, reasons: [...reasons] } };
 	return {

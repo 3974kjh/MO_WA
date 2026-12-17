@@ -1,27 +1,31 @@
-import type { PageServerLoad } from './$types';
+import { fail } from '@sveltejs/kit';
+import type { Actions, PageServerLoad } from './$types';
 import {
 	forUser,
 	listPositionCards,
 	listReturnSeries,
-	loadDashboardValuation
+	listReturnSeriesKeys,
+	loadDashboardValuation,
+	getActiveGoalPlan,
+	saveGoalPlan
 } from '$lib/server/repo';
+import { ACTION_FAILED_MESSAGE } from '$lib/server/web/actionErrors';
+import { lastResultSchema, parseDraft } from '$lib/server/goal/planSchema';
+import { rowToSaved } from '$lib/server/goal/planRow';
+import { checkPlanDraft, type SavedPlanState } from '$lib/goal/savedPlan';
+import { toGoalSeries } from '$lib/server/goal/goalSeries';
 import { INFO_LOAD_ERROR, publicListError } from '$lib/server/web/listError';
 import { requireUser } from '$lib/server/web/requireUser';
 import { GOAL_TITLE } from '$lib/components/goal/copy';
 import type { HoldingChoice } from '$lib/goal/view';
 import type { GoalSeriesState } from '$lib/goal/sim/plan';
-import {
-	assessHold,
-	BENCHMARK_SERIES_KEYS,
-	FX_SERIES_KEY,
-	seriesKeyForHolding
-} from '$lib/goal/returnSeries';
+import { BENCHMARK_SERIES_KEYS, FX_SERIES_KEY, seriesKeyForHolding } from '$lib/goal/returnSeries';
 import { kstDateOf } from '$lib/goal/math';
 
 /**
  * G8: 과거 시계열은 표가 있고 행이 있을 때만 값(levels)까지 넘긴다 — 확률·경로 계산은 브라우저 웹 워커가 한다(Workers CPU 10ms).
  * 표가 없거나(마이그레이션 전)·못 읽으면 'unavailable', 행이 없으면 'empty' → 화면은 '과거 데이터 준비 중' 그대로(오류 없음).
- * 읽는 시리즈는 보유 종목 + 환율 + 기준 지수뿐(RLS 자기 행). hold는 오늘(KST)로 다시 계산(저장값을 믿지 않는다).
+ * 값은 환율 + 기준 지수만 싣고, 보유 종목은 키만 알린다(고를 때 /goal/series/[key]). hold는 오늘(KST)로 다시 계산(저장값을 믿지 않는다).
  */
 export type { GoalSeriesState };
 
@@ -55,52 +59,131 @@ export const load: PageServerLoad = async ({ locals }) => {
 		}));
 	}
 
-	// 선택된 보유 종목 + 환율 + 기준 지수만 읽는다(RLS 자기 행). 표가 없으면 missing → 준비 중 그대로.
-	const keys = [
-		...new Set([
-			...holdings.map((h) => seriesKeyForHolding(h)).filter((k): k is string => k !== null),
-			FX_SERIES_KEY,
-			...BENCHMARK_SERIES_KEYS
-		])
-	];
-	const returnSeries = await loadGoalSeries(repo, keys);
+	// 값(levels)은 기준 지수·환율만 싣는다. 보유 종목은 '표에 있는 키'만 알리고, 고를 때 GET /goal/series/[key]로 받는다(G8 L-3).
+	const holdingKeys = [
+		...new Set(holdings.map((h) => seriesKeyForHolding(h)).filter((k): k is string => k !== null))
+	].filter((k) => k !== FX_SERIES_KEY && !(BENCHMARK_SERIES_KEYS as readonly string[]).includes(k));
+	const returnSeries = await loadGoalSeries(
+		repo,
+		[FX_SERIES_KEY, ...BENCHMARK_SERIES_KEYS],
+		holdingKeys
+	);
 
-	return { title: GOAL_TITLE, holdings, holdingsError, returnSeries };
+	const plan = await loadSavedPlan(repo);
+
+	return {
+		title: GOAL_TITLE,
+		holdings,
+		holdingsError,
+		returnSeries,
+		savedPlan: plan.state,
+		planError: plan.error
+	};
+};
+
+/**
+ * G5: 활성 계획 하나. 표가 없으면(마이그레이션 전) 'unavailable'로 조용히 → 계산 화면은 그대로, 저장만 '준비 중'.
+ * 못 읽으면 'unavailable' + 안내 한 줄(저장 버튼을 막아 남의 버전을 덮지 않게).
+ */
+async function loadSavedPlan(
+	repo: ReturnType<typeof forUser>
+): Promise<{ state: SavedPlanState; error: string | null }> {
+	try {
+		const r = await getActiveGoalPlan(repo);
+		if (r.missing) return { state: { status: 'unavailable' }, error: null };
+		if (r.error)
+			return {
+				state: { status: 'unavailable' },
+				error: publicListError('goal.plans', r.error, INFO_LOAD_ERROR)
+			};
+		if (!r.data) return { state: { status: 'none' }, error: null };
+		return { state: { status: 'ready', plan: rowToSaved(r.data) }, error: null };
+	} catch (e) {
+		console.error('[goal.plans] load threw', e instanceof Error ? e.message : String(e));
+		return { state: { status: 'unavailable' }, error: INFO_LOAD_ERROR };
+	}
+}
+
+const PLAN_BODY_MAX = 65536;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const PLAN_NOT_READY = '계획 저장은 아직 준비 중이에요. 계산 결과는 그대로 볼 수 있어요.';
+const PLAN_CONFLICT =
+	'다른 곳에서 계획이 먼저 바뀌었어요. 최신 계획을 불러왔어요. 확인한 뒤 다시 저장해 주세요.';
+
+export const actions: Actions = {
+	/**
+	 * 계획 저장(G5). 본문 = JSON {draft, id, version, lastResult}. 같은 검사(checkPlanDraft)를 서버에서 다시 한다.
+	 * 409면 최신 계획을 함께 돌려준다(화면이 내 입력을 덮지 않고 '최신으로 다시 채움'을 고를 수 있게 — R2 M-1).
+	 */
+	savePlan: async ({ request, locals }) => {
+		const user = requireUser(locals.user);
+		const repo = forUser(locals.supabase, user.id);
+		const fd = await request.formData();
+		const raw = fd.get('plan');
+		if (typeof raw !== 'string' || raw.length === 0 || raw.length > PLAN_BODY_MAX)
+			return fail(400, { message: '저장할 계획을 읽지 못했어요.' });
+		let body: Record<string, unknown>;
+		try {
+			const j: unknown = JSON.parse(raw);
+			if (!j || typeof j !== 'object' || Array.isArray(j)) throw new Error('shape');
+			body = j as Record<string, unknown>;
+		} catch {
+			return fail(400, { message: '저장할 계획을 읽지 못했어요.' });
+		}
+		const draft = parseDraft(body.draft);
+		const lr = lastResultSchema.safeParse(body.lastResult ?? {});
+		const id = body.id ?? null;
+		const version = body.version ?? null;
+		const idOk = id === null || (typeof id === 'string' && UUID_RE.test(id));
+		const verOk =
+			(id === null && version === null) ||
+			(id !== null && typeof version === 'number' && Number.isInteger(version) && version >= 1);
+		if (!draft || !lr.success || !idOk || !verOk)
+			return fail(400, { message: '저장할 계획을 읽지 못했어요.' });
+		const check = checkPlanDraft(draft, lr.data);
+		if (!check.ok) return fail(400, { message: check.message });
+
+		const r = await saveGoalPlan(repo, {
+			id: id as string | null,
+			expectedVersion: version as number | null,
+			columns: check.columns
+		});
+		if (r.status === 'missing') return fail(503, { message: PLAN_NOT_READY });
+		if (r.status === 'error') {
+			publicListError('goal.plans.save', r.error, ACTION_FAILED_MESSAGE);
+			return fail(500, { message: ACTION_FAILED_MESSAGE });
+		}
+		if (r.status === 'conflict') {
+			const fresh = await loadSavedPlan(repo);
+			return fail(409, { code: 'CONFLICT', message: PLAN_CONFLICT, savedPlan: fresh.state });
+		}
+		return { ok: true, id: r.id, version: r.version, updatedAt: r.updatedAt };
+	}
 };
 
 async function loadGoalSeries(
 	repo: ReturnType<typeof forUser>,
-	keys: readonly string[]
+	baseKeys: readonly string[],
+	holdingKeys: readonly string[]
 ): Promise<GoalSeriesState> {
 	try {
-		const r = await listReturnSeries(repo, { keys });
+		const [r, k] = await Promise.all([
+			listReturnSeries(repo, { keys: baseKeys }),
+			listReturnSeriesKeys(repo, holdingKeys)
+		]);
 		if (r.missing) return { status: 'unavailable' };
-		if (r.error) {
-			publicListError('goal.return_series', r.error, INFO_LOAD_ERROR);
+		const err = r.error ?? k.error;
+		if (err) {
+			publicListError('goal.return_series', err, INFO_LOAD_ERROR);
 			return { status: 'unavailable' };
 		}
-		if (r.data.length === 0) return { status: 'empty' };
+		if (r.data.length === 0 && k.data.length === 0) return { status: 'empty' };
 		const asOf = kstDateOf(new Date());
 		return {
 			status: 'ready',
 			asOf,
-			series: r.data.map((s) => ({
-				series_key: s.series_key,
-				name: s.name,
-				asset_class: s.asset_class,
-				currency: s.currency,
-				basis: s.basis,
-				dividends_included: s.dividends_included,
-				first_month: s.first_month,
-				last_month: s.last_month,
-				levels: s.levels,
-				fetchedAt: s.fetched_at,
-				primary: s.source?.primary ?? '',
-				crossCheck: s.source?.cross_check ?? null,
-				krxRegularClose: s.source?.krx_regular_close === true,
-				sha8: s.sha256.slice(0, 8),
-				hold: assessHold(s, asOf)
-			}))
+			series: r.data.map((s) => toGoalSeries(s, asOf)),
+			onRequest: [...k.data].sort()
 		};
 	} catch (e) {
 		console.error('[goal.return_series] load threw', e instanceof Error ? e.message : String(e));

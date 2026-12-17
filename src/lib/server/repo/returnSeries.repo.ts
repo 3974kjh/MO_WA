@@ -151,6 +151,24 @@ export type ReturnSeriesListRow = Omit<ListRow, 'first_month' | 'last_month'> & 
  * 목록 읽기(봇 list_return_series·웹 /goal 공용). 키를 주면 그 키만, 아니면 키 순서로 limit개.
  * 보관 행은 includeArchived일 때만. 표가 없으면 missing=true(오류 아님).
  */
+/** 키만(값 없이): /goal이 '고르면 받을 수 있는' 보유 종목 시리즈를 알릴 때 쓴다(G8 L-3). */
+export async function listReturnSeriesKeys(
+	repo: RepoClient,
+	keys: readonly string[]
+): Res<string[]> {
+	if (keys.length === 0) return { data: [], error: null, missing: false };
+	let q = fromRepo(repo, 'return_series').select('series_key');
+	q = withOwnerFilter(q, requireOwnerId(repo));
+	q = q.in('series_key', [...keys]).is('archived_at', null);
+	const { data, error } = await q;
+	const missing = isMissingRelationError(error);
+	return {
+		data: ((data ?? []) as Array<{ series_key: string }>).map((r) => r.series_key),
+		error: missing ? null : (error as Error | null),
+		missing
+	};
+}
+
 export async function listReturnSeries(
 	repo: RepoClient,
 	opts: { keys?: readonly string[]; limit?: number; includeArchived?: boolean } = {}

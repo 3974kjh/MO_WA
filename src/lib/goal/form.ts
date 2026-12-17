@@ -129,6 +129,8 @@ const UNIT_CHARS = /[천백만억조]/;
  * 금액 칸은 천 단위 쉼표(1,000,000)만 허용한다 — 세 자리 묶음이 아닌 쉼표("1,2,3"·"1,,000"·",100"·"1,5")는 거절(G4 L-D2).
  */
 function cell(s: string, noComma = false): Cell {
+	// 한글 단위(만·억 …)가 있으면 쉼표 위치보다 단위 안내가 먼저다(G8 N-1: "1,000만")
+	if (UNIT_CHARS.test(s)) return { state: 'bad', why: 'unit' };
 	if (/[,，]/.test(s)) {
 		if (noComma) return { state: 'bad', why: 'comma' };
 		const core = s

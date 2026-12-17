@@ -96,6 +96,20 @@ export const VERDICT_LABEL = {
 
 export const VERDICT_PENDING_TEXT = '과거 데이터가 들어오면 판정해요';
 
+/** 적립 규칙 알림(G5) */
+export const RULE_NOTE = {
+	NO_TIERS: '추가 매수 구간이 없어 기본 매수만 해요.',
+	NO_PRICE: '현재가를 넣으면 추가 매수 구간을 확인해요.',
+	ABOVE_TIERS: '기준가 아래 구간에 닿지 않아 추가 매수는 없어요.',
+	CAP: '추가 매수 월 상한에 닿아 상한까지만 사요.',
+	BUFFER_LIMIT: '현금 버퍼 잔액까지만 추가로 사요.',
+	BUFFER_LOW: '추가 매수 뒤 현금 버퍼가 목표보다 적어요.',
+	WEIGHT_CAP: '한 종목 비중 상한에 닿아 추가 매수를 멈춰요.',
+	WEIGHT_UNKNOWN: '평가금액이 없는 종목이 있어 비중을 알 수 없어요. 추가 매수를 멈춰요.',
+	AI_CAP: 'AI 노출 상한에 닿아 추가 매수를 멈춰요.',
+	AI_UNKNOWN: '평가금액이 없는 종목이 있어 AI 노출을 알 수 없어요. 추가 매수를 멈춰요.'
+} as const;
+
 export const VERDICT_HOLD_REASON: Record<string, string> = {
 	SHORT_HISTORY: '과거 기간이 짧아요',
 	FLAGGED_OVER_2PCT: '출처 간 값 차이가 커요',
@@ -103,7 +117,8 @@ export const VERDICT_HOLD_REASON: Record<string, string> = {
 	FEW_INDEPENDENT_WINDOWS: '겹치지 않는 과거 구간이 모자라요',
 	FX_HOLD: '환율 데이터가 판단 보류예요',
 	FX_MISSING: '환율 데이터가 아직 없어요',
-	NOT_LOADED: '과거 데이터가 아직 없어요'
+	NOT_LOADED: '과거 데이터가 아직 없어요',
+	GAPS: '빠진 달이 많아요'
 };
 
 export const GOAL_FORM = {

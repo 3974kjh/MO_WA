@@ -170,6 +170,14 @@ describe('parseGoalForm — 새 칸(배당 나라·세율·비상금 기준)과 
 			);
 		}
 	);
+	it.each(['1,000만', '2,500만원', '1,000억'])(
+		'쉼표가 있어도 한글 단위 "%s"는 단위 안내로 거절한다(G8 N-1)',
+		(bad) => {
+			const { parsed, errors } = parseGoalForm(f({ start: bad }));
+			expect(parsed.start).toBeNull();
+			expect(errors.start).toContain('한글 단위');
+		}
+	);
 	it('단위 글자가 없는 잘못된 값은 기존 안내를 그대로 쓴다', () => {
 		const { errors } = parseGoalForm(f({ start: 'abc' }));
 		expect(errors.start).toBe('0 이상의 숫자로 넣어 주세요.');

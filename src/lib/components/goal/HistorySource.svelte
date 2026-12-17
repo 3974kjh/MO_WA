@@ -58,7 +58,10 @@
 
 <style>
 	.src {
-		margin-top: 10px;
+		padding: 10px 14px;
+		border: 1px solid var(--color-line);
+		border-radius: var(--radius-md);
+		background: var(--color-surface);
 		font-size: var(--text-xs);
 		color: var(--color-muted);
 	}

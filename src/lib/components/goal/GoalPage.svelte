@@ -8,16 +8,29 @@
 	import Banner from '$lib/components/ui/Banner.svelte';
 	import Card from '$lib/components/ui/Card.svelte';
 	import ExplainOverlay from '$lib/components/ui/ExplainOverlay.svelte';
-	import { EMPTY_FORM, type GoalFormRaw } from '$lib/goal/form';
+	import { EMPTY_FORM, parseGoalForm, type GoalFormRaw } from '$lib/goal/form';
+	import { EMPTY_RULES, type RulesRaw } from '$lib/goal/rules';
+	import {
+		PLAN_MAX_INSTRUMENTS,
+		type PlanDraft,
+		type SavedPlan,
+		type SavedPlanState
+	} from '$lib/goal/savedPlan';
 	import { kstDateOf } from '$lib/goal/math';
 	import { buildGoalView, type GoalSeriesState, type HoldingChoice } from '$lib/goal/view';
 	import { computeHistory } from '$lib/goal/sim/client';
+	import { untrack } from 'svelte';
+	import { fetchGoalSeries } from '$lib/goal/sim/fetchSeries';
+	import type { GoalSeries } from '$lib/goal/sim/plan';
+	import { seriesKeyForHolding } from '$lib/goal/returnSeries';
 	import type { HistoryRun } from '$lib/goal/sim/engine';
 	import HistorySource from './HistorySource.svelte';
 	import CostWaterfall from './CostWaterfall.svelte';
 	import FanChart from './FanChart.svelte';
 	import GoalForm from './GoalForm.svelte';
 	import KpiRow from './KpiRow.svelte';
+	import PlanBar from './PlanBar.svelte';
+	import RulesEditor from './RulesEditor.svelte';
 	import StrategyTable from './StrategyTable.svelte';
 	import VerdictGauge from './VerdictGauge.svelte';
 	import { GOAL_DISCLAIMER, GOAL_SECTIONS } from './copy';
@@ -26,17 +39,41 @@
 		holdings = [],
 		holdingsError = null,
 		series = { status: 'unavailable' },
-		today = kstDateOf(new Date())
+		today = kstDateOf(new Date()),
+		savedPlan = { status: 'unavailable' },
+		planError = null
 	}: {
 		holdings?: readonly HoldingChoice[];
 		holdingsError?: string | null;
 		series?: GoalSeriesState;
 		today?: string;
+		/** G5 저장된 활성 계획(표가 없으면 unavailable) */
+		savedPlan?: SavedPlanState;
+		planError?: string | null;
 	} = $props();
 
-	let form = $state<GoalFormRaw>({ ...EMPTY_FORM });
+	// G5: 저장된 계획이 있으면 그 입력 그대로(빈 칸은 빈 칸) 시작한다. 처음 한 번만 — 이후 입력은 사용자 것
+	const initial = untrack(() => (savedPlan.status === 'ready' ? savedPlan.plan : null));
+	let form = $state<GoalFormRaw>({ ...(initial?.form ?? EMPTY_FORM) });
 	/** 입력이 멈춘 뒤에 계산한다(칸마다 계산하면 폰에서 입력이 끊긴다) */
-	let committed = $state<GoalFormRaw>({ ...EMPTY_FORM });
+	let committed = $state<GoalFormRaw>({ ...(initial?.form ?? EMPTY_FORM) });
+	let planTitle = $state(initial?.title ?? '');
+	let rules = $state<RulesRaw>(copyRules(initial?.rules ?? EMPTY_RULES));
+	let aiIds = $state<string[]>(
+		initial?.instruments.filter((i) => i.aiExposed).map((i) => i.holdingId) ?? []
+	);
+
+	function copyRules(r: RulesRaw): RulesRaw {
+		return { ...r, tiers: r.tiers.map((t) => ({ ...t })) };
+	}
+	/** 409 뒤 최신 계획으로 다시 채움(R2 M-1: 내 버전으로 덮어쓰지 않는다) */
+	function refill(p: SavedPlan | null) {
+		form = { ...(p?.form ?? EMPTY_FORM) };
+		committed = { ...form };
+		planTitle = p?.title ?? '';
+		rules = copyRules(p?.rules ?? EMPTY_RULES);
+		aiIds = p?.instruments.filter((i) => i.aiExposed).map((i) => i.holdingId) ?? [];
+	}
 	$effect(() => {
 		// 값만 얕게 복사한다(칸은 모두 문자열·불리언). $state.snapshot은 홈까지 나눠 쓰는 런타임 묶음을 키운다.
 		const snap: GoalFormRaw = { ...form };
@@ -46,7 +83,72 @@
 
 	/** 워커 결과(큰 배열이라 깊은 반응형으로 감싸지 않는다) */
 	let run = $state.raw<HistoryRun | null>(null);
-	const view = $derived(buildGoalView({ raw: committed, today, holdings, series, run }));
+	/** 고를 때 받은 보유 종목 시계열(G8 L-3). 못 받은 키는 다시 부르지 않는다(지수로 대체) */
+	let extra = $state.raw<GoalSeries[]>([]);
+	let failed = $state.raw<string[]>([]);
+	let loadingKey = $state<string | null>(null);
+	const merged = $derived<GoalSeriesState>(
+		series.status === 'ready' && extra.length > 0
+			? { ...series, series: [...series.series, ...extra] }
+			: series
+	);
+	const wantKey = $derived.by(() => {
+		const h = holdings.find((x) => x.id === committed.holdingId);
+		return h ? seriesKeyForHolding(h) : null;
+	});
+	$effect(() => {
+		const k = wantKey;
+		if (!k || series.status !== 'ready' || !series.onRequest?.includes(k)) return;
+		if (extra.some((s) => s.series_key === k) || failed.includes(k)) return;
+		loadingKey = k;
+		fetchGoalSeries(k).then((s) => {
+			if (s) extra = [...extra, s];
+			else failed = [...failed, k];
+			if (loadingKey === k) loadingKey = null;
+		});
+	});
+	const view = $derived(
+		buildGoalView({
+			raw: committed,
+			today,
+			holdings,
+			series: merged,
+			run,
+			seriesLoading: loadingKey
+		})
+	);
+	const monthly = $derived(parseGoalForm(committed).parsed.monthly);
+	/** 계획에 싣는 종목: 대상 → AI 체크 → 나머지 순으로 최대 30개(positions는 바꾸지 않는다) */
+	const draft = $derived<PlanDraft>({
+		title: planTitle,
+		form,
+		rules,
+		instruments: [...holdings]
+			.sort(
+				(a, b) =>
+					Number(b.id === form.holdingId) - Number(a.id === form.holdingId) ||
+					Number(aiIds.includes(b.id)) - Number(aiIds.includes(a.id))
+			)
+			.slice(0, PLAN_MAX_INSTRUMENTS)
+			.map((h) => ({
+				holdingId: h.id,
+				name: h.name.slice(0, 80),
+				ticker: h.ticker?.slice(0, 20) ?? null,
+				currency: h.currency,
+				aiExposed: aiIds.includes(h.id)
+			}))
+	});
+	/** 저장할 때 같이 남기는 결과 요약(글자 그대로, 계산이 다 됐을 때만) */
+	const lastResult = $derived<Record<string, string>>(
+		view.status === 'ok'
+			? {
+					required: view.kpi.required.text.slice(0, 80),
+					probability: view.kpi.probability.text.slice(0, 80),
+					worst: view.kpi.worst.text.slice(0, 80),
+					asOf: today
+				}
+			: {}
+	);
 	$effect(() => {
 		const req = view.historyRequest;
 		if (!req || run?.key === req.key) return;
@@ -78,7 +180,22 @@
 	{#if holdingsError}<Banner tone="info">{holdingsError} 보유 종목 채움 제안은 쓸 수 없어요.</Banner
 		>{/if}
 
+	<Card title="내 계획">
+		<PlanBar
+			bind:title={planTitle}
+			saved={savedPlan}
+			{planError}
+			{draft}
+			{lastResult}
+			onrefill={refill}
+		/>
+	</Card>
+
 	<GoalForm bind:form {holdings} {today} {view} />
+
+	<Card title="적립 규칙">
+		<RulesEditor bind:rules bind:aiIds {holdings} holdingId={committed.holdingId} {monthly} />
+	</Card>
 
 	<KpiRow kpi={view.kpi} />
 
@@ -115,7 +232,6 @@
 		<Card title={GOAL_SECTIONS.fan.title}>
 			{#if view.fan}
 				<FanChart model={view.fan} />
-				<HistorySource plan={view.history} />
 			{:else}
 				<div class="slot">
 					<p class="slot-state">{view.fanNeed ?? '입력 필요'}</p>
@@ -124,6 +240,9 @@
 			{/if}
 		</Card>
 	</ExplainOverlay>
+
+	<!-- 출처 기록은 경로 차트 밖: 모든 시리즈가 보류이거나 가정 입력이 없어도 보인다(G8 L-2) -->
+	<HistorySource plan={view.history} />
 
 	<ExplainOverlay
 		title={GOAL_SECTIONS.strategy.explainTitle}
