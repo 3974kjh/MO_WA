@@ -13,6 +13,8 @@ import type { AuditSink, McpToolResult } from '../types';
 import { monthAdd } from '$lib/goal/returnSeries';
 import { returnSeriesClock, firstChangedMonth, RET_LIST_MAX } from './returnSeries';
 import { RET_MAX_REQUEST_BYTES } from './returnSeriesSchema';
+import { createHash } from 'node:crypto';
+import { canonicalReturnSeriesJson } from './returnSeriesHash';
 
 type Row = Record<string, unknown>;
 const BOT = '00000000-0000-4000-8000-000000000001';
@@ -28,6 +30,8 @@ const db = vi.hoisted(() => ({
 	raceOnUpdate: false,
 	uniqueOnInsert: false,
 	checkOnWrite: false,
+	checkOnInsertNo: 0,
+	insertCalls: 0,
 	listArgs: null as null | Row
 }));
 
@@ -49,6 +53,9 @@ vi.mock('$lib/server/repo', async (importOriginal) => {
 				? { data: 0, error: missingErr, missing: true }
 				: { data: db.count, error: null, missing: false },
 		insertReturnSeries: async (_r: unknown, row: Row) => {
+			db.insertCalls++;
+			if (db.checkOnInsertNo && db.insertCalls === db.checkOnInsertNo)
+				return { data: null, error: { code: '23514', message: 'check' } };
 			if (db.uniqueOnInsert) return { data: null, error: { code: '23505', message: 'dup' } };
 			if (db.checkOnWrite) return { data: null, error: { code: '23514', message: 'check' } };
 			db.inserts.push(row);
@@ -112,7 +119,20 @@ const LAST = monthAdd(FIRST, N - 1);
 function levels(n = N, bump?: { at: number; v: number }): Array<number | null> {
 	return Array.from({ length: n }, (_, i) => (bump && i === bump.at ? bump.v : 100 + i * 0.5));
 }
+/** 배치와 같은 정규 해시(서버가 다시 계산해 확인한다) */
+function canon(r: Row): string {
+	return createHash('sha256')
+		.update(canonicalReturnSeriesJson(r as Parameters<typeof canonicalReturnSeriesJson>[0]))
+		.digest('hex');
+}
+/** sha256을 직접 주지 않으면 내용으로 계산해 넣는다 */
+function sealed(r: Row, over: Row): Row {
+	return 'sha256' in over ? r : { ...r, sha256: canon(r) };
+}
 function item(over: Row = {}): Row {
+	return sealed(baseItem(over), over);
+}
+function baseItem(over: Row = {}): Row {
 	return {
 		series_key: 'US:GOOGL',
 		name: 'Alphabet',
@@ -167,17 +187,28 @@ const krx = (over: Row = {}) =>
 		},
 		...over
 	});
-const head = (over: Row = {}): Row => ({
-	id: 7,
-	series_key: 'US:GOOGL',
-	sha256: SHA,
-	first_month: FIRST,
-	last_month: LAST,
-	levels: levels(),
-	source_bot_id: BOT,
-	archived_at: null,
-	...over
-});
+const head = (over: Row = {}): Row => {
+	const base = baseItem();
+	const r: Row = {
+		id: 7,
+		series_key: 'US:GOOGL',
+		first_month: FIRST,
+		last_month: LAST,
+		levels: levels(),
+		name: base.name,
+		asset_class: base.asset_class,
+		market: base.market,
+		dividends_included: base.dividends_included,
+		source: base.source,
+		quality: base.quality,
+		basis: base.basis,
+		currency: base.currency,
+		source_bot_id: BOT,
+		archived_at: null,
+		...over
+	};
+	return sealed(r, over);
+};
 function ok(res: McpToolResult) {
 	expect(res.isError, JSON.stringify(res.structuredContent)).toBeFalsy();
 	return res.structuredContent as Row & {
@@ -200,6 +231,8 @@ beforeEach(() => {
 	db.raceOnUpdate = false;
 	db.uniqueOnInsert = false;
 	db.checkOnWrite = false;
+	db.checkOnInsertNo = 0;
+	db.insertCalls = 0;
 	db.listArgs = null;
 	vi.spyOn(returnSeriesClock, 'now').mockReturnValue(NOW);
 });
@@ -252,7 +285,7 @@ describe('upsert_return_series — 쓰기·멱등', () => {
 		expect(db.inserts).toHaveLength(1);
 		expect(db.inserts[0]).toMatchObject({
 			series_key: 'US:GOOGL',
-			sha256: SHA,
+			sha256: canon(item()),
 			first_month: FIRST
 		});
 		expect(db.inserts[0]).not.toHaveProperty('owner_id');
@@ -263,10 +296,48 @@ describe('upsert_return_series — 쓰기·멱등', () => {
 		expect(db.inserts).toHaveLength(1);
 		expect(db.updates).toHaveLength(0);
 
-		const c = ok(await h.call({ items: [item({ sha256: 'b'.repeat(64) })] }));
+		const changed = item({ levels: levels(N, { at: N - 1, v: 777 }) });
+		const c = ok(await h.call({ items: [changed] }));
 		expect(c.results[0].status).toBe('updated');
 		expect(db.updates).toHaveLength(1);
-		expect(db.updates[0]).toMatchObject({ id: 7, expect: SHA });
+		expect(db.updates[0]).toMatchObject({ id: 7, expect: canon(item()) });
+		expect(db.updates[0].row.sha256).toBe(canon(changed));
+	});
+	it('L-1: 서버가 정규 해시를 다시 계산한다 — 가짜 sha·내용과 다른 sha는 VALIDATION(쓰기 0)', async () => {
+		const h = await harness();
+		for (const bad of [SHA, canon(item({ levels: levels(N, { at: 3, v: 1 }) }))]) {
+			const e = err(await h.call({ items: [item({ sha256: bad })] }));
+			expect(e.code).toBe('VALIDATION');
+			expect(e.errors[0]).toMatchObject({ rule: 'R-RET-01', field: 'items.0.sha256' });
+		}
+		expect(db.inserts).toHaveLength(0);
+	});
+	it('L-1: 해시가 같아도 이름·출처·품질이 바뀌면 updated, fetched_at만 바뀌면 unchanged', async () => {
+		const h = await harness();
+		db.heads = [head()];
+		const src = item().source as Row;
+		expect(
+			ok(
+				await h.call({
+					items: [item({ source: { ...src, fetched_at: '2026-12-18T07:09:00+09:00' } })]
+				})
+			).results[0].status
+		).toBe('unchanged');
+		for (const over of [
+			{ name: 'Alphabet Inc.' },
+			{ source: { ...src, cross_check: 'naver' } },
+			{
+				quality: {
+					...(item().quality as Row),
+					flagged_months: [{ month: '2020-03', diff_pp: 1.5 }]
+				}
+			}
+		]) {
+			db.updates = [];
+			const r = ok(await h.call({ items: [item(over)] }));
+			expect(r.results[0].status, JSON.stringify(over)).toBe('updated');
+			expect(db.updates).toHaveLength(1);
+		}
 	});
 	it('같은 해시라도 first/last 달이 다르면 updated(전체 덮어쓰기)', async () => {
 		const h = await harness();
@@ -313,6 +384,35 @@ describe('upsert_return_series — 쓰기·멱등', () => {
 			.filter((w) => w.rule === 'R-RET-02');
 		expect(warns.length).toBeGreaterThan(0);
 		expect(String(warns[0].message)).toContain(`first_changed_month=${monthAdd(FIRST, 40)}`);
+	});
+	it('L-2: 저장된 기간이 줄면(앞 first_month가 늦어지거나 끝이 빨라짐) R-RET-02 history_truncated, 늘어나기만 하면 없음', async () => {
+		const h = await harness();
+		const warnsOf = () =>
+			h.sink.rows
+				.flatMap((r) => (r.warnings as Row[]) ?? [])
+				.filter((w) => w.rule === 'R-RET-02' && String(w.message).includes('history_truncated'))
+				.filter((w, i, a) => a.findIndex((x) => x.message === w.message) === i);
+		// 132개월 저장 → 60개월만 보냄(앞 72개월 삭제)
+		db.heads = [head()];
+		const lateFirst = monthAdd(FIRST, N - 60);
+		await h.call({ items: [item({ first_month: lateFirst, levels: levels(N).slice(N - 60) })] });
+		expect(warnsOf()).toHaveLength(1);
+		expect(String(warnsOf()[0].message)).toContain(`dropped_before=${lateFirst}`);
+		// 끝을 줄임
+		h.sink.rows.length = 0;
+		await h.call({ items: [item({ last_month: monthAdd(LAST, -12), levels: levels(N - 12) })] });
+		expect(String(warnsOf()[0].message)).toContain(`dropped_after=${monthAdd(LAST, -12)}`);
+		// 앞에 붙이기(prepend)·뒤에 붙이기(append)는 경고 없음
+		h.sink.rows.length = 0;
+		db.heads = [
+			head({
+				first_month: monthAdd(FIRST, 1),
+				last_month: monthAdd(LAST, -1),
+				levels: levels(N).slice(1, N - 1)
+			})
+		];
+		await h.call({ items: [item()] });
+		expect(warnsOf()).toHaveLength(0);
 	});
 	it('firstChangedMonth: 겹치는 달에서 둘 다 값이 있고 다른 첫 달', () => {
 		expect(
@@ -504,10 +604,40 @@ describe('upsert_return_series — 소유·보관·동시 쓰기', () => {
 			reason: 'CONFLICT'
 		});
 	});
-	it('저장소 CHECK 위반(23514)은 재시도 무의미 → PAYLOAD_TOO_LARGE', async () => {
+	it('L-3: 저장소가 한 항목을 거절해도(23514) 던지지 않고 그 항목만 rejected STORAGE, 감사에 남긴다', async () => {
 		const h = await harness();
 		db.checkOnWrite = true;
-		expect(err(await h.call({ items: [item()] })).code).toBe('PAYLOAD_TOO_LARGE');
+		const r = ok(await h.call({ items: [item()] }));
+		expect(r.results).toEqual([{ series_key: 'US:GOOGL', status: 'rejected', reason: 'STORAGE' }]);
+		expect(JSON.stringify(r.warnings)).toContain('storage shape check');
+	});
+	it('L-3: 앞 항목을 쓴 뒤 다음 항목이 저장소에서 거절되면 앞 항목은 affected로 남는다(부분 쓰기가 감사에 보인다)', async () => {
+		const sink = createMemoryAuditSink() as AuditSink & { rows: Array<Record<string, unknown>> };
+		const h = await harness(undefined, sink);
+		db.checkOnInsertNo = 2; // 두 번째 insert에서만 23514
+		const r = ok(await h.call({ items: [item(), krx()] }));
+		expect(r.results.map((x) => x.status)).toEqual(['inserted', 'rejected']);
+		expect(r.results[1].reason).toBe('STORAGE');
+		const final = sink.rows.at(-1) as Record<string, unknown>;
+		expect(JSON.stringify(final)).toContain('return_series');
+		expect(JSON.stringify(final)).toContain('storage_rejected KRX:005930');
+	});
+	it('L-3: NUL·짝 없는 서로게이트는 어느 칸이든 쓰기 전에 전부 거절(앞 항목도 안 씀)', async () => {
+		const h = await harness();
+		const src = item().source as Row;
+		for (const bad of [
+			[item(), krx({ name: 'a\u0000b' })],
+			[item(), krx({ source: { ...src, month_end_rule: 'x\u0000' } })],
+			[item({ name: '\ud800' })],
+			[item({ market: 'NAS\udc00' })]
+		]) {
+			const e = err(await h.call({ items: bad }));
+			expect(e.code).toBe('VALIDATION');
+			expect(JSON.stringify(e.errors)).toContain('NUL or unpaired surrogate');
+		}
+		expect(db.inserts).toHaveLength(0);
+		// 짝이 맞는 서로게이트(이모지 등)는 통과
+		expect(ok(await h.call({ items: [item({ name: 'Alphabet 😀' })] })).counts.inserted).toBe(1);
 	});
 	it('소유자당 200개 상한: 새 행이 상한을 넘기면 거부(쓰기 0), 갱신만이면 통과', async () => {
 		const h = await harness();

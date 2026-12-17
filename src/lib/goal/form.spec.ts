@@ -174,6 +174,34 @@ describe('parseGoalForm — 새 칸(배당 나라·세율·비상금 기준)과 
 		const { errors } = parseGoalForm(f({ start: 'abc' }));
 		expect(errors.start).toBe('0 이상의 숫자로 넣어 주세요.');
 	});
+	it.each(['1,2,3', '1,,000', ',100', '1,5', '1,000,00', '10,000,', '1,000.5,0'])(
+		'금액 칸의 잘못된 쉼표 묶음 "%s"는 오류(조용히 다른 금액이 되지 않음, G4 L-D2)',
+		(bad) => {
+			const { parsed, errors } = parseGoalForm(f({ start: bad, monthly: bad, targetValue: bad }));
+			expect(parsed.start).toBeNull();
+			expect(parsed.monthly).toBeNull();
+			expect(parsed.target).toBeNull();
+			for (const k of ['start', 'monthly', 'targetValue'] as const)
+				expect(errors[k]).toContain('세 자리마다');
+		}
+	);
+	it.each([
+		['1,000,000', 1_000_000],
+		['12,345', 12_345],
+		['1,000.5', 1000.5],
+		[' 10,000,000원 ', 10_000_000]
+	] as const)('금액 칸의 올바른 천 단위 쉼표 "%s"는 그대로 읽는다', (ok, v) => {
+		const { parsed } = parseGoalForm(f({ start: ok }));
+		expect(parsed.start).toBe(v);
+	});
+	it('기타 실현 손익(음수 허용)도 묶음 규칙: "-1,000,000" 허용, "-1,00" 거절', () => {
+		expect(parseGoalForm(f({ otherRealized: '-1,000,000' })).parsed.otherRealizedByYear).toEqual([
+			-1_000_000
+		]);
+		expect(parseGoalForm(f({ otherRealized: '-1,00' })).errors.otherRealized).toContain(
+			'세 자리마다'
+		);
+	});
 	it('금액 상한: 10조원까지, 넘으면 "너무 큰 금액" 오류 / 목표는 100조원', () => {
 		expect(parseGoalForm(f({ start: '10000000000000' })).parsed.start).toBe(10_000_000_000_000);
 		const big = parseGoalForm(f({ start: '10000000000001', monthly: '99999999999999999' }));

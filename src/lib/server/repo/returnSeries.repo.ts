@@ -23,6 +23,13 @@ export type ReturnSeriesHead = {
 	first_month: string;
 	last_month: string;
 	levels: (number | null)[];
+	/** 내용 비교용(해시가 덮지 않는 칸): 같은 해시라도 이 칸이 바뀌면 updated(G7b L-1) */
+	name: string;
+	asset_class: string;
+	market: string;
+	dividends_included: boolean;
+	source: Record<string, unknown>;
+	quality: Record<string, unknown>;
 	source_bot_id: string | null;
 	archived_at: string | null;
 };
@@ -33,7 +40,9 @@ export async function getReturnSeriesHeads(
 	seriesKeys: readonly string[]
 ): Res<ReturnSeriesHead[]> {
 	let q = fromRepo(repo, 'return_series')
-		.select('id, series_key, sha256, first_month, last_month, levels, source_bot_id, archived_at')
+		.select(
+			'id, series_key, sha256, first_month, last_month, levels, name, asset_class, market, dividends_included, source, quality, source_bot_id, archived_at'
+		)
 		.in('series_key', [...seriesKeys]);
 	q = withOwnerFilter(q, requireOwnerId(repo));
 	const { data, error } = await q;

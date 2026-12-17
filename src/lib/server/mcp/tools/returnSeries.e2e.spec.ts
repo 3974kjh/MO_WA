@@ -15,6 +15,7 @@ import type { McpToolResult } from '../types';
 import { forBot } from '$lib/server/repo';
 import { mintBotRepoIdentity } from '$lib/server/repo/botIdentityBrand';
 import { returnSeriesClock } from './returnSeries';
+import { canonicalReturnSeriesJson } from './returnSeriesHash';
 
 type Row = Record<string, unknown>;
 const OWNER = '00000000-0000-4000-8000-0000000000aa';
@@ -137,7 +138,16 @@ const NOW = Date.parse('2026-12-18T07:10:00+09:00');
 const N = 131;
 const levels = (bump = 0) =>
 	Array.from({ length: N }, (_, i) => 100 + i * 0.5 + (i === 40 ? bump : 0));
+/** 배치와 같은 정규 해시(서버가 다시 계산해 확인) */
+const canon = (r: Row) =>
+	createHash('sha256')
+		.update(canonicalReturnSeriesJson(r as Parameters<typeof canonicalReturnSeriesJson>[0]))
+		.digest('hex');
 function item(over: Row = {}): Row {
+	const r = baseItem(over);
+	return 'sha256' in over ? r : { ...r, sha256: canon(r) };
+}
+function baseItem(over: Row = {}): Row {
 	return {
 		series_key: 'US:GOOGL',
 		name: 'Alphabet',
@@ -252,8 +262,7 @@ describe('G7b 도구 왕복: 보유 데이터 무변경', () => {
 		expect((ins.results as Row[])[0].status).toBe('inserted');
 		const same = (await call({ items: [item()] })).structuredContent as Row;
 		expect((same.results as Row[])[0].status).toBe('unchanged');
-		const upd = (await call({ items: [item({ sha256: 'b'.repeat(64), levels: levels(5) })] }))
-			.structuredContent as Row;
+		const upd = (await call({ items: [item({ levels: levels(5) })] })).structuredContent as Row;
 		expect((upd.results as Row[])[0].status).toBe('updated');
 
 		expect([...new Set(mem.touched)]).toEqual(['return_series']);
@@ -268,14 +277,14 @@ describe('G7b 도구 왕복: 보유 데이터 무변경', () => {
 		expect(mine).toMatchObject({
 			series_key: 'US:GOOGL',
 			source_bot_id: BOT,
-			sha256: SHA,
+			sha256: canon(item()),
 			first_month: '2016-01-01'
 		});
 		expect(mine.fetched_at).toBe('2026-12-18T07:05:00+09:00');
 		const other = mem.tables.return_series.find((r) => r.owner_id === OTHER_OWNER)!;
 		expect(other).toMatchObject({ sha256: 'z'.repeat(64), source_bot_id: 'other' });
 		// 갱신 때도 다른 소유자 행은 안 바뀐다
-		await call({ items: [item({ sha256: 'b'.repeat(64) })] });
+		await call({ items: [item({ levels: levels(7) })] });
 		expect(other.sha256).toBe('z'.repeat(64));
 		expect(mem.tables.return_series.filter((r) => r.owner_id === OWNER)).toHaveLength(1);
 	});

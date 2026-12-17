@@ -119,17 +119,24 @@ export interface ParsedGoal {
 	monthlyExpense: number | null;
 }
 
-type BadWhy = 'comma' | 'unit' | 'other';
+type BadWhy = 'comma' | 'grouping' | 'unit' | 'other';
 type Cell = { state: 'empty' } | { state: 'bad'; why: BadWhy } | { state: 'ok'; v: number };
 
 const UNIT_CHARS = /[천백만억조]/;
 
 /**
  * 한 칸 읽기. noComma(%·개월·년 칸): 쉼표를 지우지 않고 거절한다 — "0,5"를 "05"(10배)로 조용히 읽지 않는다(L-1).
- * 금액 칸은 천 단위 쉼표(1,000,000)를 허용한다.
+ * 금액 칸은 천 단위 쉼표(1,000,000)만 허용한다 — 세 자리 묶음이 아닌 쉼표("1,2,3"·"1,,000"·",100"·"1,5")는 거절(G4 L-D2).
  */
 function cell(s: string, noComma = false): Cell {
-	if (noComma && /[,，]/.test(s)) return { state: 'bad', why: 'comma' };
+	if (/[,，]/.test(s)) {
+		if (noComma) return { state: 'bad', why: 'comma' };
+		const core = s
+			.replace(/，/g, ',')
+			.replace(/[\s원]/g, '')
+			.replace(/[−–]/g, '-');
+		if (!/^[+-]?\d{1,3}(,\d{3})+(\.\d+)?$/.test(core)) return { state: 'bad', why: 'grouping' };
+	}
 	const t = s.replace(/[,\s원%]/g, '').replace(/[−–]/g, '-');
 	if (t === '') return { state: 'empty' };
 	const why: BadWhy = UNIT_CHARS.test(s) ? 'unit' : 'other';
@@ -139,6 +146,8 @@ function cell(s: string, noComma = false): Cell {
 }
 
 const COMMA_MSG = '소수점은 쉼표(,)가 아니라 점(.)으로 넣어 주세요(예: 0.5).';
+const GROUPING_MSG =
+	'쉼표는 세 자리마다만 넣을 수 있어요(예: 1,000,000). 쉼표 없이 숫자만 넣어도 돼요.';
 /** "억·천만" 같은 한글 단위는 읽지 않는다(L-2). 숫자만 받는다는 걸 알려 준다 */
 function unitMsg(example: string): string {
 	return '“억”·“천만” 같은 한글 단위는 쓸 수 없어요. 숫자만 넣어 주세요(예: ' + example + ').';
@@ -171,9 +180,11 @@ export function parseGoalForm(raw: GoalFormRaw): { parsed: ParsedGoal; errors: F
 			errors[key] =
 				c.why === 'unit'
 					? unitMsg('100000000')
-					: min < 0
-						? '숫자로 넣어 주세요.'
-						: '0 이상의 숫자로 넣어 주세요.';
+					: c.why === 'grouping'
+						? GROUPING_MSG
+						: min < 0
+							? '숫자로 넣어 주세요.'
+							: '0 이상의 숫자로 넣어 주세요.';
 			return null;
 		}
 		if (c.v < min || c.v > max) {
@@ -213,9 +224,11 @@ export function parseGoalForm(raw: GoalFormRaw): { parsed: ParsedGoal; errors: F
 		errors.targetValue =
 			tv.why === 'comma'
 				? COMMA_MSG
-				: tv.why === 'unit'
-					? unitMsg(raw.targetKind === 'amount' ? '200000000' : '7')
-					: '숫자로 넣어 주세요.';
+				: tv.why === 'grouping'
+					? GROUPING_MSG
+					: tv.why === 'unit'
+						? unitMsg(raw.targetKind === 'amount' ? '200000000' : '7')
+						: '숫자로 넣어 주세요.';
 	else if (tv.state === 'ok') {
 		const real = raw.targetReal;
 		if (raw.targetKind === 'amount') {
