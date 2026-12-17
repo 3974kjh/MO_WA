@@ -1,0 +1,25 @@
+-- 롤백: 20261218100000_re_rationale.sql (re-rationale 초안)
+-- PM만, 사용자 승인 뒤 execute_sql. 17:30–18:30 KST 금지.
+-- 순서: (1) 앱 코드를 먼저 되돌리거나, 칸이 없을 때 폴백하는 코드인지 확인한다(PLAN.md §3-4). (2) 그다음 이 파일.
+-- 데이터 주의:
+--  - re_complexes.rationale 값(봇이 매일 다시 만드는 근거)은 사라진다. 다른 칸·행은 그대로.
+--  - app_settings 의 re_criteria 행(사용자가 화면에서 저장한 매수 기준)은 이 파일이 지우지 않는다(사용자 데이터).
+--    정말 지워야 할 때만 맨 아래 주석 문장을 사용자에게 따로 승인받고 실행.
+--  - re_complex_snapshots.score 는 DDL이 없었으므로 되돌릴 것이 없다. 배포 뒤 쌓인 score 값은 정상 자료라 남긴다.
+--    기존 2026-11-04 행 34개는 처음부터 건드리지 않았다.
+-- 잠금: DROP CONSTRAINT / DROP COLUMN 은 ACCESS EXCLUSIVE를 짧게(카탈로그만, 재작성 없음). lock_timeout 3s.
+
+begin;
+select set_config('lock_timeout', '3s', true);
+select set_config('statement_timeout', '60s', true);
+
+alter table public.app_settings drop constraint if exists app_settings_re_criteria_shape;
+alter table public.re_complexes drop constraint if exists re_complexes_rationale_shape;
+alter table public.re_complexes drop column if exists rationale;
+
+commit;
+
+notify pgrst, 'reload schema';
+
+-- (선택, 별도 승인 필요) 사용자 매수 기준 행 삭제 — 실행하지 않는 것이 기본:
+-- delete from public.app_settings where key = 're_criteria';

@@ -4,6 +4,8 @@
 	const historyChunk = lazyImport(() => import('./ComplexHistory.svelte'));
 	/** B10 지도 카드의 작은 시세 선도 같은 방식(카드를 열었을 때만 청크·자료) */
 	const sparkChunk = lazyImport(() => import('./ComplexSpark.svelte'));
+	/** re-rationale: 점수 근거 블록도 시트를 열었을 때만 청크·자료를 불러온다 */
+	const rationaleChunk = lazyImport(() => import('./ComplexRationale.svelte'));
 </script>
 
 <script lang="ts">
@@ -29,6 +31,7 @@
 		link = true,
 		part = 'all',
 		history = false,
+		rationale = false,
 		spark = false,
 		sparkCompact = false
 	}: {
@@ -37,6 +40,8 @@
 		part?: 'all' | 'score' | 'sub' | 'body';
 		/** B3-7: 단지별 시세 추이(지연 청크 + 열었을 때 조회). 관심 단지 점수 시트에서만 켠다 */
 		history?: boolean;
+		/** re-rationale: 점수 근거 블록(지연 청크 + 열었을 때 조회) — 관심 단지 점수 시트·모바일 지도 시트만 켠다 */
+		rationale?: boolean;
 		/** B10: 지도 카드용 작은 시세 선(고정 높이 칸, 지연 청크). 지도 카드만 켠다 */
 		spark?: boolean;
 		/** B10 L-2: 도킹 시트처럼 낮은 본문에서는 시세 선을 한 줄(28px 칸)로 접는다 */
@@ -81,6 +86,10 @@
 	</div>
 {/snippet}
 
+{#snippet rationaleBlock()}
+	<LazyBlock load={() => rationaleChunk.load()} height={181} props={{ id: item.id }} />
+{/snippet}
+
 {#snippet historyBlock()}
 	<LazyBlock load={() => historyChunk.load()} height={168} props={{ id: item.id }} />
 {/snippet}
@@ -120,6 +129,7 @@
 	</dl>
 	{@render asof()}
 	{#if spark}{@render sparkBlock()}{/if}
+	{#if rationale}<div class="hw" data-testid="rationale-slot">{@render rationaleBlock()}</div>{/if}
 	{#if history}<div class="hw" data-testid="history-slot">{@render historyBlock()}</div>{/if}
 	{#if link}<div class="lk"><NaverLink {item} /></div>{/if}
 {/if}

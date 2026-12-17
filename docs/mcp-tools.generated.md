@@ -2733,7 +2733,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
 - **Required scope:** `realestate:write`
 - **Annotations:** idempotentHint=true, destructiveHint=false
 
-관심 단지(지도·관심 단지 탭) 항목을 만들거나 덮어쓴다. as_of = 그날(KST, 오늘~14일 전). 한 번에 최대 50개 — 그날 찾은 전체 목록을 나눠서 보내고, 다 보낸 뒤 complete_re_sync(category=complexes)로 완료를 표시한다. 키 = external_source(기본 zigbang)+external_id. 보낸 항목은 last_seen_date=as_of. 보내지 않은 선택 열은 그대로, meta를 보내면 meta 전체가 바뀐다(i7_roles 등 포함해서 보낼 것). med_price·ask_min·ask_max(만원 정수)를 주면 그날 가격 스냅샷도 같이 기록한다. 보관된 단지·이 키가 만들지 않은 기존 행은 거부(CONFLICT). dry_run 필수. 소유자는 키에서만 정한다(R-PERM-03). 봇은 삭제·보관·복원을 못 한다(지우지 않고 날짜로 '없어짐'을 판별). 
+관심 단지(지도·관심 단지 탭) 항목을 만들거나 덮어쓴다. as_of = 그날(KST, 오늘~14일 전). 한 번에 최대 50개 — 그날 찾은 전체 목록을 나눠서 보내고, 다 보낸 뒤 complete_re_sync(category=complexes)로 완료를 표시한다. 키 = external_source(기본 zigbang)+external_id. 보낸 항목은 last_seen_date=as_of. 보내지 않은 선택 열은 그대로, meta를 보내면 meta 전체가 바뀐다(i7_roles 등 포함해서 보낼 것). med_price·ask_min·ask_max(만원 정수)를 주면 그날 가격 스냅샷도 같이 기록한다. total_score 를 주면 그날 스냅샷 score 에도 기록한다(점수 추이, 가격 없이도). scores = 9항목 점수 {transit,job,infra,school,dev,complex,price,opinion,liq} 각 0–100, 9개 모두 필요, 보내면 scores 전체 교체. rationale = 점수 근거 v1 JSON(≤20,000바이트, as_of = 호출 as_of, 같은 항목에 scores 필수, items 9개 = scores 와 같은 점수, weights 합 100, 한 항목 안 링크 URL 중복 금지, 글에 NUL(\u0000) 금지) — meta 와 별개라 i7_roles 는 그대로, 보내면 rationale 전체 교체, 총점 검산 차이는 warnings 로만 알림. 보관된 단지·이 키가 만들지 않은 기존 행은 거부(CONFLICT). dry_run 필수. 소유자는 키에서만 정한다(R-PERM-03). 봇은 삭제·보관·복원을 못 한다(지우지 않고 날짜로 '없어짐'을 판별). 
 
 #### Input JSON Schema
 
@@ -2931,6 +2931,352 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
               "type": "string"
             },
             "additionalProperties": {}
+          },
+          "scores": {
+            "type": "object",
+            "properties": {
+              "transit": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "job": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "infra": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "school": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "dev": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "complex": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "price": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "opinion": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "liq": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              }
+            },
+            "required": [
+              "transit",
+              "job",
+              "infra",
+              "school",
+              "dev",
+              "complex",
+              "price",
+              "opinion",
+              "liq"
+            ],
+            "additionalProperties": false
+          },
+          "rationale": {
+            "type": "object",
+            "properties": {
+              "v": {
+                "type": "number",
+                "const": 1
+              },
+              "as_of": {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              },
+              "weights": {
+                "type": "object",
+                "properties": {
+                  "transit": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "job": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "infra": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "school": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "dev": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "complex": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "price": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "opinion": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "liq": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  }
+                },
+                "required": [
+                  "transit",
+                  "job",
+                  "infra",
+                  "school",
+                  "dev",
+                  "complex",
+                  "price",
+                  "opinion",
+                  "liq"
+                ],
+                "additionalProperties": false
+              },
+              "total": {
+                "type": "object",
+                "properties": {
+                  "score": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "delta": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -100,
+                        "maximum": 100
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "rank": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 500
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "stars": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": 1,
+                        "maximum": 5
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "score"
+                ],
+                "additionalProperties": false
+              },
+              "items": {
+                "minItems": 9,
+                "maxItems": 9,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string",
+                      "enum": [
+                        "transit",
+                        "job",
+                        "infra",
+                        "school",
+                        "dev",
+                        "complex",
+                        "price",
+                        "opinion",
+                        "liq"
+                      ]
+                    },
+                    "score": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "weight": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "data",
+                        "judged",
+                        "mixed"
+                      ]
+                    },
+                    "value": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 160
+                    },
+                    "method": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 300
+                    },
+                    "text": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 400
+                    },
+                    "links": {
+                      "maxItems": 5,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "label": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 60
+                          },
+                          "url": {
+                            "type": "string",
+                            "maxLength": 500
+                          }
+                        },
+                        "required": [
+                          "label",
+                          "url"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "delta": {
+                      "anyOf": [
+                        {
+                          "type": "number",
+                          "minimum": -100,
+                          "maximum": 100
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "score",
+                    "weight",
+                    "kind"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "flow": {
+                "maxItems": 6,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                }
+              },
+              "report": {
+                "type": "object",
+                "properties": {
+                  "date": {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                  },
+                  "slug": {
+                    "type": "string",
+                    "const": "score-rationale"
+                  },
+                  "anchor": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  }
+                },
+                "required": [
+                  "date",
+                  "slug"
+                ],
+                "additionalProperties": false
+              },
+              "prev_as_of": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "notes": {
+                "maxItems": 3,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                }
+              }
+            },
+            "required": [
+              "v",
+              "as_of",
+              "weights",
+              "total",
+              "items"
+            ],
+            "additionalProperties": false
           },
           "med_price": {
             "anyOf": [

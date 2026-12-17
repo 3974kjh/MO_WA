@@ -5,6 +5,12 @@
 import type { ComplexRow, SnapshotRow } from '$lib/maps/points';
 import type { StatRow } from '$lib/realestate/trend';
 import { isMissingSchemaError } from '$lib/realestate/stale';
+import {
+	RATIONALE_SLUG,
+	buildRationaleView,
+	parseRationale,
+	type RationaleView
+} from '$lib/realestate/rationale';
 import { HISTORY_MAX_ROWS, type HistoryRow } from '$lib/realestate/history';
 import type { RepoClient } from './client';
 import { fromRepo } from './db';
@@ -136,6 +142,8 @@ export async function listRecentComplexSnapshots(
 }
 
 export const RE_HISTORY_COLUMNS = 'as_of, med_price, ask_min, ask_max';
+export const RE_RATIONALE_COLUMNS = 'total_score, scores, rationale';
+export const RE_RATIONALE_COLUMNS_NO_RATIONALE = 'total_score, scores';
 
 /**
  * B3-7 단지 한 곳의 일별 이력(최근 RE_HISTORY_MAX행, 오래된 순으로 돌려줌). 그 단지가 내 것이고 보관 전인지 먼저 확인해 아니면 data null.
@@ -160,6 +168,67 @@ export async function getComplexHistory(
 	if (!(c.data as { id: string }[] | null)?.length) return { data: null, error: null };
 	const rows = ((s.data ?? []) as unknown as HistoryRow[]).slice().reverse();
 	return { data: { rows, capped: rows.length >= HISTORY_MAX_ROWS }, error: null };
+}
+
+/**
+ * re-rationale: 단지 한 곳의 점수 근거 모델(단지를 열었을 때만 부른다). 내 단지(owner 조건)·보관 전이 아니면 data null.
+ * 세 읽기가 동시에 나간다: 단지 1행(rationale·scores·total_score) + 점수 있는 최근 스냅샷 2행 + (근거가 가리키는) 리포트 존재 확인.
+ * rationale 칸이 아직 없으면(마이그레이션 전) 칸 없이 다시 읽고 pending=true.
+ */
+export async function getComplexRationale(
+	repo: RepoClient,
+	complexId: string
+): Res<RationaleView | null> {
+	const ownerId = requireOwnerId(repo);
+	const readRow = async (cols: string) => {
+		let q = fromRepo(repo, 're_complexes').select(cols).eq('id', complexId).is('archived_at', null);
+		q = withOwnerFilter(q, ownerId);
+		return (await q.limit(1)) as { data: unknown; error: Error | null };
+	};
+	let sq = fromRepo(repo, 're_complex_snapshots')
+		.select('as_of, score')
+		.eq('complex_id', complexId)
+		.not('score', 'is', null)
+		.order('as_of', { ascending: false })
+		.limit(2);
+	sq = withOwnerFilter(sq, ownerId);
+	const [rowRes, s] = await Promise.all([readRow(RE_RATIONALE_COLUMNS), sq]);
+	let pending = false;
+	let { data, error } = rowRes;
+	if (error && isMissingSchemaError(error)) {
+		pending = true;
+		({ data, error } = await readRow(RE_RATIONALE_COLUMNS_NO_RATIONALE));
+	}
+	if (error) return { data: null, error };
+	if (s.error) return { data: null, error: s.error as Error };
+	const row = ((data ?? []) as Record<string, unknown>[])[0];
+	if (!row) return { data: null, error: null };
+	const rep = parseRationale(row.rationale)?.report ?? null;
+	let reportExists = false;
+	if (rep) {
+		let bq = fromRepo(repo, 'reports')
+			.select('id')
+			.eq('kind', 'realestate_brief')
+			.eq('report_date', rep.date)
+			.eq('slug', rep.slug)
+			.is('archived_at', null);
+		bq = withOwnerFilter(bq, ownerId);
+		const b = await bq.limit(1);
+		if (b.error) return { data: null, error: b.error as Error };
+		reportExists = ((b.data ?? []) as unknown[]).length > 0;
+	}
+	return {
+		data: buildRationaleView({
+			id: complexId,
+			pending,
+			totalScore: row.total_score,
+			scores: row.scores,
+			rationale: row.rationale,
+			snaps: (s.data ?? []) as { as_of: string; score: unknown }[],
+			reportExists
+		}),
+		error: null
+	};
 }
 
 export interface UpcomingSubRow {
@@ -222,6 +291,11 @@ export async function listReMarketStats(
 
 /** 부동산 브리핑 목록(오늘 브리핑 탭). **body_md·body_blocks는 받지 않는다**(목록은 제목·요약만). */
 export const RE_BRIEF_LIST_MAX = 40;
+/**
+ * re-rationale D2: 하루에 daily + score-rationale 두 건이 올라와도 목록은 '날짜 40일치'를 유지한다.
+ * 그래서 행은 넉넉히(날짜당 최대 3건 가정) 읽고, 부속 리포트(score-rationale)는 같은 날 카드의 companion 으로 붙여 목록 줄 수에서 뺀다.
+ */
+export const RE_BRIEF_ROWS_MAX = RE_BRIEF_LIST_MAX * 3;
 export const RE_BRIEF_LIST_COLUMNS = 'id, slug, title, headline, summary, report_date';
 export type ReBriefListItem = {
 	id: string;
@@ -230,7 +304,36 @@ export type ReBriefListItem = {
 	headline: string | null;
 	summary: string | null;
 	report_date: string;
+	/** 같은 날 부속 리포트(점수 근거). 있으면 그날 카드 아래 링크로만 보인다 */
+	companion?: { slug: string; title: string };
 };
+
+/** 행(날짜 내림차순·slug 오름차순) → 날짜별 한 줄. 부속(score-rationale)은 그날 본 리포트에 붙이고, 본 리포트가 없는 날은 부속이 본 줄이 된다. */
+export function groupBriefRows(
+	rows: readonly ReBriefListItem[],
+	max = RE_BRIEF_LIST_MAX
+): ReBriefListItem[] {
+	const byDate = new Map<string, { main: ReBriefListItem[]; comp: ReBriefListItem | null }>();
+	for (const r of rows) {
+		let g = byDate.get(r.report_date);
+		if (!g) byDate.set(r.report_date, (g = { main: [], comp: null }));
+		if (r.slug === RATIONALE_SLUG) g.comp ??= r;
+		else g.main.push(r);
+	}
+	const out: ReBriefListItem[] = [];
+	for (const g of byDate.values()) {
+		if (g.main.length === 0 && g.comp) {
+			out.push(g.comp);
+			continue;
+		}
+		g.main.forEach((m, i) => {
+			out.push(
+				i === 0 && g.comp ? { ...m, companion: { slug: g.comp.slug, title: g.comp.title } } : m
+			);
+		});
+	}
+	return out.slice(0, max);
+}
 
 export async function listReBriefs(repo: RepoClient): Res<ReBriefListItem[]> {
 	let b = fromRepo(repo, 'reports')
@@ -241,8 +344,11 @@ export async function listReBriefs(repo: RepoClient): Res<ReBriefListItem[]> {
 	const { data, error } = await b
 		.order('report_date', { ascending: false })
 		.order('slug', { ascending: true })
-		.limit(RE_BRIEF_LIST_MAX);
-	return { data: (data ?? []) as ReBriefListItem[], error: error as Error | null };
+		.limit(RE_BRIEF_ROWS_MAX);
+	return {
+		data: groupBriefRows((data ?? []) as ReBriefListItem[]),
+		error: error as Error | null
+	};
 }
 
 /** 부동산 브리핑 상세 메타(본문은 받지 않음 — 렌더 캐시는 readBriefingBody가 따로 읽는다) */

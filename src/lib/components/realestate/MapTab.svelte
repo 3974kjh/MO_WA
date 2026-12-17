@@ -624,7 +624,7 @@
 		footer={openSheetItem ? infoFooter : undefined}
 	>
 		{#if openSheetItem}
-			<ComplexInfo item={openSheetItem} spark />
+			<ComplexInfo item={openSheetItem} spark rationale />
 		{:else}
 			<div data-testid="stack-sheet">
 				<ComplexList

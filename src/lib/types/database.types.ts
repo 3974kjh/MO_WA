@@ -1587,6 +1587,7 @@ export type Database = {
 					name: string;
 					owner_id: string;
 					rating: number | null;
+					rationale: Json | null;
 					scores: NonNullable<Json>;
 					scoring_version: string | null;
 					sido: string;
@@ -1615,6 +1616,7 @@ export type Database = {
 					name: string;
 					owner_id: string;
 					rating?: number | null;
+					rationale?: Json | null;
 					scores?: NonNullable<Json>;
 					scoring_version?: string | null;
 					sido: string;
@@ -1642,6 +1644,7 @@ export type Database = {
 					name?: string;
 					owner_id?: string;
 					rating?: number | null;
+					rationale?: Json | null;
 					scores?: NonNullable<Json>;
 					scoring_version?: string | null;
 					sido?: string;
