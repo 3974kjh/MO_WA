@@ -1,0 +1,78 @@
+/** 목표 전략 G1 뼈대: KPI 3칸은 '데이터 준비 중'(숫자 없음), 카드마다 ? 설명, 면책 문구 고정, 390·1280 배치 */
+import '../../../app.css';
+import { afterEach, describe, expect, it } from 'vitest';
+import { render } from 'vitest-browser-svelte';
+import { page } from 'vitest/browser';
+import { flushSync, tick } from 'svelte';
+import GoalPage from './GoalPage.svelte';
+import { GOAL_DISCLAIMER } from './copy';
+
+afterEach(() => {
+	document.body.innerHTML = '';
+});
+
+const kpis = () =>
+	[...document.querySelectorAll<HTMLElement>('[data-testid^="goal-kpi-"]')].filter(
+		(n) => n.dataset.testid !== 'goal-kpi-value'
+	);
+
+describe('GoalPage (G1)', () => {
+	it('KPI 3칸(필요 연수익률·달성 확률·최악의 경우)은 자리만 있고 숫자가 없다', async () => {
+		await page.viewport(390, 844);
+		render(GoalPage);
+		const ks = kpis();
+		expect(ks.map((k) => k.dataset.testid)).toEqual([
+			'goal-kpi-required',
+			'goal-kpi-probability',
+			'goal-kpi-worst'
+		]);
+		for (const k of ks) {
+			expect(k.querySelector('[data-testid="goal-kpi-value"]')?.textContent).toBe('데이터 준비 중');
+		}
+		const main = document.querySelector('[data-testid="goal-page"]')!.textContent ?? '';
+		// 근거 없는 숫자(%, 원, 예시 범위)를 넣지 않는다
+		expect(main).not.toMatch(/\d\s*%|\d\s*원|\d+~\d+/);
+	});
+
+	it('면책 문구가 확정 문구 그대로, 화면 아래에 붙어 있다(sticky)', async () => {
+		await page.viewport(390, 844);
+		render(GoalPage);
+		const d = document.querySelector<HTMLElement>('[data-testid="goal-disclaimer"]')!;
+		expect(d.textContent).toBe('투자 권유가 아니에요·과거 성과는 미래를 보장하지 않아요');
+		expect(GOAL_DISCLAIMER).toBe(d.textContent);
+		expect(getComputedStyle(d).position).toBe('sticky');
+	});
+
+	it('카드마다 ? 설명(5개), 달성 확률 설명은 확률이 보장이 아님을 말한다', async () => {
+		await page.viewport(390, 844);
+		render(GoalPage);
+		const qs = [...document.querySelectorAll<HTMLButtonElement>('.explain-q')];
+		expect(qs.map((q) => q.getAttribute('aria-label'))).toEqual([
+			'필요 연수익률 설명 보기',
+			'달성 확률 설명 보기',
+			'최악의 경우 설명 보기',
+			'경로 차트 설명 보기',
+			'전략 비교 설명 보기'
+		]);
+		qs[1].click();
+		flushSync();
+		await tick();
+		const dlg = document.querySelector<HTMLElement>('[role="dialog"]')!;
+		expect(dlg.textContent).toContain('달성 확률이 뭐예요?');
+		expect(dlg.textContent).toContain('보장이 아니에요');
+	});
+
+	it('모바일 390: KPI 한 줄씩 / PC 1280: KPI 세 칸 한 줄', async () => {
+		await page.viewport(390, 844);
+		render(GoalPage);
+		let tops = kpis().map((k) => Math.round(k.getBoundingClientRect().top));
+		expect(new Set(tops).size).toBe(3);
+		for (const k of kpis()) expect(k.getBoundingClientRect().right).toBeLessThanOrEqual(390);
+		document.body.innerHTML = '';
+
+		await page.viewport(1280, 800);
+		render(GoalPage);
+		tops = kpis().map((k) => Math.round(k.getBoundingClientRect().top));
+		expect(new Set(tops).size).toBe(1);
+	});
+});

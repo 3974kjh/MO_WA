@@ -52,6 +52,10 @@ const TABLE: Record<string, NavCopy> = {
 	},
 	'/journal': journal,
 	'/journal/[id]': journal,
+	'/goal': {
+		name: '목표 전략',
+		steps: ['목표 전략 화면 준비 중', '계산 항목 확인 중', BUILD]
+	},
 	'/stocks': {
 		name: '종목',
 		steps: ['보유 종목 불러오는 중', '시세 기준 시각 확인 중', BUILD]
