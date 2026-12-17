@@ -108,11 +108,15 @@ export interface ThesisCheckWrite {
  * (사용자에게 그 칸 권한이 없다 — 마이그레이션 20261222090000). 권한이 아직 없으면(42501) notReady.
  * 23505(같은 client_ref = 같은 제출 재전송)는 이미 남은 행을 돌려준다.
  */
+export type ThesisInsertResult =
+	| { id: number; created: true }
+	| { id: number; created: false; row: GoalPlanCheckRow };
+
 export async function insertThesisCheck(
 	repo: RepoClient,
 	row: ThesisCheckWrite
 ): Promise<{
-	data: { id: number; created: boolean } | null;
+	data: ThesisInsertResult | null;
 	error: Error | null;
 	missing: boolean;
 	notReady: boolean;
@@ -136,7 +140,7 @@ export async function insertThesisCheck(
 		const again = await getGoalPlanCheckByRef(repo, row.client_ref);
 		if (again.data && again.data.kind === 'thesis' && again.data.plan_id === row.plan_id)
 			return {
-				data: { id: again.data.id, created: false },
+				data: { id: again.data.id, created: false, row: again.data },
 				error: null,
 				missing: false,
 				notReady: false

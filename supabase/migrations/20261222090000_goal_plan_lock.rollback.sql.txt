@@ -13,7 +13,7 @@ drop policy if exists goal_plan_checks_owner_insert_thesis on public.goal_plan_c
 revoke insert on public.goal_plan_checks from authenticated;
 
 create or replace function public.goal_plans_before_write()
-returns trigger language plpgsql as $$
+returns trigger language plpgsql set search_path = public, pg_temp as $$
 begin
   if tg_op = 'INSERT' then
     new.version := 1;

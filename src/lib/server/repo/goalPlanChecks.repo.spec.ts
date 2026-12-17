@@ -217,10 +217,26 @@ describe('G10 화면 논지 점검', () => {
 				? { status: 409, body: { code: '23505', message: 'dup' } }
 				: {
 						status: 200,
-						body: [{ id: 7, kind: 'thesis', plan_id: P1, client_ref: 'web:thesis:abc' }]
+						body: [
+							{
+								id: 7,
+								kind: 'thesis',
+								plan_id: P1,
+								plan_version: 2,
+								as_of: '2026-12-17',
+								result: { core: 'yes', finance: 'yes', premise: 'yes', outcome: 'keep' },
+								note: null,
+								source_bot_id: null,
+								client_ref: 'web:thesis:abc'
+							}
+						]
 					}
 		);
-		expect((await insertThesisCheck(dup.repo, row)).data).toEqual({ id: 7, created: false });
+		expect((await insertThesisCheck(dup.repo, row)).data).toMatchObject({
+			id: 7,
+			created: false,
+			row: { id: 7, as_of: '2026-12-17', note: null }
+		});
 		expect(dup.requests.filter((q) => q.method === 'POST')).toHaveLength(1);
 	});
 	it('listThesisChecks: 계획·kind thesis·owner 조건, 최신순 N건', async () => {

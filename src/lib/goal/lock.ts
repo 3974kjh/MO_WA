@@ -225,6 +225,18 @@ export const LOCKED_MESSAGE = (d: string) =>
 	'(KST)부터 할 수 있어요. 지금은 위험을 줄이는 변경(월 적립 줄이기·추가 매수 줄이기·한도 낮추기)만 사유와 함께 저장할 수 있어요.';
 export const REASON_MESSAGE = '바꾸는 이유를 1~' + CHANGE_REASON_MAX + '자로 적어 주세요.';
 
+/** 제어문자(줄바꿈·탭 제외) 및 제로폭·보이지 않는 글자만 있는 사유 거절(G10 I-1) */
+// eslint-disable-next-line no-control-regex
+const REASON_CTRL_RE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/;
+const REASON_INVISIBLE_RE = /[\s\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g;
+
+export function isValidChangeReason(raw: string | null | undefined): boolean {
+	const reason = (raw ?? '').trim();
+	if (reason.length < 1 || reason.length > CHANGE_REASON_MAX) return false;
+	if (hasBadText(reason) || REASON_CTRL_RE.test(reason)) return false;
+	return reason.replace(REASON_INVISIBLE_RE, '').length > 0;
+}
+
 /** 저장 판정(서버가 서버 시계의 오늘 KST로 부른다) */
 export function decidePlanSave(input: {
 	prev: LockPlan | null;
@@ -247,7 +259,7 @@ export function decidePlanSave(input: {
 			lockedUntil: input.prevLockedUntil
 		};
 	const reason = (input.reason ?? '').trim();
-	if (reason.length < 1 || reason.length > CHANGE_REASON_MAX || hasBadText(reason))
+	if (!isValidChangeReason(reason))
 		return {
 			ok: false,
 			status: 400,

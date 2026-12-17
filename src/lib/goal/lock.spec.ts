@@ -203,15 +203,23 @@ describe('decidePlanSave', () => {
 			reason: null
 		});
 	});
-	it('사유 501자·NUL은 거절', () => {
+	it('사유 501자·제어문자·제로폭 공백만 있는 값은 거절(G10 I-1), 줄바꿈·탭 포함 정상 사유는 허용', () => {
 		const next = withChange((p) => (p.form.monthly = '500000'));
-		for (const reason of ['가'.repeat(501), 'a\u0000b'])
+		for (const reason of [
+			'가'.repeat(501),
+			'a\u0000b',
+			'a\u0007b',
+			'a\u001fb',
+			'a\u007fb',
+			'\u200b',
+			' \u200b\ufeff\u2060 '
+		])
 			expect(decidePlanSave({ prev: base(), prevLockedUntil: null, next, today, reason }).ok).toBe(
 				false
 			);
-		expect(
-			decidePlanSave({ prev: base(), prevLockedUntil: null, next, today, reason: '가'.repeat(500) })
-				.ok
-		).toBe(true);
+		for (const reason of ['가'.repeat(500), '첫 줄\n둘째 줄\t메모'])
+			expect(decidePlanSave({ prev: base(), prevLockedUntil: null, next, today, reason }).ok).toBe(
+				true
+			);
 	});
 });

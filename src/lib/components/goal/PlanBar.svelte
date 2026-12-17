@@ -17,6 +17,7 @@
 		CHANGE_REASON_MAX,
 		classifyPlanChange,
 		isLocked,
+		isValidChangeReason,
 		listPlanChanges,
 		nextQuarterStart
 	} from '$lib/goal/lock';
@@ -72,8 +73,7 @@
 	const needReason = $derived(kind === 'conservative' || kind === 'strategy_change');
 	const blocked = $derived(locked && kind === 'strategy_change');
 	let reason = $state('');
-	const reasonLen = $derived(reason.trim().length);
-	const reasonOk = $derived(reasonLen >= 1 && reasonLen <= CHANGE_REASON_MAX);
+	const reasonOk = $derived(isValidChangeReason(reason));
 	const DIR_TEXT = { safer: '위험 줄이기', riskier: '전략 변경', neutral: '기록만' } as const;
 	const body = $derived(
 		JSON.stringify({

@@ -210,7 +210,7 @@ describe('?/savePlan — G10 분기 잠금(서버 판정)', () => {
 			reason: 'x'
 		})) as Fail;
 		expect(b.status).toBe(423);
-		for (const reason of ['x'.repeat(2001), 5]) {
+		for (const reason of ['x'.repeat(2001), 5, 'a\u0007b', '\u200b']) {
 			const c = (await post({
 				draft: draft({ monthly: '500000' }),
 				id: PID,
@@ -282,6 +282,43 @@ describe('?/thesisCheck — 논지 점검', () => {
 			((await post({ planId: PID, answers: yes, ref: REF }, 'thesisCheck')) as Fail).status
 		).toBe(409);
 		expect(repo.insertThesisCheck).not.toHaveBeenCalled();
+	});
+	it('G10 L-1: 같은 ref 재전송(23505) — 저장된 행과 같으면 저장된 행을 200으로, 다르면 409 CONFLICT', async () => {
+		const storedRow = {
+			id: 77,
+			owner_id: 'u1',
+			plan_id: PID,
+			plan_version: 5,
+			as_of: '2026-12-17',
+			kind: 'thesis',
+			result: { ...yes, outcome: 'keep', form_version: 1 },
+			note: null,
+			client_ref: 'web:thesis:' + REF,
+			source_bot_id: null,
+			created_at: '2026-12-17T01:00:00Z'
+		};
+		repo.insertThesisCheck.mockResolvedValue({
+			data: { id: 77, created: false, row: storedRow },
+			error: null,
+			missing: false,
+			notReady: false
+		});
+		const same = await post({ planId: PID, answers: yes, note: '', ref: REF }, 'thesisCheck');
+		expect(same).toMatchObject({
+			ok: true,
+			item: { id: 77, asOf: '2026-12-17', outcome: 'keep', note: null, byBot: false }
+		});
+		const diff = (await post(
+			{ planId: PID, answers: { ...yes, finance: 'no' }, note: '다른 내용', ref: REF },
+			'thesisCheck'
+		)) as Fail;
+		expect(diff.status).toBe(409);
+		expect(diff.data.code).toBe('CONFLICT');
+		const diffNote = (await post(
+			{ planId: PID, answers: yes, note: '노트만 다름', ref: REF },
+			'thesisCheck'
+		)) as Fail;
+		expect(diffNote.status).toBe(409);
 	});
 	it('권한·표가 아직 없으면 503 준비 중(오류 원문 없음)', async () => {
 		repo.insertThesisCheck.mockResolvedValue({

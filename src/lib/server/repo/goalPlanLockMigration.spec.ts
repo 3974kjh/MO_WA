@@ -21,8 +21,8 @@ const code = (s: string) =>
 		.trim();
 
 /** 사용자 승인 대상 해시(G10 보고서에 같은 값) */
-const APPROVED_SQL_SHA256 = '1512f53dfa4393fcccca76848ee6a6ca1407bdbc2f1cb5852a8ab770ed59c522';
-const APPROVED_ROLLBACK_SHA256 = '2f9bd505ed7deaf35ea62554792a65f7d81a2efc24c66be3acafaeea719df0af';
+const APPROVED_SQL_SHA256 = '73372b134df406c0dd1151a035720df85af4437a9c37df45f6ec662a4f878d35';
+const APPROVED_ROLLBACK_SHA256 = '0703edebc11e17987ae6f4a3ef35ba2bf1dfb20965941035d81e4c186a86e60d';
 
 describe('G10 goal_plan_lock 마이그레이션 파일', () => {
 	it('승인 대상과 바이트 단위로 같다(sha256 고정)', () => {
@@ -57,12 +57,14 @@ describe('G10 goal_plan_lock 마이그레이션 파일', () => {
 		expect(sql).not.toMatch(/grant [^;]*\b(update|delete|all)\b/);
 		expect(sql.match(/security definer/g)).toHaveLength(1);
 		expect(sql.match(/revoke execute on function/g)).toHaveLength(2);
+		expect(sql.match(/set search_path = public, pg_temp/g)).toHaveLength(2);
 	});
 	it('롤백: 정책·권한·함수 원복·칸 제거만(일지·변경 기록·점검 행은 남김)', () => {
 		const sql = code(file('.rollback.sql.txt').toString('utf8'));
 		expect(sql).toContain('drop policy if exists goal_plan_checks_owner_insert_thesis');
 		expect(sql).toContain('revoke insert on public.goal_plan_checks from authenticated');
 		expect(sql.match(/drop column if exists/g)).toHaveLength(3);
+		expect(sql.match(/set search_path = public, pg_temp/g)).toHaveLength(2);
 		expect(sql).not.toMatch(/\b(delete from|truncate|drop table)\b/);
 	});
 });

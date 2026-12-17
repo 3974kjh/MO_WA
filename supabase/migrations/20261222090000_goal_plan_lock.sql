@@ -57,7 +57,7 @@ comment on column public.goal_plans.change_version is 'G10 앱이 이 변경으�
 
 -- 버전·소유자 고정 + G10 잠금 안전망
 create or replace function public.goal_plans_before_write()
-returns trigger language plpgsql as $$
+returns trigger language plpgsql set search_path = public, pg_temp as $$
 declare
   v_today date := (now() at time zone 'Asia/Seoul')::date;
   v_next date := (date_trunc('quarter', (now() at time zone 'Asia/Seoul')) + interval '3 months')::date;

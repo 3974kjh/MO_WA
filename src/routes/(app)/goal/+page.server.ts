@@ -25,7 +25,7 @@ import type { GoalSeriesState } from '$lib/goal/sim/plan';
 import { BENCHMARK_SERIES_KEYS, FX_SERIES_KEY, seriesKeyForHolding } from '$lib/goal/returnSeries';
 import { kstDateOf } from '$lib/goal/math';
 import { decidePlanSave, kstToday } from '$lib/goal/lock';
-import { checkThesis, thesisItemFrom, type ThesisState } from '$lib/goal/thesis';
+import { checkThesis, THESIS_QUESTIONS, thesisItemFrom, type ThesisState } from '$lib/goal/thesis';
 
 /**
  * G8: 과거 시계열은 표가 있고 행이 있을 때만 값(levels)까지 넘긴다 — 확률·경로 계산은 브라우저 웹 워커가 한다(Workers CPU 10ms).
@@ -291,6 +291,18 @@ export const actions: Actions = {
 		if (r.error || !r.data) {
 			publicListError('goal.thesis.save', r.error, ACTION_FAILED_MESSAGE);
 			return fail(500, { message: ACTION_FAILED_MESSAGE });
+		}
+		if (!r.data.created) {
+			const stored = thesisItemFrom(r.data.row);
+			const same =
+				THESIS_QUESTIONS.every((q) => stored.answers[q.key] === t.answers[q.key]) &&
+				(stored.note ?? null) === (t.note ?? null);
+			if (!same)
+				return fail(409, {
+					code: 'CONFLICT',
+					message: '같은 점검 번호로 다른 내용이 이미 기록돼 있어요. 새로고침해 확인해 주세요.'
+				});
+			return { ok: true, item: stored };
 		}
 		return {
 			ok: true,
