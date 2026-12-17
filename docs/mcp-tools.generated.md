@@ -95,7 +95,7 @@ Notable gate rule IDs from `errors.ts` / `tool-gate.ts` / `scopes.ts`:
 
 ## Tools
 
-Registered tools: **49** (must match `ALL_MCP_TOOL_NAMES`).
+Registered tools: **51** (must match `ALL_MCP_TOOL_NAMES`).
 
 ### `add_journal_entry`
 
@@ -599,6 +599,37 @@ Registered tools: **49** (must match `ALL_MCP_TOOL_NAMES`).
 #### Notable rule IDs (from description + implementing module)
 
 `R-PERM-13`, `R-PERM-19`, `R-SYS-01`
+
+### `get_goal_plans`
+
+- **Title:** Get goal strategy plans (rules, lock state, recent checks)
+- **Source:** `src/lib/server/mcp/tools/goalPlans.ts`
+- **Required scope:** `read`
+- **Annotations:** readOnlyHint=true, idempotentHint=true
+
+/goal에서 사용자가 저장한 목표 전략 계획을 읽는다(활성 계획, include_archived=true면 보관 계획도, 최대 5개). 계획마다 목표(target{date,kind amount|annual_return|total_return,value}), 시작 금액·월 적립·손실 한도, 종목(instruments[{holding_id,name,ticker,currency,ai_exposed}]), 적립 규칙(rules: 입력 글자 그대로 — refPrice·tiers[{drop,extra}]·extraCap·bufferTarget·buffer·maxWeight·maxAi, 빈 글자는 규칙 없음), 비용(cost_profile), 나머지 입력(form), 마지막 계산 요약(last_result), 잠금(locked_until·locked: 오늘 KST 기준), 최근 점검(recent_checks, checks_limit 0~20, 기본 5)을 돌려준다. 빈 칸을 숫자로 바꾸지 말 것. 표가 아직 없으면 available=false·plans=[](오류 아님).
+
+#### Input JSON Schema
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "include_archived": {
+      "type": "boolean"
+    },
+    "checks_limit": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 20
+    }
+  }
+}
+```
+
+#### Notable rule IDs (from description + implementing module)
+
+`R-GOAL-00`, `R-GOAL-01`, `R-GOAL-02`, `R-GOAL-03`, `R-GOAL-04`, `R-GOAL-05`, `R-PERM-03`
 
 ### `get_household_summary`
 
@@ -1437,6 +1468,65 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
 #### Notable rule IDs (from description + implementing module)
 
 `R-PERM-04`, `R-PERM-05`, `R-PERM-13`, `R-PERM-15`
+
+### `record_goal_plan_check`
+
+- **Title:** Record a goal plan check (daily / thesis)
+- **Source:** `src/lib/server/mcp/tools/goalPlans.ts`
+- **Required scope:** `goal_plans:check`
+- **Annotations:** idempotentHint=true, destructiveHint=false
+
+목표 전략 계획의 점검 결과를 1건 남긴다(scope goal_plans:check 전용). 계획 본문은 바꾸지 못한다. 입력(strict): plan_id(uuid), plan_version(get_goal_plans의 version — 다르면 CONFLICT, 다시 읽고 점검), as_of(YYYY-MM-DD, 오늘 KST 이하·400일 이내), kind daily|thesis|drop_compare, result(객체, 키 ≤64자, 깊이 ≤5, 저장 크기 ≤8192B), note(선택, 1~1000자), client_ref(멱등 키 [A-Za-z0-9._:-]{1,80}, 예: fm:daily:2026-12-18 — 같은 키·같은 내용 재전송은 unchanged, 다른 내용은 CONFLICT), dry_run(선택). 보관된 계획은 기록하지 않는다. 근거 없는 숫자를 result에 넣지 말 것(출처·기준일을 함께). 삭제·수정 도구는 없다. 표가 아직 없으면 INTERNAL(아무것도 쓰지 않음).
+
+#### Input JSON Schema
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "plan_id": {
+      "type": "string"
+    },
+    "plan_version": {
+      "type": "number"
+    },
+    "as_of": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string"
+    },
+    "result": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {}
+    },
+    "note": {
+      "type": "string"
+    },
+    "client_ref": {
+      "type": "string"
+    },
+    "dry_run": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "plan_id",
+    "plan_version",
+    "as_of",
+    "kind",
+    "result",
+    "client_ref"
+  ]
+}
+```
+
+#### Notable rule IDs (from description + implementing module)
+
+`R-GOAL-00`, `R-GOAL-01`, `R-GOAL-02`, `R-GOAL-03`, `R-GOAL-04`, `R-GOAL-05`, `R-PERM-03`
 
 ### `record_household_values`
 

@@ -1,0 +1,13 @@
+-- 롤백: G6 점검 기록 표 하나와 그 트리거 함수만 지운다(정책·트리거·제약·색인은 표와 함께 사라짐). 다른 표는 건드리지 않는다.
+-- 주의: 봇이 남긴 점검 기록이 함께 지워진다(복구 불가). 필요하면 먼저 내보내기: select * from public.goal_plan_checks;
+-- G5 표(goal_plans·goal_plan_revisions)는 그대로 둔다. G5까지 되돌리려면 이 파일 다음에 20261220090000_goal_plans.rollback.sql.txt.
+-- G5 트리거 함수의 EXECUTE 회수(I-1)는 되돌리지 않는다(트리거 동작과 무관, 다시 줄 이유 없음).
+-- G5 표의 service_role 권한 축소(select만, I-7)도 되돌리지 않는다(앱·봇 어느 경로도 service_role로 계획을 쓰지 않음).
+-- 봇 키에 goal_plans:check scope를 줬다면 PM이 따로 회수(grant_goal_plans_check_scope.rollback.sql.txt).
+do $$
+begin
+  perform set_config('lock_timeout', '3s', true);
+end
+$$;
+drop table if exists public.goal_plan_checks;
+drop function if exists public.goal_plan_checks_append_only();

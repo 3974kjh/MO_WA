@@ -75,7 +75,9 @@ export const TOOL_REQUIRED_SCOPE: Readonly<Record<string, string>> = {
 	get_re_criteria: 'realestate:write',
 	set_re_criteria: 'realestate:write',
 	upsert_return_series: 'returns:write',
-	list_return_series: 'read'
+	list_return_series: 'read',
+	get_goal_plans: 'read',
+	record_goal_plan_check: 'goal_plans:check'
 };
 
 /**
@@ -175,6 +177,12 @@ export const REALESTATE_SYNC_TOOLS = new Set([
  */
 export const RETURN_SERIES_WRITE_TOOLS = new Set(['upsert_return_series']);
 
+/**
+ * G6 목표 전략 점검 기록 도구. Opened only by `goal_plans:check` (PM이 사용자 승인 뒤 봇 키에 부여);
+ * `import:all` must NOT unlock it (점검 기록은 이관 대상이 아니다). 읽기 도구 get_goal_plans는 일반 read 범위.
+ */
+export const GOAL_PLAN_CHECK_TOOLS = new Set(['record_goal_plan_check']);
+
 /** @deprecated alias — prefer PROPOSAL_TOOLS (principles subset of proposal tools). */
 export const PRINCIPLES_WRITE_TOOLS = new Set([
 	'propose_principle_change',
@@ -201,7 +209,8 @@ export function importAllUnlocksTool(tool: string): boolean {
 		!STOCK_PROFILE_TOOLS.has(tool) &&
 		!HOUSEHOLD_SCOPE_TOOLS.has(tool) &&
 		!REALESTATE_SYNC_TOOLS.has(tool) &&
-		!RETURN_SERIES_WRITE_TOOLS.has(tool)
+		!RETURN_SERIES_WRITE_TOOLS.has(tool) &&
+		!GOAL_PLAN_CHECK_TOOLS.has(tool)
 	);
 }
 

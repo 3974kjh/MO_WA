@@ -94,7 +94,7 @@ const READ_TOOL_NAMES = [
 ];
 
 /** read 스코프로 열리지만 read.ts 밖 모듈에서 등록하는 읽기 도구(G7b list_return_series). */
-const READ_SCOPE_EXTRA_TOOLS = ['list_return_series'];
+const READ_SCOPE_EXTRA_TOOLS = ['list_return_series', 'get_goal_plans'];
 
 const R_LIVE = '10000000-0000-4000-8000-000000000001';
 const R_ARCHIVED = '10000000-0000-4000-8000-000000000002';

@@ -69,7 +69,8 @@ const TOOL_MODULE_FILES = [
 	'household.ts',
 	'realestate.ts',
 	'reCriteria.ts',
-	'returnSeries.ts'
+	'returnSeries.ts',
+	'goalPlans.ts'
 ] as const;
 
 export type CapturedTool = {
