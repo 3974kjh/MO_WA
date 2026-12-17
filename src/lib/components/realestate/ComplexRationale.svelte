@@ -73,8 +73,7 @@
 	</div>
 
 	{#if status === 'loading'}
-		<div class="skel" aria-hidden="true"></div>
-		<span class="sr-only" role="status">점수 근거를 불러오는 중</span>
+		<div class="skel" role="status" aria-label="점수 근거를 불러오는 중"></div>
 	{:else if status === 'error'}
 		<div class="box" role="alert">
 			<p>점수 근거를 불러오지 못했어요</p>
