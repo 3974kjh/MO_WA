@@ -115,7 +115,7 @@
 						</p>
 						<div class="btns">
 							<button type="button" class="chip" onclick={() => fill(totalValue)}>
-								보유 합계 {krwText(totalValue)}로 채우기
+								보유 합계 {krwText(totalValue)}으로 채우기
 							</button>
 							{#if selected && selected.valueKrw !== null}
 								<button
@@ -124,7 +124,7 @@
 									onclick={() => fill(selected.valueKrw as number)}
 								>
 									{selected.name}
-									{krwText(selected.valueKrw)}로 채우기
+									{krwText(selected.valueKrw)}으로 채우기
 								</button>
 							{/if}
 						</div>

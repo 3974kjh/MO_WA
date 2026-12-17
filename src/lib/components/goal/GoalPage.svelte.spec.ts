@@ -17,7 +17,7 @@ const kpis = () =>
 	);
 
 describe('GoalPage (G1)', () => {
-	it('KPI 3칸(필요 연수익률·달성 확률·최악의 경우): 빈 폼에서는 숫자 없이 이유만 보인다', async () => {
+	it('KPI 3칸(필요 연수익률·달성 확률·하위 5% 경로): 빈 폼에서는 숫자 없이 이유만 보인다', async () => {
 		await page.viewport(390, 844);
 		render(GoalPage);
 		const ks = kpis();
@@ -35,7 +35,8 @@ describe('GoalPage (G1)', () => {
 			.querySelector('[data-testid="goal-page"]')!
 			.cloneNode(true) as HTMLElement;
 		pageEl.querySelector('[data-testid="goal-fx-pick"]')?.remove();
-		const main = pageEl.textContent ?? '';
+		// KPI 이름 '하위 5% 경로'의 5%는 분위 이름이지 근거 없는 수치가 아니다
+		const main = (pageEl.textContent ?? '').replaceAll('하위 5% 경로', '하위 경로');
 		// 근거 없는 숫자(%, 원, 예시 범위)를 넣지 않는다
 		expect(main).not.toMatch(/\d\s*%|\d\s*원|\d+~\d+/);
 	});
@@ -65,7 +66,7 @@ describe('GoalPage (G1)', () => {
 		expect(qs.map((q) => q.getAttribute('aria-label'))).toEqual([
 			'필요 연수익률 설명 보기',
 			'달성 확률 설명 보기',
-			'최악의 경우 설명 보기',
+			'하위 5% 경로 설명 보기',
 			'경로 차트 설명 보기',
 			'전략 비교 설명 보기',
 			'손에 남는 돈 설명 보기'

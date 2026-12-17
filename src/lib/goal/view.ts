@@ -23,7 +23,7 @@ import {
 	type ParsedGoal
 } from './form';
 import { analyzeGoal, type GoalAnalysis } from './goal';
-import { annualToMonthly, krwRateFromUsd, monthlyToAnnual, principalOf, type Ymd } from './math';
+import { krwRateFromUsd, principalOf, requiredCagr, type Ymd } from './math';
 import { requiredGrossRate, requiredMonthlyNet } from './netRequired';
 import {
 	breachShareOf,
@@ -291,6 +291,16 @@ export function buildGoalView(args: {
 	const costsComplete = costMissing.length === 0;
 	const netAt = (over: Partial<NetPlan> & { grossAnnualRate: number }): NetResult =>
 		computeNet({ ...planBase, ...over });
+	/**
+	 * 세후·비용 후 금액은 화면에 보이는 '중간 경로'(시뮬레이션 중앙값)에서 계산한다(M-1).
+	 * 중앙값 금액에 정확히 닿는 일정한 연 수익률을 찾아 같은 세금·비용 계산에 넣는다.
+	 * 그래서 세전 값(waterfall 첫 줄·grossEnd) = 표에 보이는 중간 경로이고, 비용·세금이 0 이상이면 세후 ≤ 중간 경로다.
+	 */
+	const netAtMedian = (s: number, m: number, medianFinal: number): NetResult | null => {
+		const eq = requiredCagr({ start: s, monthly: m, months, target: medianFinal });
+		if (!eq.ok) return null;
+		return netAt({ start: s, monthly: m, grossAnnualRate: eq.rate });
+	};
 
 	// 필요 수익률 KPI + 판정 입력
 	let requiredGross: number | null = null;
@@ -388,8 +398,7 @@ export function buildGoalView(args: {
 			label: string,
 			s: number,
 			m: number,
-			assets: AssetAssumption[],
-			expectedAnnual: number
+			assets: AssetAssumption[]
 		): StrategyRow => {
 			const sim = simulateAssumed({ start: s, monthly: m, months, assets });
 			if (!sim.ok)
@@ -423,8 +432,8 @@ export function buildGoalView(args: {
 			} else if (check.status === 'ok') state = 'ok';
 			let netFinal: number | null = null;
 			if (costsComplete) {
-				const n = netAt({ start: s, monthly: m, grossAnnualRate: expectedAnnual });
-				if (n.status === 'ok') netFinal = n.netEnd;
+				const n = netAtMedian(s, m, run.final.p50);
+				if (n && n.status === 'ok') netFinal = n.netEnd;
 			}
 			return {
 				key,
@@ -442,7 +451,7 @@ export function buildGoalView(args: {
 
 		const lump =
 			start > 0
-				? mkRow('lump', '거치식', start, 0, [idx], krwRate)
+				? mkRow('lump', '거치식', start, 0, [idx])
 				: ({
 						key: 'lump',
 						label: '거치식',
@@ -455,7 +464,7 @@ export function buildGoalView(args: {
 						breachShare: null,
 						reason: '시작 금액이 있어야 계산돼요'
 					} satisfies StrategyRow);
-		const dca = mkRow('dca', '적립식', start, monthly, [idx], krwRate);
+		const dca = mkRow('dca', '적립식', start, monthly, [idx]);
 
 		let core: StrategyRow;
 		const w = p.satelliteWeight;
@@ -479,20 +488,10 @@ export function buildGoalView(args: {
 				reason: need.join('·') + '을(를) 넣으면 계산돼요'
 			};
 		} else {
-			const blended = monthlyToAnnual(
-				(1 - w) * annualToMonthly(krwRate) + w * annualToMonthly(stockRate)
-			);
-			core = mkRow(
-				'coresat',
-				'코어·위성',
-				start,
-				monthly,
-				[
-					{ weight: 1 - w, annualRate: krwRate, volatility: p.volatility },
-					{ weight: w, annualRate: stockRate, volatility: p.stockVol }
-				],
-				blended
-			);
+			core = mkRow('coresat', '코어·위성', start, monthly, [
+				{ weight: 1 - w, annualRate: krwRate, volatility: p.volatility },
+				{ weight: w, annualRate: stockRate, volatility: p.stockVol }
+			]);
 		}
 		strategies.push(lump, dca, core);
 
@@ -515,9 +514,10 @@ export function buildGoalView(args: {
 				tone: worst < prin ? 'down' : undefined
 			};
 		}
-		if (costsComplete) {
-			const n = netAt({ grossAnnualRate: krwRate });
-			if (n.status === 'ok') waterfall = n;
+		// 손에 남는 돈: 경로 차트·적립식 행과 같은 시뮬레이션 중앙값에서 시작한다
+		if (costsComplete && run.ok) {
+			const n = netAtMedian(start, monthly, run.run.final.p50);
+			if (n && n.status === 'ok') waterfall = n;
 		}
 	} else {
 		fanNeed = needAssump.join('·') + ' 가정을 넣으면 경로가 그려져요';
