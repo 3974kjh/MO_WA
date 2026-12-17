@@ -62,3 +62,4 @@ export * from './widget.repo';
 export * from './realestateSync.repo';
 export * from './dataStatus.repo';
 export * from './alerts.repo';
+export * from './returnSeries.repo';

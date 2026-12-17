@@ -9,6 +9,7 @@ import { registerPrincipleTools } from './principles';
 import { registerReadTools } from './read';
 import { registerRealestateTools } from './realestate';
 import { registerReportsTools } from './reports';
+import { registerReturnSeriesTools } from './returnSeries';
 import { registerStockProfileTools } from './stockProfile';
 import type { ToolRegistrationContext } from './register';
 
@@ -39,4 +40,5 @@ export function registerAllMcpTools(reg: ToolRegistrationContext): void {
 	registerStockProfileTools(reg);
 	registerHouseholdTools(reg);
 	registerRealestateTools(reg);
+	registerReturnSeriesTools(reg);
 }

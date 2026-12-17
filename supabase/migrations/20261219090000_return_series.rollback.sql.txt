@@ -1,0 +1,9 @@
+-- 롤백: return_series 표만 지운다(정책·트리거·제약은 표와 함께 사라짐). 다른 표는 건드리지 않는다.
+-- 순서: (1) scope 롤백(grant_returns_write_scope.rollback.sql.txt) → (2) 아래.
+-- 앱 코드가 표를 읽고 있으면 먼저 G7b 커밋을 되돌린 배포가 나간 뒤 실행.
+do $$
+begin
+  perform set_config('lock_timeout', '3s', true);
+end
+$$;
+drop table if exists public.return_series;

@@ -71,7 +71,9 @@ export const TOOL_REQUIRED_SCOPE: Readonly<Record<string, string>> = {
 	upsert_re_subscriptions: 'realestate:write',
 	upsert_re_market_stats: 'realestate:write',
 	complete_re_sync: 'realestate:write',
-	get_re_sync_status: 'realestate:write'
+	get_re_sync_status: 'realestate:write',
+	upsert_return_series: 'returns:write',
+	list_return_series: 'read'
 };
 
 /**
@@ -163,6 +165,12 @@ export const REALESTATE_SYNC_TOOLS = new Set([
 	'get_re_sync_status'
 ]);
 
+/**
+ * G7b 과거 월말 시계열 쓰기 도구. Opened only by `returns:write` (finance-manager 키, PM 부여);
+ * `import:all` must NOT unlock it (시장 데이터는 이관 대상이 아니다). 읽기 도구 list_return_series는 일반 read 범위.
+ */
+export const RETURN_SERIES_WRITE_TOOLS = new Set(['upsert_return_series']);
+
 /** @deprecated alias — prefer PROPOSAL_TOOLS (principles subset of proposal tools). */
 export const PRINCIPLES_WRITE_TOOLS = new Set([
 	'propose_principle_change',
@@ -188,7 +196,8 @@ export function importAllUnlocksTool(tool: string): boolean {
 		!FEED_TOOLS.has(tool) &&
 		!STOCK_PROFILE_TOOLS.has(tool) &&
 		!HOUSEHOLD_SCOPE_TOOLS.has(tool) &&
-		!REALESTATE_SYNC_TOOLS.has(tool)
+		!REALESTATE_SYNC_TOOLS.has(tool) &&
+		!RETURN_SERIES_WRITE_TOOLS.has(tool)
 	);
 }
 
