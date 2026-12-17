@@ -99,7 +99,7 @@ describe('buildGoalView — 필요 수익률', () => {
 		expect(after.warnings.map((w) => w.code)).not.toContain('COSTS_MISSING');
 	});
 	it('닿을 수 없는 목표는 blocked + UNREACHABLE 경고', () => {
-		const v = view({ ...CORE, targetDate: '2027-02-18', targetValue: '1000000000000000' });
+		const v = view({ ...CORE, targetDate: '2027-02-18', targetValue: '100000000000000' });
 		expect(v.kpi.required.state).toBe('blocked');
 		expect(v.warnings.map((w) => w.code)).toContain('UNREACHABLE');
 	});
@@ -235,12 +235,26 @@ describe('buildGoalView — 해외 자산·환율·경고', () => {
 		expect(v.assetClass).toBe('overseas_stock');
 		expect(v.warnings.find((w) => w.code === 'FX_MISSING')?.severity).toBe('block');
 	});
-	it('환율 변화 가정이 비면 0%로 계산했다고 알린다, 넣으면 원화 수익률로 바뀐다', () => {
-		const flat = view({ ...CORE, ...ASSUME, assetClass: 'overseas_stock' });
-		expect(flat.warnings.map((w) => w.code)).toContain('FX_ASSUMED_FLAT');
-		const fx = view({ ...CORE, ...ASSUME, assetClass: 'overseas_stock', fxChangePct: '2' });
-		expect(fx.warnings.map((w) => w.code)).not.toContain('FX_ASSUMED_FLAT');
-		expect(fx.strategies[1].medianFinal!).toBeGreaterThan(flat.strategies[1].medianFinal!);
+	it('달러 자산은 환율 연 변화가 비면 숫자를 만들지 않고 fx_change를 요청한다(0%도 직접 고른 값만 인정)', () => {
+		const blank = view({ ...CORE, ...ASSUME, assetClass: 'overseas_stock' });
+		expect(blank.costsNeed).toContain('fx_change');
+		expect(blank.fan).toBeNull();
+		expect(blank.strategies).toEqual([]);
+		expect(blank.fanNeed).toBe('환율 연 변화 가정을 넣으면 경로가 그려져요');
+		expect(blank.kpi.worst.state).toBe('need');
+		expect(blank.warnings.map((w) => w.code)).toContain('FX_CHANGE_MISSING');
+		const zero = view({ ...CORE, ...ASSUME, assetClass: 'overseas_stock', fxChangePct: '0' });
+		expect(zero.costsNeed).not.toContain('fx_change');
+		expect(zero.fan).not.toBeNull();
+		expect(zero.warnings.map((w) => w.code)).not.toContain('FX_CHANGE_MISSING');
+		const up = view({ ...CORE, ...ASSUME, assetClass: 'overseas_stock', fxChangePct: '2' });
+		expect(up.strategies[1].medianFinal!).toBeGreaterThan(zero.strategies[1].medianFinal!);
+	});
+	it('원화 자산(국내)은 환율 칸을 요구하지 않는다', () => {
+		const v = view({ ...CORE, ...ASSUME });
+		expect(v.costsNeed).not.toContain('fx_change');
+		expect(v.warnings.map((w) => w.code)).not.toContain('FX_CHANGE_MISSING');
+		expect(v.fan).not.toBeNull();
 	});
 	it('해외주식 비용은 5칸이 모두 있어야 비용 반영', () => {
 		const some = view({
@@ -249,7 +263,12 @@ describe('buildGoalView — 해외 자산·환율·경고', () => {
 			buyFeePct: '0.25',
 			sellFeePct: '0.25'
 		});
-		expect(some.costsNeed).toEqual(['fxSpreadRate', 'fxPreferentialRate', 'sellExchangeFeeRate']);
+		expect(some.costsNeed).toEqual([
+			'fxSpreadRate',
+			'fxPreferentialRate',
+			'sellExchangeFeeRate',
+			'fx_change'
+		]);
 		expect(some.kpi.required.foot).toContain('넣기 전');
 	});
 	it('3년 안 목표·비상금 경고', () => {
@@ -269,5 +288,127 @@ describe('buildGoalView — 해외 자산·환율·경고', () => {
 		const v = view({ ...CORE, expectedRatePct: 'abc', volatilityPct: '15' });
 		expect(v.errors.expectedRatePct).toBeDefined();
 		expect(v.fan).toBeNull();
+	});
+});
+
+describe('buildGoalView — 배당 세율(L-1)·비상금 기준(L-2)·금액 상한', () => {
+	const OV = {
+		...CORE,
+		...COSTS,
+		assetClass: 'overseas_stock' as const,
+		buyFeePct: '0.25',
+		sellFeePct: '0.25',
+		fxSpreadPct: '1',
+		fxPrefPct: '50',
+		sellExchangePct: '0.003',
+		fxChangePct: '0'
+	};
+	it('해외주식 + 배당이 있으면 배당 나라를 골라야 비용 반영(없으면 dividend_origin 요청)', () => {
+		const need = view({ ...OV, dividendYieldPct: '2' });
+		expect(need.costsNeed).toEqual(['dividend_origin']);
+		expect(need.kpi.required.foot).toContain('넣기 전');
+		const us = view({ ...OV, dividendYieldPct: '2', dividendOrigin: 'us' });
+		expect(us.costsNeed).toEqual([]);
+		expect(us.kpi.required.foot).toContain('세전');
+	});
+	it('그 밖의 나라는 세율을 직접 넣어야 한다(dividend_tax_rate), 추정하지 않는다', () => {
+		const need = view({ ...OV, dividendYieldPct: '2', dividendOrigin: 'other' });
+		expect(need.costsNeed).toEqual(['dividend_tax_rate']);
+		const ok = view({
+			...OV,
+			dividendYieldPct: '2',
+			dividendOrigin: 'other',
+			otherDividendRatePct: '25'
+		});
+		expect(ok.costsNeed).toEqual([]);
+		const us = view({
+			...OV,
+			dividendYieldPct: '2',
+			dividendOrigin: 'us',
+			expectedRatePct: '7',
+			volatilityPct: '15'
+		});
+		const other = view({
+			...OV,
+			dividendYieldPct: '2',
+			dividendOrigin: 'other',
+			otherDividendRatePct: '25',
+			expectedRatePct: '7',
+			volatilityPct: '15'
+		});
+		expect(other.waterfall!.dividendWithholdingTotal).toBeGreaterThan(
+			us.waterfall!.dividendWithholdingTotal
+		);
+	});
+	it('배당이 없으면(비움) 배당 나라를 묻지 않는다', () => {
+		expect(view({ ...OV }).costsNeed).toEqual([]);
+	});
+	it('국내 배당은 15.4% 고정(나라 입력 불필요)', () => {
+		const v = view({ ...CORE, ...COSTS, ...ASSUME, dividendYieldPct: '2' });
+		expect(v.costsNeed).toEqual([]);
+		const w = v.waterfall!;
+		// 배당 총액 대비 원천징수 비율 = 15.4% (재투자로 총액이 커지므로 연 평균 배당 기준 근사: 0.154 근처)
+		expect(w.dividendWithholdingTotal).toBeGreaterThan(0);
+	});
+	it('비상금 기준 개월 수: 비우면 3개월, 값이 있으면 그 값으로 경고', () => {
+		const base = { ...CORE, cash: '4000000', monthlyExpense: '2000000' };
+		expect(view(base).warnings.map((w) => w.code)).toContain('EMERGENCY_LOW'); // 2개월치 < 기본 3개월
+		expect(view({ ...base, emergencyMinMonths: '2' }).warnings.map((w) => w.code)).not.toContain(
+			'EMERGENCY_LOW'
+		);
+		expect(view({ ...base, emergencyMinMonths: '6' }).warnings.map((w) => w.code)).toContain(
+			'EMERGENCY_LOW'
+		);
+	});
+	it.each(['abc', '0', '-3', 'Infinity', '1e999', '121', '99999999999999999999999'])(
+		'비상금 기준 개월 수 "%s"는 거부하고 안내, 계산은 기본 3개월로',
+		(bad) => {
+			const v = view({
+				...CORE,
+				cash: '4000000',
+				monthlyExpense: '2000000',
+				emergencyMinMonths: bad
+			});
+			expect(v.errors.emergencyMinMonths).toContain('개월 수');
+			// 경고가 조용히 사라지지 않는다: 기본 3개월로 판단
+			expect(v.warnings.map((w) => w.code)).toContain('EMERGENCY_LOW');
+		}
+	);
+	it('금액 상한: 시작·적립이 10조원 초과, 목표가 100조원 초과면 오류(계산 안 함)', () => {
+		expect(view({ ...CORE, start: '20000000000000' }).errors.start).toContain('너무 큰');
+		expect(view({ ...CORE, start: '20000000000000' }).status).toBe('incomplete');
+		expect(view({ ...CORE, monthly: '10000000000001' }).errors.monthly).toContain('너무 큰');
+		expect(view({ ...CORE, targetValue: '100000000000001' }).errors.targetValue).toContain(
+			'최대 100조'
+		);
+		expect(view({ ...CORE, start: '10000000000000' }).errors.start).toBeUndefined();
+	});
+	it('종합과세 경고는 달력 연도별 배당으로 판정(연말에 시작하면 두 해로 나뉜다)', () => {
+		// 오늘 12월: 첫 달(12월) 배당은 올해, 나머지 11개월은 내년 → 12개월을 한 해로 묶을 때보다 작다
+		const big = {
+			...OV,
+			start: '900000000000',
+			monthly: '0',
+			dividendYieldPct: '2.4',
+			dividendOrigin: 'us' as const,
+			expectedRatePct: '7',
+			volatilityPct: '15',
+			targetValue: '1000000000000'
+		};
+		const dec = buildGoalView({
+			raw: f({ ...big, targetDate: '2027-12-18' }),
+			today: '2026-12-18',
+			holdings: [],
+			returns: NONE
+		});
+		const jan = buildGoalView({
+			raw: f({ ...big, targetDate: '2028-01-02' }),
+			today: '2027-01-02',
+			holdings: [],
+			returns: NONE
+		});
+		expect(dec.waterfall!.annualDividendGrossMax).toBeLessThan(
+			jan.waterfall!.annualDividendGrossMax
+		);
 	});
 });

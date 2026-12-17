@@ -4,14 +4,14 @@
  * 판정(verdict)은 과거 분포(세전 수익률)와 견주므로 이 세전 필요 수익률을 쓴다.
  */
 import { bisectIncreasing, RATE_SEARCH_MAX, RATE_SEARCH_MIN } from './math';
-import { computeNet, type CostInputs, type NetPlan } from './cost';
+import { computeNet, type MissingInput, type NetPlan } from './cost';
 
 export type RequiredGross =
 	| { ok: true; rate: number; alreadyMet: boolean }
 	| {
 			ok: false;
 			reason: 'MISSING_INPUTS' | 'INVALID' | 'UNREACHABLE' | 'TARGET_BELOW_RANGE';
-			missing?: (keyof CostInputs)[];
+			missing?: MissingInput[];
 			field?: string;
 	  };
 
@@ -47,7 +47,7 @@ export type RequiredMonthlyNet =
 	| {
 			ok: false;
 			reason: 'MISSING_INPUTS' | 'INVALID' | 'UNREACHABLE';
-			missing?: (keyof CostInputs)[];
+			missing?: MissingInput[];
 			field?: string;
 	  };
 

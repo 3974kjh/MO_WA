@@ -93,3 +93,45 @@ describe('parseGoalForm', () => {
 		expect((t as { rate: number }).rate).toBeCloseTo(-0.2, 12);
 	});
 });
+
+describe('parseGoalForm — 새 칸(배당 나라·세율·비상금 기준)과 금액 상한', () => {
+	it('배당 나라: us/other만 인정, 비우면 null, 그 밖의 나라 세율은 % → 소수', () => {
+		expect(parseGoalForm(f({ dividendOrigin: 'us' })).parsed.dividendOrigin).toBe('us');
+		expect(parseGoalForm(f({ dividendOrigin: '' })).parsed.dividendOrigin).toBeNull();
+		const { parsed } = parseGoalForm(f({ dividendOrigin: 'other', otherDividendRatePct: '25' }));
+		expect(parsed.otherDividendRate).toBeCloseTo(0.25, 12);
+		expect(
+			parseGoalForm(f({ otherDividendRatePct: '101' })).errors.otherDividendRatePct
+		).toBeDefined();
+	});
+	it('비상금 기준 개월 수: 비우면 null(기본 3), 유효값은 그대로', () => {
+		expect(parseGoalForm(f({})).parsed.emergencyMinMonths).toBeNull();
+		expect(parseGoalForm(f({ emergencyMinMonths: '6' })).parsed.emergencyMinMonths).toBe(6);
+		expect(parseGoalForm(f({ emergencyMinMonths: '0.5' })).parsed.emergencyMinMonths).toBe(0.5);
+	});
+	it.each(['0', '-1', 'NaN', 'Infinity', '121', 'abc', '1e3'])(
+		'비상금 기준 "%s" 거부 + 안내문',
+		(bad) => {
+			const { parsed, errors } = parseGoalForm(f({ emergencyMinMonths: bad }));
+			expect(parsed.emergencyMinMonths).toBeNull();
+			expect(errors.emergencyMinMonths).toContain('개월 수');
+			expect(errors.emergencyMinMonths).not.toContain('임시');
+		}
+	);
+	it('금액 상한: 10조원까지, 넘으면 "너무 큰 금액" 오류 / 목표는 100조원', () => {
+		expect(parseGoalForm(f({ start: '10000000000000' })).parsed.start).toBe(10_000_000_000_000);
+		const big = parseGoalForm(f({ start: '10000000000001', monthly: '99999999999999999' }));
+		expect(big.parsed.start).toBeNull();
+		expect(big.errors.start).toContain('너무 큰');
+		expect(big.errors.monthly).toContain('너무 큰');
+		expect(parseGoalForm(f({ targetValue: '100000000000000' })).parsed.target).toMatchObject({
+			kind: 'amount'
+		});
+		expect(parseGoalForm(f({ targetValue: '100000000000001' })).errors.targetValue).toContain(
+			'최대 100조'
+		);
+		expect(parseGoalForm(f({ otherRealized: '-10000000000001' })).errors.otherRealized).toContain(
+			'너무 큰'
+		);
+	});
+});

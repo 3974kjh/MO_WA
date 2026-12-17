@@ -196,7 +196,20 @@
 				overseas ? '환율 변동까지 합친 값으로 넣어요' : '1년 동안 오르내리는 폭의 크기예요'
 			)}
 			{#if overseas}
-				{@render num('fxChangePct', '환율 연 변화', '%', '비우면 환율이 변하지 않는다고 계산해요')}
+				{@render num(
+					'fxChangePct',
+					'환율 연 변화',
+					'%',
+					'원·달러 환율이 1년에 몇 % 오르내릴지 직접 정해요. 오르면 +, 내리면 −'
+				)}
+				{#if form.fxChangePct.trim() === ''}
+					<div class="fld fxpick" data-testid="goal-fx-pick">
+						<p class="need">환율 연 변화를 정하기 전에는 달러 자산의 원화 결과를 만들지 않아요.</p>
+						<button type="button" class="chip" onclick={() => (form.fxChangePct = '0')}>
+							변화 없음(0%)으로 정하기
+						</button>
+					</div>
+				{/if}
 			{/if}
 			{@render num('inflationPct', '물가 상승률', '%', '한국 물가는 직접 넣어요')}
 			<p class="sub">개별 종목을 섞는 전략(코어·위성)</p>
@@ -241,6 +254,27 @@
 				'%',
 				'위 기대수익률에 이미 들어 있는 몫이에요. 비우면 배당 없음으로 계산해요'
 			)}
+			{#if overseas && form.dividendYieldPct.trim() !== ''}
+				<div class="fld" data-field="dividendOrigin">
+					<label class="label-text" for="gf-dividendOrigin">배당 나라(원천징수)</label>
+					<select id="gf-dividendOrigin" class="select" bind:value={form.dividendOrigin}>
+						<option value="">고르기</option>
+						<option value="us">미국 (15%)</option>
+						<option value="other">그 밖의 나라 (세율 직접 입력)</option>
+					</select>
+					<p class="hint">미국 배당은 15%로 떼고 국내에서 더 내지 않아요.</p>
+				</div>
+				{#if form.dividendOrigin === 'other'}
+					{@render num(
+						'otherDividendRatePct',
+						'배당 원천징수 세율',
+						'%',
+						'그 나라에서 실제로 떼는 세율을 넣어요'
+					)}
+				{/if}
+			{:else if !overseas && form.dividendYieldPct.trim() !== ''}
+				<p class="hint lead2">국내 배당은 15.4%(소득세+지방소득세)로 계산해요.</p>
+			{/if}
 			{@render num(
 				'sellYears',
 				'나눠 파는 기간',
@@ -269,6 +303,12 @@
 			{@render num('needsWithin3y', '3년 안에 쓸 돈', '원')}
 			{@render num('cash', '비상금(현금·예금)', '원')}
 			{@render num('monthlyExpense', '월 지출', '원')}
+			{@render num(
+				'emergencyMinMonths',
+				'비상금 기준',
+				'개월',
+				'월 지출의 몇 개월치를 비상금으로 두고 싶은지예요. 비우면 3개월로 봐요'
+			)}
 		</details>
 	</form>
 </Card>
@@ -317,6 +357,12 @@
 	.group > .sub,
 	.group > .need {
 		grid-column: 1 / -1;
+	}
+	.lead2 {
+		grid-column: 1 / -1;
+	}
+	.fxpick {
+		align-items: flex-start;
 	}
 	.fld {
 		min-width: 0;

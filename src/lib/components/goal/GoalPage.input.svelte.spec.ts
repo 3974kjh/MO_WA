@@ -30,7 +30,15 @@ const CORE = {
 	start: '10000000',
 	monthly: '1000000'
 };
-const ASSUME = { expectedRatePct: '7', volatilityPct: '15', lossLimitPct: '50' };
+const ASSUME = {
+	expectedRatePct: '7',
+	volatilityPct: '15',
+	lossLimitPct: '50',
+	fxChangePct: '0'
+};
+
+const { fxChangePct: _fx, ...DOM_ASSUME } = ASSUME;
+void _fx;
 
 const holdings: HoldingChoice[] = [
 	{ id: 'h1', name: '삼성전자', ticker: '005930', currency: 'KRW', valueKrw: 3_000_000 },
@@ -70,7 +78,13 @@ describe('GoalPage 입력 → 결과 (G4)', () => {
 	it('손실 한도를 넘는 전략은 회색(제외)이고 이유를 적는다', async () => {
 		await page.viewport(390, 844);
 		render(GoalPage, { today: TODAY });
-		typeAll({ ...CORE, expectedRatePct: '7', volatilityPct: '35', lossLimitPct: '30' });
+		typeAll({
+			...CORE,
+			expectedRatePct: '7',
+			volatilityPct: '35',
+			lossLimitPct: '30',
+			fxChangePct: '0'
+		});
 		await vi.waitFor(() => expect(qs('[data-testid="goal-strategy-dca"]')).not.toBeNull());
 		const row = qs('[data-testid="goal-strategy-dca"]')!;
 		expect(row.getAttribute('data-state')).toBe('excluded');
@@ -87,7 +101,13 @@ describe('GoalPage 입력 → 결과 (G4)', () => {
 		)!;
 		domestic.click();
 		await vi.waitFor(() => expect(qs('#gf-txTaxPct')).not.toBeNull());
-		typeAll({ ...CORE, ...ASSUME, buyFeePct: '0.015', sellFeePct: '0.015', txTaxPct: '0.18' });
+		typeAll({
+			...CORE,
+			...DOM_ASSUME,
+			buyFeePct: '0.015',
+			sellFeePct: '0.015',
+			txTaxPct: '0.18'
+		});
 		await vi.waitFor(() => expect(qs('[data-testid="goal-waterfall"]')).not.toBeNull());
 		const t = qs('[data-testid="goal-waterfall"]')!.textContent!;
 		expect(t).toContain('증권거래세');
@@ -148,6 +168,110 @@ describe('GoalPage 입력 → 결과 (G4)', () => {
 		typeAll({ ...CORE, expectedRatePct: 'abc' });
 		await vi.waitFor(() => expect(q('expectedRatePct').getAttribute('aria-invalid')).toBe('true'));
 		expect(qs('#gf-expectedRatePct-e')!.textContent).toContain('숫자');
+	});
+
+	it('달러 자산 환율 연 변화가 비면 숫자 대신 입력 안내, 버튼으로 0%를 직접 고르면 계산한다', async () => {
+		await page.viewport(390, 844);
+		render(GoalPage, { today: TODAY });
+		const { fxChangePct: _omit, ...NOFX } = ASSUME;
+		void _omit;
+		typeAll({ ...CORE, ...NOFX });
+		await vi.waitFor(() => expect(qs('[data-testid="goal-fx-pick"]')).not.toBeNull());
+		// 비어 있는 동안에는 가정 기반 경로·전략을 만들지 않는다
+		expect(qs('[data-testid="goal-fan"] svg')).toBeNull();
+		expect(qs('[data-testid="goal-strategy-table"]')).toBeNull();
+		await vi.waitFor(() =>
+			expect(qs('[data-testid="goal-costs-need"]')?.textContent).toContain('환율 연 변화')
+		);
+		expect(q('fxChangePct').value).toBe('');
+		const btn = qs<HTMLButtonElement>('[data-testid="goal-fx-pick"] button')!;
+		expect(btn.textContent).toContain('0%');
+		btn.click();
+		await vi.waitFor(() => expect(q('fxChangePct').value).toBe('0'));
+		await vi.waitFor(() => expect(qs('[data-testid="goal-fan"] svg')).not.toBeNull());
+		expect(qs('[data-testid="goal-fx-pick"]')).toBeNull();
+	});
+
+	it('국내 자산은 환율 칸·버튼이 없고, 배당이 있으면 15.4% 안내가 나온다', async () => {
+		await page.viewport(390, 844);
+		render(GoalPage, { today: TODAY });
+		const seg = [...document.querySelectorAll<HTMLElement>('[role="radio"], button')].find((b) =>
+			b.textContent?.includes('국내주식')
+		)!;
+		seg.click();
+		await vi.waitFor(() => expect(qs('#gf-txTaxPct')).not.toBeNull());
+		expect(qs('#gf-fxChangePct')).toBeNull();
+		expect(qs('[data-testid="goal-fx-pick"]')).toBeNull();
+		type('dividendYieldPct', '2');
+		await vi.waitFor(() => expect(document.body.textContent).toContain('15.4%'));
+		expect(qs('#gf-dividendOrigin')).toBeNull();
+	});
+
+	it('해외 배당: 나라를 고르기 전엔 비용 반영 안 함, 그 밖의 나라는 세율 칸이 열린다', async () => {
+		await page.viewport(390, 844);
+		render(GoalPage, { today: TODAY });
+		typeAll({
+			...CORE,
+			...ASSUME,
+			buyFeePct: '0.25',
+			sellFeePct: '0.25',
+			fxSpreadPct: '1',
+			fxPrefPct: '50',
+			sellExchangePct: '0.003',
+			dividendYieldPct: '2'
+		});
+		await vi.waitFor(() => expect(qs('#gf-dividendOrigin')).not.toBeNull());
+		await vi.waitFor(() =>
+			expect(qs('[data-testid="goal-costs-need"]')?.textContent).toContain('배당 나라')
+		);
+		expect(qs('[data-testid="goal-waterfall"]')).toBeNull();
+		const sel = qs<HTMLSelectElement>('#gf-dividendOrigin')!;
+		sel.value = 'other';
+		sel.dispatchEvent(new Event('change', { bubbles: true }));
+		await vi.waitFor(() => expect(qs('#gf-otherDividendRatePct')).not.toBeNull());
+		await vi.waitFor(() =>
+			expect(qs('[data-testid="goal-costs-need"]')?.textContent).toContain('배당 원천징수 세율')
+		);
+		type('otherDividendRatePct', '25');
+		await vi.waitFor(() => expect(qs('[data-testid="goal-costs-need"]')).toBeNull());
+		await vi.waitFor(() => expect(qs('[data-testid="goal-waterfall"]')).not.toBeNull());
+		sel.value = 'us';
+		sel.dispatchEvent(new Event('change', { bubbles: true }));
+		await vi.waitFor(() => expect(qs('#gf-otherDividendRatePct')).toBeNull());
+		expect(qs('[data-testid="goal-waterfall"]')).not.toBeNull();
+	});
+
+	it('비상금 기준 개월 수: 잘못된 값은 그 칸에 안내, 비우면 3개월 기준', async () => {
+		await page.viewport(390, 844);
+		render(GoalPage, { today: TODAY });
+		typeAll({ ...CORE, cash: '4000000', monthlyExpense: '2000000' });
+		await vi.waitFor(() =>
+			expect(qs('[data-testid="goal-warnings"]')!.textContent).toContain('기준 3개월')
+		);
+		expect(document.body.textContent).not.toContain('임시');
+		for (const bad of ['0', '-1', 'NaN', 'Infinity']) {
+			type('emergencyMinMonths', bad);
+			await vi.waitFor(() =>
+				expect(q('emergencyMinMonths').getAttribute('aria-invalid')).toBe('true')
+			);
+			expect(qs('#gf-emergencyMinMonths-e')!.textContent).toContain('개월 수');
+			// 경고는 사라지지 않고 기본 3개월로 판단
+			expect(qs('[data-testid="goal-warnings"]')!.textContent).toContain('기준 3개월');
+		}
+		type('emergencyMinMonths', '1');
+		await vi.waitFor(() => expect(q('emergencyMinMonths').getAttribute('aria-invalid')).toBeNull());
+		await vi.waitFor(() =>
+			expect(qs('[data-testid="goal-warnings"]')?.textContent ?? '').not.toContain('비상금')
+		);
+	});
+
+	it('금액이 너무 크면 그 칸에 안내하고 계산하지 않는다', async () => {
+		await page.viewport(390, 844);
+		render(GoalPage, { today: TODAY });
+		typeAll({ ...CORE, start: '99999999999999' });
+		await vi.waitFor(() => expect(q('start').getAttribute('aria-invalid')).toBe('true'));
+		expect(qs('#gf-start-e')!.textContent).toContain('너무 큰');
+		expect(kpi('required')).not.toMatch(/^연 \d/);
 	});
 
 	it('목표일이 오늘 이전이면 숫자 대신 이유', async () => {

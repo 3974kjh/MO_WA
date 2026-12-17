@@ -30,7 +30,12 @@ describe('GoalPage (G1)', () => {
 			k.querySelector('[data-testid="goal-kpi-value"]')?.textContent?.trim()
 		);
 		expect(vals).toEqual(['입력 필요', '과거 데이터 준비 중', '입력 필요']);
-		const main = document.querySelector('[data-testid="goal-page"]')!.textContent ?? '';
+		// 환율 0% 선택 버튼은 사용자가 직접 고르는 선택지라 숫자 검사에서 뺀다(별도 테스트)
+		const pageEl = document
+			.querySelector('[data-testid="goal-page"]')!
+			.cloneNode(true) as HTMLElement;
+		pageEl.querySelector('[data-testid="goal-fx-pick"]')?.remove();
+		const main = pageEl.textContent ?? '';
 		// 근거 없는 숫자(%, 원, 예시 범위)를 넣지 않는다
 		expect(main).not.toMatch(/\d\s*%|\d\s*원|\d+~\d+/);
 	});

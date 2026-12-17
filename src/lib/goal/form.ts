@@ -4,8 +4,9 @@
  * - 금액은 원 단위(쉼표 허용), 비율 칸은 % 단위로 받아 소수로 바꾼다.
  * - 값이 있는데 범위를 벗어나거나 숫자가 아니면 칸별 오류 문구를 돌려준다.
  */
-import { parseYmd, type GoalTarget } from './math';
-import type { AssetClass, CostInputs } from './cost';
+import { MAX_AMOUNT_KRW, MAX_TARGET_KRW, parseYmd, type GoalTarget } from './math';
+import type { AssetClass, CostInputs, DividendOrigin } from './cost';
+import { EMERGENCY_MIN_MONTHS_MAX, isValidEmergencyMinMonths } from './warnings';
 
 export type TargetKind = 'amount' | 'annualReturn' | 'totalReturn';
 
@@ -26,6 +27,10 @@ export interface GoalFormRaw {
 	volatilityPct: string;
 	fxChangePct: string;
 	dividendYieldPct: string;
+	/** '' = 아직 안 고름, us, other */
+	dividendOrigin: '' | DividendOrigin;
+	otherDividendRatePct: string;
+	emergencyMinMonths: string;
 	stockDiscountPct: string;
 	stockVolPct: string;
 	satelliteWeightPct: string;
@@ -61,6 +66,9 @@ export const EMPTY_FORM: GoalFormRaw = {
 	volatilityPct: '',
 	fxChangePct: '',
 	dividendYieldPct: '',
+	dividendOrigin: '',
+	otherDividendRatePct: '',
+	emergencyMinMonths: '',
 	stockDiscountPct: '',
 	stockVolPct: '',
 	satelliteWeightPct: '',
@@ -91,6 +99,11 @@ export interface ParsedGoal {
 	fxChange: number | null;
 	/** 비우면 0(배당 없음)으로 계산 */
 	dividendYield: number;
+	dividendOrigin: DividendOrigin | null;
+	/** 그 밖의 나라 배당 총 원천징수율(0~1). 사용자 입력 */
+	otherDividendRate: number | null;
+	/** 비워 두면 null → 기본 3개월 */
+	emergencyMinMonths: number | null;
 	stockDiscount: number | null;
 	stockVol: number | null;
 	satelliteWeight: number | null;
@@ -134,7 +147,11 @@ export function parseGoalForm(raw: GoalFormRaw): { parsed: ParsedGoal; errors: F
 		const c = cell(String(raw[key]));
 		if (c.state === 'empty') return null;
 		const min = opts.min ?? 0;
-		const max = opts.max ?? 1e15;
+		const max = opts.max ?? MAX_AMOUNT_KRW;
+		if (c.state === 'ok' && (c.v > max || (min < 0 && c.v < min))) {
+			errors[key] = '너무 큰 금액이에요(최대 10조 원).';
+			return null;
+		}
 		if (c.state === 'bad' || c.v < min || c.v > max) {
 			errors[key] = min < 0 ? '숫자로 넣어 주세요.' : '0 이상의 숫자로 넣어 주세요.';
 			return null;
@@ -164,7 +181,8 @@ export function parseGoalForm(raw: GoalFormRaw): { parsed: ParsedGoal; errors: F
 	else if (tv.state === 'ok') {
 		const real = raw.targetReal;
 		if (raw.targetKind === 'amount') {
-			if (tv.v > 0 && tv.v <= 1e15) target = { kind: 'amount', amount: tv.v, real };
+			if (tv.v > 0 && tv.v <= MAX_TARGET_KRW) target = { kind: 'amount', amount: tv.v, real };
+			else if (tv.v > MAX_TARGET_KRW) errors.targetValue = '너무 큰 금액이에요(최대 100조 원).';
 			else errors.targetValue = '0보다 큰 금액으로 넣어 주세요.';
 		} else {
 			if (tv.v > -100 && tv.v <= 100000)
@@ -194,6 +212,21 @@ export function parseGoalForm(raw: GoalFormRaw): { parsed: ParsedGoal; errors: F
 		domesticTxTaxRate: pct('txTaxPct', 0, 5)
 	};
 
+	const originRaw = raw.dividendOrigin;
+	const dividendOrigin: DividendOrigin | null =
+		originRaw === 'us' || originRaw === 'other' ? originRaw : null;
+	const otherDividendRate = pct('otherDividendRatePct', 0, 100);
+
+	// 비상금 기준 개월 수: NaN·0·음수·Infinity·너무 큰 값은 거부하고 기본(3개월)을 쓴다
+	let emergencyMinMonths: number | null = null;
+	const em = cell(raw.emergencyMinMonths);
+	if (em.state === 'bad' || (em.state === 'ok' && !isValidEmergencyMinMonths(em.v)))
+		errors.emergencyMinMonths =
+			'0보다 크고 ' +
+			EMERGENCY_MIN_MONTHS_MAX +
+			' 이하인 개월 수로 넣어 주세요. 비우면 3개월로 봐요.';
+	else if (em.state === 'ok') emergencyMinMonths = em.v;
+
 	let sellYears = 1;
 	const sy = cell(raw.sellYears);
 	if (
@@ -203,7 +236,7 @@ export function parseGoalForm(raw: GoalFormRaw): { parsed: ParsedGoal; errors: F
 		errors.sellYears = '1~30 사이의 정수로 넣어 주세요.';
 	else if (sy.state === 'ok') sellYears = sy.v;
 
-	const other = money('otherRealized', { min: -1e15 });
+	const other = money('otherRealized', { min: -MAX_AMOUNT_KRW });
 	const otherFin = money('otherFinancialIncome');
 
 	return {
@@ -218,6 +251,9 @@ export function parseGoalForm(raw: GoalFormRaw): { parsed: ParsedGoal; errors: F
 			volatility,
 			fxChange,
 			dividendYield: dividendYield ?? 0,
+			dividendOrigin,
+			otherDividendRate,
+			emergencyMinMonths,
 			stockDiscount,
 			stockVol,
 			satelliteWeight,

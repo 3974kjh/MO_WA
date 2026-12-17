@@ -113,6 +113,9 @@ export const GOAL_FORM = {
 		fxSpreadRate: '환전 스프레드',
 		fxPreferentialRate: '환율 우대율',
 		sellExchangeFeeRate: '매도 거래소 비용',
-		domesticTxTaxRate: '증권거래세율'
+		domesticTxTaxRate: '증권거래세율',
+		fx_change: '환율 연 변화',
+		dividend_origin: '배당 나라',
+		dividend_tax_rate: '배당 원천징수 세율'
 	}
 } as const;

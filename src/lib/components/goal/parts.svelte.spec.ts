@@ -13,7 +13,7 @@ import VerdictGauge from './VerdictGauge.svelte';
 afterEach(() => {
 	document.body.innerHTML = '';
 });
-const qs = <T extends HTMLElement>(s: string) => document.querySelector<T>(s)!;
+const qs = <T extends Element = HTMLElement>(s: string) => document.querySelector<T>(s)!;
 
 const model: FanModel = {
 	months: 120,

@@ -4,11 +4,11 @@
  * 과거 데이터(G7b return_series)가 아직 없으므로 달성 확률 칸은 '과거 데이터 준비 중'이고, 판정은 분포가 들어오면(returns.ready) 켜진다.
  */
 import { formatWon } from '$lib/format/money';
-import type { CostInputs } from './cost';
+import type { MissingInput } from './cost';
 import { simulateAssumed, sampleMonths, type AssetAssumption, type FanPoint } from './assumption';
 import {
 	computeNet,
-	missingCostInputs,
+	missingNetInputs,
 	TAX_RULES_2026,
 	type AssetClass,
 	type NetPlan,
@@ -106,7 +106,7 @@ export interface GoalView {
 	fanNeed: string | null;
 	strategies: StrategyRow[];
 	waterfall: Extract<NetResult, { status: 'ok' }> | null;
-	costsNeed: (keyof CostInputs)[];
+	costsNeed: MissingInput[];
 	monthlyNeed: { text: string; foot: string } | null;
 	warnings: GoalWarning[];
 }
@@ -225,14 +225,15 @@ export function buildGoalView(args: {
 	const targetDate = p.targetDate as string;
 	const target = p.target as NonNullable<ParsedGoal['target']>;
 
-	// 기대수익률을 원화 기준으로: 달러 자산이면 환율 변화 가정을 얹는다(비면 0%로 보고 알린다).
-	const fxAssumedFlat =
-		assetClass === 'overseas_stock' && p.expectedRate !== null && p.fxChange === null;
+	// 기대수익률을 원화 기준으로: 달러 자산은 환율 연 변화를 사용자가 직접 정해야 한다(비우면 숫자를 만들지 않는다 — 0%도 직접 골라야 한다).
+	const fxChangeMissing = assetClass === 'overseas_stock' && p.fxChange === null;
 	const krwRate =
 		p.expectedRate === null
 			? null
-			: assetClass === 'overseas_stock' && p.fxChange !== null
-				? krwRateFromUsd(p.expectedRate, p.fxChange)
+			: assetClass === 'overseas_stock'
+				? p.fxChange === null
+					? null
+					: krwRateFromUsd(p.expectedRate, p.fxChange)
 				: p.expectedRate;
 
 	const analysis: GoalAnalysis = analyzeGoal({
@@ -262,7 +263,7 @@ export function buildGoalView(args: {
 				horizonMonths: null,
 				fundsNeededWithin3y: p.needsWithin3y,
 				emergency: { cash: p.cash, monthlyExpense: p.monthlyExpense },
-				emergencyMinMonths: EMERGENCY_MIN_MONTHS,
+				emergencyMinMonths: p.emergencyMinMonths ?? EMERGENCY_MIN_MONTHS,
 				fxMissing,
 				inflationMissing
 			})
@@ -270,10 +271,11 @@ export function buildGoalView(args: {
 	}
 
 	const months = analysis.months;
-	const costMissing = missingCostInputs(assetClass, p.costs);
-	const costsComplete = costMissing.length === 0;
-
+	const startMonth = Number(today.slice(5, 7));
 	const planBase = {
+		startMonth,
+		dividendOrigin: p.dividendOrigin,
+		otherDividendRate: p.otherDividendRate,
 		start,
 		monthly,
 		months,
@@ -285,6 +287,8 @@ export function buildGoalView(args: {
 		costs: p.costs,
 		rules: TAX_RULES_2026
 	};
+	const costMissing = missingNetInputs(planBase);
+	const costsComplete = costMissing.length === 0;
 	const netAt = (over: Partial<NetPlan> & { grossAnnualRate: number }): NetResult =>
 		computeNet({ ...planBase, ...over });
 
@@ -364,6 +368,7 @@ export function buildGoalView(args: {
 	const needAssump: string[] = [];
 	if (p.expectedRate === null) needAssump.push('기대 연수익률');
 	if (p.volatility === null) needAssump.push('연 변동성');
+	if (fxChangeMissing) needAssump.push('환율 연 변화');
 	const strategies: StrategyRow[] = [];
 	let fan: FanModel | null = null;
 	let fanNeed: string | null = null;
@@ -522,14 +527,14 @@ export function buildGoalView(args: {
 		horizonMonths: months,
 		fundsNeededWithin3y: p.needsWithin3y,
 		emergency: { cash: p.cash, monthlyExpense: p.monthlyExpense },
-		emergencyMinMonths: EMERGENCY_MIN_MONTHS,
+		emergencyMinMonths: p.emergencyMinMonths ?? EMERGENCY_MIN_MONTHS,
 		unreachable: analysis.unreachable,
 		alreadyMet: analysis.alreadyMet,
 		fxMissing,
 		inflationMissing,
 		costsMissing: !costsComplete,
 		comprehensiveTaxRisk: waterfall?.comprehensiveTaxRisk ?? false,
-		fxAssumedFlat
+		fxChangeMissing
 	});
 
 	return {
@@ -544,7 +549,7 @@ export function buildGoalView(args: {
 		fanNeed,
 		strategies,
 		waterfall,
-		costsNeed: costMissing,
+		costsNeed: fxChangeMissing ? [...costMissing, 'fx_change'] : costMissing,
 		monthlyNeed,
 		warnings
 	};
