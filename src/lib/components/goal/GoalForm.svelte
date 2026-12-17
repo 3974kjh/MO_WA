@@ -402,7 +402,7 @@
 		font-weight: 600;
 	}
 	.sub {
-		margin: 4px 0 0;
+		margin: 12px 0 0;
 		font-size: var(--text-sm);
 		font-weight: 600;
 		color: var(--color-muted);
