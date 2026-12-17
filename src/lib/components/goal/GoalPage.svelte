@@ -9,7 +9,8 @@
 	import Card from '$lib/components/ui/Card.svelte';
 	import ExplainOverlay from '$lib/components/ui/ExplainOverlay.svelte';
 	import { EMPTY_FORM, parseGoalForm, type GoalFormRaw } from '$lib/goal/form';
-	import { EMPTY_RULES, type RulesRaw } from '$lib/goal/rules';
+	import { EMPTY_RULES, parseRules, type RulesRaw } from '$lib/goal/rules';
+	import type { ThesisState } from '$lib/goal/thesis';
 	import {
 		PLAN_MAX_INSTRUMENTS,
 		type PlanDraft,
@@ -26,6 +27,8 @@
 	import type { HistoryRun } from '$lib/goal/sim/engine';
 	import HistorySource from './HistorySource.svelte';
 	import CostWaterfall from './CostWaterfall.svelte';
+	import DropCompare from './DropCompare.svelte';
+	import ThesisCheck from './ThesisCheck.svelte';
 	import FanChart from './FanChart.svelte';
 	import GoalForm from './GoalForm.svelte';
 	import KpiRow from './KpiRow.svelte';
@@ -41,7 +44,8 @@
 		series = { status: 'unavailable' },
 		today = kstDateOf(new Date()),
 		savedPlan = { status: 'unavailable' },
-		planError = null
+		planError = null,
+		thesis = { status: 'unavailable' }
 	}: {
 		holdings?: readonly HoldingChoice[];
 		holdingsError?: string | null;
@@ -50,6 +54,8 @@
 		/** G5 저장된 활성 계획(표가 없으면 unavailable) */
 		savedPlan?: SavedPlanState;
 		planError?: string | null;
+		/** G10 논지 점검 기록 */
+		thesis?: ThesisState;
 	} = $props();
 
 	// G5: 저장된 계획이 있으면 그 입력 그대로(빈 칸은 빈 칸) 시작한다. 처음 한 번만 — 이후 입력은 사용자 것
@@ -117,7 +123,9 @@
 			seriesLoading: loadingKey
 		})
 	);
-	const monthly = $derived(parseGoalForm(committed).parsed.monthly);
+	const parsedForm = $derived(parseGoalForm(committed).parsed);
+	const monthly = $derived(parsedForm.monthly);
+	const parsedRules = $derived(parseRules(rules).rules);
 	/** 계획에 싣는 종목: 대상 → AI 체크 → 나머지 순으로 최대 30개(positions는 바꾸지 않는다) */
 	const draft = $derived<PlanDraft>({
 		title: planTitle,
@@ -188,6 +196,7 @@
 			{draft}
 			{lastResult}
 			onrefill={refill}
+			{today}
 		/>
 	</Card>
 
@@ -281,6 +290,20 @@
 			{/if}
 		</Card>
 	</ExplainOverlay>
+
+	<Card title="급락 때 팔았다면 vs 규칙대로 샀다면">
+		<DropCompare
+			series={merged}
+			preferKey={wantKey}
+			start={parsedForm.start}
+			{monthly}
+			rules={parsedRules}
+		/>
+	</Card>
+
+	<Card title="분기 논지 점검">
+		<ThesisCheck {thesis} />
+	</Card>
 
 	<p class="disclaimer" data-testid="goal-disclaimer">{GOAL_DISCLAIMER}</p>
 </section>

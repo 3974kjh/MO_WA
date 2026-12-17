@@ -7,6 +7,9 @@ import {
 	listReturnSeriesKeys,
 	loadDashboardValuation,
 	getActiveGoalPlan,
+	getGoalPlanHead,
+	insertThesisCheck,
+	listThesisChecks,
 	saveGoalPlan
 } from '$lib/server/repo';
 import { ACTION_FAILED_MESSAGE } from '$lib/server/web/actionErrors';
@@ -21,6 +24,8 @@ import type { HoldingChoice } from '$lib/goal/view';
 import type { GoalSeriesState } from '$lib/goal/sim/plan';
 import { BENCHMARK_SERIES_KEYS, FX_SERIES_KEY, seriesKeyForHolding } from '$lib/goal/returnSeries';
 import { kstDateOf } from '$lib/goal/math';
+import { decidePlanSave, kstToday } from '$lib/goal/lock';
+import { checkThesis, thesisItemFrom, type ThesisState } from '$lib/goal/thesis';
 
 /**
  * G8: 과거 시계열은 표가 있고 행이 있을 때만 값(levels)까지 넘긴다 — 확률·경로 계산은 브라우저 웹 워커가 한다(Workers CPU 10ms).
@@ -70,6 +75,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 	);
 
 	const plan = await loadSavedPlan(repo);
+	const thesis = await loadThesis(repo, plan.state);
 
 	return {
 		title: GOAL_TITLE,
@@ -77,7 +83,10 @@ export const load: PageServerLoad = async ({ locals }) => {
 		holdingsError,
 		returnSeries,
 		savedPlan: plan.state,
-		planError: plan.error
+		planError: plan.error,
+		thesis,
+		// 잠금 판정·표시 기준일(서버 시계, KST) — 화면 시계를 믿지 않는다
+		today: kstToday(Date.now())
 	};
 };
 
@@ -104,9 +113,34 @@ async function loadSavedPlan(
 	}
 }
 
+/** G10: 활성 계획의 최근 논지 점검 4건. 표·권한이 없거나 못 읽으면 unavailable(화면은 '준비 중', 오류 아님) */
+async function loadThesis(
+	repo: ReturnType<typeof forUser>,
+	plan: SavedPlanState
+): Promise<ThesisState> {
+	if (plan.status === 'unavailable') return { status: 'unavailable' };
+	if (plan.status === 'none') return { status: 'none' };
+	try {
+		const r = await listThesisChecks(repo, plan.plan.id, 4);
+		if (r.missing) return { status: 'unavailable' };
+		if (r.error) {
+			publicListError('goal.thesis', r.error, INFO_LOAD_ERROR);
+			return { status: 'unavailable' };
+		}
+		return { status: 'ready', planId: plan.plan.id, items: r.data.map(thesisItemFrom) };
+	} catch (e) {
+		console.error('[goal.thesis] load threw', e instanceof Error ? e.message : String(e));
+		return { status: 'unavailable' };
+	}
+}
+
 const PLAN_BODY_MAX = 65536;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PLAN_NOT_READY = '계획 저장은 아직 준비 중이에요. 계산 결과는 그대로 볼 수 있어요.';
+const CHANGE_NOT_READY =
+	'변경 사유 기록이 아직 준비 중이라 이 변경은 저장할 수 없어요. 이름·계산 가정만 바꾼 저장은 돼요.';
+const THESIS_NOT_READY = '논지 점검 기록은 아직 준비 중이에요.';
+const THESIS_REF_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const PLAN_CONFLICT =
 	'다른 곳에서 계획이 먼저 바뀌었어요. 최신 계획을 불러왔어요. 확인한 뒤 다시 저장해 주세요.';
 
@@ -140,15 +174,57 @@ export const actions: Actions = {
 			(id !== null && typeof version === 'number' && Number.isInteger(version) && version >= 1);
 		if (!draft || !lr.success || !idOk || !verOk)
 			return fail(400, { message: '저장할 계획을 읽지 못했어요.' });
+		const reasonRaw = body.reason ?? null;
+		if (reasonRaw !== null && (typeof reasonRaw !== 'string' || reasonRaw.length > 2000))
+			return fail(400, { message: '저장할 계획을 읽지 못했어요.' });
 		const check = checkPlanDraft(draft, lr.data);
 		if (!check.ok) return fail(400, { message: check.message });
+
+		// G10 분기 잠금(D7): 지금 저장된 계획과 비교해 서버 시계(KST)로 판정한다. 화면이 보낸 판정·날짜는 쓰지 않는다
+		let prev: ReturnType<typeof rowToSaved> | null = null;
+		if (id !== null) {
+			const cur = await getActiveGoalPlan(repo);
+			if (cur.missing) return fail(503, { message: PLAN_NOT_READY });
+			if (cur.error) {
+				publicListError('goal.plans.save', cur.error, ACTION_FAILED_MESSAGE);
+				return fail(500, { message: ACTION_FAILED_MESSAGE });
+			}
+			if (!cur.data || cur.data.id !== id || cur.data.version !== version) {
+				const fresh = await loadSavedPlan(repo);
+				return fail(409, { code: 'CONFLICT', message: PLAN_CONFLICT, savedPlan: fresh.state });
+			}
+			prev = rowToSaved(cur.data);
+		}
+		const decision = decidePlanSave({
+			prev,
+			prevLockedUntil: prev?.lockedUntil ?? null,
+			next: draft,
+			today: kstToday(Date.now()),
+			reason: reasonRaw
+		});
+		if (!decision.ok)
+			return fail(decision.status, {
+				code: decision.code,
+				message: decision.message,
+				lockedUntil: decision.lockedUntil
+			});
 
 		const r = await saveGoalPlan(repo, {
 			id: id as string | null,
 			expectedVersion: version as number | null,
-			columns: check.columns
+			columns: check.columns,
+			change: { kind: decision.kind, reason: decision.reason, lockedUntil: decision.lockedUntil }
 		});
 		if (r.status === 'missing') return fail(503, { message: PLAN_NOT_READY });
+		if (r.status === 'change_not_ready') return fail(503, { message: CHANGE_NOT_READY });
+		if (r.status === 'locked') {
+			const fresh = await loadSavedPlan(repo);
+			return fail(423, {
+				code: 'LOCKED',
+				message: '그 사이 전략 변경이 잠겼어요. 최신 계획을 확인해 주세요.',
+				lockedUntil: fresh.state.status === 'ready' ? fresh.state.plan.lockedUntil : null
+			});
+		}
 		if (r.status === 'error') {
 			publicListError('goal.plans.save', r.error, ACTION_FAILED_MESSAGE);
 			return fail(500, { message: ACTION_FAILED_MESSAGE });
@@ -157,7 +233,76 @@ export const actions: Actions = {
 			const fresh = await loadSavedPlan(repo);
 			return fail(409, { code: 'CONFLICT', message: PLAN_CONFLICT, savedPlan: fresh.state });
 		}
-		return { ok: true, id: r.id, version: r.version, updatedAt: r.updatedAt };
+		return {
+			ok: true,
+			id: r.id,
+			version: r.version,
+			updatedAt: r.updatedAt,
+			lockedUntil: r.lockedUntil,
+			changeKind: decision.kind
+		};
+	},
+
+	/**
+	 * G10 분기 논지 점검(세 질문 + 노트) 1건. 본문 = JSON {planId, answers, note, ref}. ref는 화면이 폼을 열 때 만든 uuid —
+	 * 같은 제출을 다시 보내도(두 번 누름·재시도) client_ref가 같아 1건만 남는다. 기준일은 서버 시계(KST).
+	 */
+	thesisCheck: async ({ request, locals }) => {
+		const user = requireUser(locals.user);
+		const repo = forUser(locals.supabase, user.id);
+		const fd = await request.formData();
+		const raw = fd.get('thesis');
+		const bad = () => fail(400, { message: '점검 내용을 읽지 못했어요.' });
+		if (typeof raw !== 'string' || raw.length === 0 || raw.length > 8192) return bad();
+		let body: Record<string, unknown>;
+		try {
+			const j: unknown = JSON.parse(raw);
+			if (!j || typeof j !== 'object' || Array.isArray(j)) throw new Error('shape');
+			body = j as Record<string, unknown>;
+		} catch {
+			return bad();
+		}
+		const { planId, answers, note, ref } = body;
+		if (typeof planId !== 'string' || !UUID_RE.test(planId)) return bad();
+		if (typeof ref !== 'string' || !THESIS_REF_RE.test(ref)) return bad();
+		if (!answers || typeof answers !== 'object' || Array.isArray(answers)) return bad();
+		if (note !== undefined && note !== null && typeof note !== 'string') return bad();
+		const t = checkThesis(answers as Record<string, string>, (note as string | null) ?? '');
+		if (!t.ok) return fail(400, { message: t.message });
+
+		const head = await getGoalPlanHead(repo, planId);
+		if (head.missing) return fail(503, { message: THESIS_NOT_READY });
+		if (head.error) {
+			publicListError('goal.thesis.save', head.error, ACTION_FAILED_MESSAGE);
+			return fail(500, { message: ACTION_FAILED_MESSAGE });
+		}
+		if (!head.data || head.data.status !== 'active')
+			return fail(409, { message: '점검할 활성 계획이 없어요. 새로고침해 주세요.' });
+		const asOf = kstToday(Date.now());
+		const r = await insertThesisCheck(repo, {
+			plan_id: planId,
+			plan_version: head.data.version,
+			as_of: asOf,
+			result: { ...t.answers, outcome: t.outcome, form_version: 1 },
+			note: t.note,
+			client_ref: 'web:thesis:' + ref
+		});
+		if (r.missing || r.notReady) return fail(503, { message: THESIS_NOT_READY });
+		if (r.error || !r.data) {
+			publicListError('goal.thesis.save', r.error, ACTION_FAILED_MESSAGE);
+			return fail(500, { message: ACTION_FAILED_MESSAGE });
+		}
+		return {
+			ok: true,
+			item: {
+				id: r.data.id,
+				asOf,
+				outcome: t.outcome,
+				answers: t.answers,
+				note: t.note,
+				byBot: false
+			}
+		};
 	}
 };
 

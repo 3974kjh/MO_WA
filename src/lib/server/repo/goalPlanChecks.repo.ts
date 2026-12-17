@@ -92,3 +92,72 @@ export async function insertGoalPlanCheck(
 	if (error) return wrap(null, error);
 	return { data: (data as { id: number } | null) ?? null, error: null, missing: false };
 }
+
+/** G10 화면 논지 점검 결과(서버가 만든 모양만) */
+export interface ThesisCheckWrite {
+	plan_id: string;
+	plan_version: number;
+	as_of: string;
+	result: Record<string, unknown>;
+	note: string | null;
+	client_ref: string;
+}
+
+/**
+ * G10 화면(사용자 세션)이 자기 계획에 논지 점검 1건을 넣는다. kind는 'thesis' 고정, source_bot_id는 보내지 않는다
+ * (사용자에게 그 칸 권한이 없다 — 마이그레이션 20261222090000). 권한이 아직 없으면(42501) notReady.
+ * 23505(같은 client_ref = 같은 제출 재전송)는 이미 남은 행을 돌려준다.
+ */
+export async function insertThesisCheck(
+	repo: RepoClient,
+	row: ThesisCheckWrite
+): Promise<{
+	data: { id: number; created: boolean } | null;
+	error: Error | null;
+	missing: boolean;
+	notReady: boolean;
+}> {
+	const { data, error } = await fromRepo(repo, 'goal_plan_checks')
+		.insert({ ...row, kind: 'thesis' })
+		.select('id')
+		.single();
+	if (!error)
+		return {
+			data: { id: (data as { id: number }).id, created: true },
+			error: null,
+			missing: false,
+			notReady: false
+		};
+	if (isMissingRelationError(error))
+		return { data: null, error: null, missing: true, notReady: false };
+	const code = (error as { code?: string }).code;
+	if (code === '42501') return { data: null, error: null, missing: false, notReady: true };
+	if (code === '23505') {
+		const again = await getGoalPlanCheckByRef(repo, row.client_ref);
+		if (again.data && again.data.kind === 'thesis' && again.data.plan_id === row.plan_id)
+			return {
+				data: { id: again.data.id, created: false },
+				error: null,
+				missing: false,
+				notReady: false
+			};
+	}
+	return { data: null, error: error as Error, missing: false, notReady: false };
+}
+
+/** G10 화면: 한 계획의 최근 논지 점검(as_of·id 내림차순) */
+export async function listThesisChecks(
+	repo: RepoClient,
+	planId: string,
+	limit: number
+): Res<GoalPlanCheckRow[]> {
+	const { data, error } = await withOwnerFilter(
+		fromRepo(repo, 'goal_plan_checks').select(COLS).eq('plan_id', planId).eq('kind', 'thesis'),
+		requireOwnerId(repo)
+	)
+		.order('as_of', { ascending: false })
+		.order('id', { ascending: false })
+		.limit(limit);
+	if (error) return wrap([] as GoalPlanCheckRow[], error);
+	return { data: (data ?? []) as GoalPlanCheckRow[], error: null, missing: false };
+}

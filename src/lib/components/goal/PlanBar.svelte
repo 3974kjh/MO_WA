@@ -13,6 +13,13 @@
 		type SavedPlan,
 		type SavedPlanState
 	} from '$lib/goal/savedPlan';
+	import {
+		CHANGE_REASON_MAX,
+		classifyPlanChange,
+		isLocked,
+		listPlanChanges,
+		nextQuarterStart
+	} from '$lib/goal/lock';
 
 	let {
 		title = $bindable(),
@@ -20,7 +27,8 @@
 		planError = null,
 		draft,
 		lastResult,
-		onrefill
+		onrefill,
+		today
 	}: {
 		title: string;
 		saved: SavedPlanState;
@@ -29,6 +37,8 @@
 		lastResult: Record<string, string>;
 		/** 409 뒤 최신 계획으로 화면을 다시 채운다(없어졌으면 null) */
 		onrefill: (plan: SavedPlan | null) => void;
+		/** 서버가 준 오늘(KST). 잠금 표시용 — 판정은 서버가 다시 한다 */
+		today: string;
 	} = $props();
 
 	type Base = { id: string; version: number; updatedAt: string; lockedUntil: string | null };
@@ -54,8 +64,25 @@
 	const json = $derived(JSON.stringify(draft));
 	const check = $derived(checkPlanDraft(draft, lastResult));
 	const dirty = $derived(json !== savedJson);
+	/** G10: 저장본과 비교한 변경(화면 안내용. 실제 판정·잠금은 서버) */
+	const prevDraft = $derived(base && savedJson ? (JSON.parse(savedJson) as PlanDraft) : null);
+	const kind = $derived(classifyPlanChange(prevDraft, draft));
+	const changes = $derived(prevDraft && dirty ? listPlanChanges(prevDraft, draft) : []);
+	const locked = $derived(isLocked(base?.lockedUntil, today));
+	const needReason = $derived(kind === 'conservative' || kind === 'strategy_change');
+	const blocked = $derived(locked && kind === 'strategy_change');
+	let reason = $state('');
+	const reasonLen = $derived(reason.trim().length);
+	const reasonOk = $derived(reasonLen >= 1 && reasonLen <= CHANGE_REASON_MAX);
+	const DIR_TEXT = { safer: '위험 줄이기', riskier: '전략 변경', neutral: '기록만' } as const;
 	const body = $derived(
-		JSON.stringify({ draft, id: base?.id ?? null, version: base?.version ?? null, lastResult })
+		JSON.stringify({
+			draft,
+			id: base?.id ?? null,
+			version: base?.version ?? null,
+			lastResult,
+			...(needReason ? { reason } : {})
+		})
 	);
 
 	/** 저장 시각(KST). 공용 날짜 모듈을 끌어오면 홈 첫 로드 목록이 커져 여기서 짧게 쓴다 */
@@ -89,22 +116,42 @@
 			const { postPlan } = await import('./planSave');
 			const result = await postPlan(el);
 			if (result.type === 'success') {
-				const d = result.data as { id: string; version: number; updatedAt: string };
+				const d = result.data as {
+					id: string;
+					version: number;
+					updatedAt: string;
+					lockedUntil?: string | null;
+					changeKind?: string;
+				};
 				base = {
 					id: d.id,
 					version: d.version,
 					updatedAt: d.updatedAt,
-					lockedUntil: base?.lockedUntil ?? null
+					lockedUntil: d.lockedUntil ?? null
 				};
 				savedJson = sent;
-				msg = { text: '계획을 저장했어요.', tone: 'ok' };
+				reason = '';
+				msg = {
+					text:
+						d.changeKind === 'strategy_change' && d.lockedUntil
+							? '계획을 저장했어요. 다음 전략 변경은 ' + d.lockedUntil + '(KST)부터 할 수 있어요.'
+							: '계획을 저장했어요.',
+					tone: 'ok'
+				};
 				return;
 			}
 			if (result.type === 'failure') {
 				const d = result.data as
-					| { message?: string; code?: string; savedPlan?: SavedPlanState }
+					| {
+							message?: string;
+							code?: string;
+							savedPlan?: SavedPlanState;
+							lockedUntil?: string | null;
+					  }
 					| undefined;
 				msg = { text: d?.message ?? '저장하지 못했어요.', tone: 'err' };
+				if (d?.code === 'LOCKED' && base && d.lockedUntil)
+					base = { ...base, lockedUntil: d.lockedUntil };
 				if (d?.code === 'CONFLICT' && d.savedPlan) {
 					const s = d.savedPlan;
 					base = fromState(s);
@@ -141,7 +188,7 @@
 		<button
 			type="submit"
 			class="save"
-			disabled={!available || busy || !check.ok || !dirty}
+			disabled={!available || busy || !check.ok || !dirty || blocked || (needReason && !reasonOk)}
 			data-testid="goal-plan-save">{busy ? '저장 중' : base ? '계획 고치기' : '계획 저장'}</button
 		>
 	</div>
@@ -156,7 +203,52 @@
 			아직 저장한 계획이 없어요.
 		{/if}
 	</p>
-	{#if base?.lockedUntil}<p class="status">다음 변경 가능일 {base.lockedUntil}</p>{/if}
+	{#if available && base && locked}
+		<div class="lock" data-testid="goal-plan-lock">
+			<p class="lock-head">다음 전략 변경 가능: {base.lockedUntil} (KST)</p>
+			<p class="lock-sub">
+				그때까지 전략은 잠겨 있어요. 위험을 줄이는 변경(월 적립·추가 매수 줄이기, 상한 낮추기)과
+				이름·비용 같은 기록 수정은 지금도 저장할 수 있어요.
+			</p>
+		</div>
+	{/if}
+	{#if available && changes.length > 0}
+		<div class="changes" data-testid="goal-plan-changes">
+			<p class="kind" data-testid="goal-plan-kind">
+				{#if kind === 'strategy_change'}
+					{blocked
+						? '전략 변경이에요. 잠금 중이라 지금은 저장할 수 없어요.'
+						: '전략 변경이에요. 저장하면 ' + nextQuarterStart(today) + '(KST)까지 전략이 잠겨요.'}
+				{:else if kind === 'conservative'}
+					위험 줄이기예요. 잠금과 상관없이 저장할 수 있어요.
+				{:else}
+					기록 수정이에요. 잠금과 상관없이 저장되고 이유는 필요 없어요.
+				{/if}
+			</p>
+			<ul>
+				{#each changes as c, i (i)}
+					<li>
+						<span class="dir" class:risk={c.dir === 'riskier'}>{DIR_TEXT[c.dir]}</span>{c.label}
+					</li>
+				{/each}
+			</ul>
+		</div>
+	{/if}
+	{#if available && needReason && !blocked}
+		<label class="reason" for="gp-reason">
+			<span>바꾸는 이유 (필수, {CHANGE_REASON_MAX}자까지)</span>
+			<textarea
+				id="gp-reason"
+				class="input"
+				rows="2"
+				maxlength={CHANGE_REASON_MAX}
+				bind:value={reason}
+				aria-required="true"
+				data-testid="goal-plan-reason"
+			></textarea>
+			<small>저장하면 매매일지에 '계획' 기록으로 함께 남아요.</small>
+		</label>
+	{/if}
 	{#if msg}<p
 			class="msg"
 			class:err={msg.tone === 'err'}
@@ -214,6 +306,68 @@
 	}
 	.msg.err {
 		color: var(--color-text);
+	}
+	.lock,
+	.changes {
+		border: 1px solid var(--color-line);
+		border-radius: var(--radius-md);
+		background: var(--color-surface-2);
+		padding: 10px 12px;
+	}
+	.lock-head {
+		margin: 0;
+		font-size: var(--text-sm);
+		font-weight: 700;
+		color: var(--color-text);
+		font-variant-numeric: tabular-nums;
+	}
+	.lock-sub,
+	.kind {
+		margin: 4px 0 0;
+		font-size: var(--text-xs);
+		line-height: 1.5;
+		color: var(--color-muted);
+	}
+	.kind {
+		margin: 0;
+		color: var(--color-text);
+		font-weight: 600;
+	}
+	.changes ul {
+		margin: 6px 0 0;
+		padding: 0;
+		list-style: none;
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+		font-size: var(--text-xs);
+		color: var(--color-muted);
+	}
+	.dir {
+		display: inline-block;
+		min-width: 64px;
+		margin-right: 6px;
+		font-weight: 700;
+		color: var(--color-subtle);
+	}
+	.dir.risk {
+		color: var(--color-accent);
+	}
+	.reason {
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+		font-size: var(--text-xs);
+		font-weight: 600;
+		color: var(--color-text);
+	}
+	.reason textarea {
+		min-height: 44px;
+		resize: vertical;
+	}
+	.reason small {
+		font-weight: 400;
+		color: var(--color-subtle);
 	}
 	@media (prefers-reduced-motion: reduce) {
 		.save {

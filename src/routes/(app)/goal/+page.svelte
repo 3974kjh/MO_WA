@@ -14,4 +14,6 @@
 	series={data.returnSeries}
 	savedPlan={data.savedPlan}
 	planError={data.planError}
+	thesis={data.thesis}
+	today={data.today}
 />

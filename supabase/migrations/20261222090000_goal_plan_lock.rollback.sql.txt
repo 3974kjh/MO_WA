@@ -1,0 +1,52 @@
+-- 롤백: G10 변경 잠금 칸·웹 논지 점검 권한을 되돌리고, 저장 트리거 함수를 G5 본문으로 되돌린다. 다른 표는 건드리지 않는다.
+-- 남는 것(의도): 이미 남은 journal_entries(kind 'plan') 일지 행·goal_plan_revisions의 reason·journal_entry_id·스냅샷,
+--   웹이 넣은 thesis 점검 행은 사용자 기록이라 지우지 않는다. 지우려면 사용자 확인 뒤 따로.
+-- goal_plans.locked_until 값은 G5 칸이라 그대로 둔다(G5 코드는 읽기만).
+-- G6·G5까지 되돌리려면 이 파일 다음에 20261221090000_goal_plan_checks.rollback.sql.txt → 20261220090000_goal_plans.rollback.sql.txt.
+do $$
+begin
+  perform set_config('lock_timeout', '3s', true);
+end
+$$;
+
+drop policy if exists goal_plan_checks_owner_insert_thesis on public.goal_plan_checks;
+revoke insert on public.goal_plan_checks from authenticated;
+
+create or replace function public.goal_plans_before_write()
+returns trigger language plpgsql as $$
+begin
+  if tg_op = 'INSERT' then
+    new.version := 1;
+    new.created_at := now();
+    new.updated_at := now();
+    return new;
+  end if;
+  if new.id is distinct from old.id or new.owner_id is distinct from old.owner_id then
+    raise exception '[R-PERM-02] goal_plans id/owner_id cannot change' using errcode = '42501';
+  end if;
+  new.version := old.version + 1;
+  new.created_at := old.created_at;
+  new.updated_at := now();
+  return new;
+end
+$$;
+
+create or replace function public.goal_plans_after_write()
+returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  insert into public.goal_plan_revisions (owner_id, plan_id, version, snapshot)
+  values (new.owner_id, new.id, new.version, to_jsonb(new) - 'last_result');
+  return null;
+end
+$$;
+revoke all on function public.goal_plans_after_write() from public;
+revoke all on function public.goal_plans_before_write() from public;
+revoke execute on function public.goal_plans_before_write() from anon, authenticated, service_role;
+revoke execute on function public.goal_plans_after_write() from anon, authenticated, service_role;
+
+alter table public.goal_plans drop constraint if exists goal_plans_change_reason_needed;
+alter table public.goal_plans drop constraint if exists goal_plans_change_reason;
+alter table public.goal_plans drop constraint if exists goal_plans_change_kind;
+alter table public.goal_plans drop column if exists change_version;
+alter table public.goal_plans drop column if exists change_reason;
+alter table public.goal_plans drop column if exists change_kind;

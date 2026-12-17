@@ -9,7 +9,9 @@ import { bindRepoDb } from './db';
 import {
 	getGoalPlanCheckByRef,
 	insertGoalPlanCheck,
-	listRecentGoalPlanChecks
+	insertThesisCheck,
+	listRecentGoalPlanChecks,
+	listThesisChecks
 } from './goalPlanChecks.repo';
 import { getGoalPlanHead, listGoalPlansForRead } from './goalPlans.repo';
 
@@ -170,5 +172,66 @@ describe('goal_plans 읽기(봇 경로)', () => {
 			(await getGoalPlanHead(fake(() => ({ status: 200, body: [] })).repo, P1)).data
 		).toBeNull();
 		expect((await getGoalPlanHead(fake(() => MISSING).repo, P1)).missing).toBe(true);
+	});
+});
+
+describe('G10 화면 논지 점검', () => {
+	const row = {
+		plan_id: P1,
+		plan_version: 3,
+		as_of: '2026-12-18',
+		result: { core: 'yes', finance: 'yes', premise: 'yes', outcome: 'keep' },
+		note: null,
+		client_ref: 'web:thesis:abc'
+	};
+	it('insertThesisCheck: POST 하나, kind thesis 고정, owner 도장, source_bot_id는 보내지 않는다', async () => {
+		const f = fake(() => ({ status: 201, body: { id: 9 } }));
+		const r = await insertThesisCheck(f.repo, row);
+		expect(r).toEqual({
+			data: { id: 9, created: true },
+			error: null,
+			missing: false,
+			notReady: false
+		});
+		expect(f.requests).toHaveLength(1);
+		expect(f.requests[0].method).toBe('POST');
+		expect(f.requests[0].body).toMatchObject({
+			kind: 'thesis',
+			owner_id: OWNER,
+			client_ref: 'web:thesis:abc'
+		});
+		expect(f.requests[0].body).not.toHaveProperty('source_bot_id');
+	});
+	it('권한 없음(42501, G10 전) = notReady, 표 없음 = missing, 같은 ref(23505) = 이미 남은 행', async () => {
+		expect(
+			(
+				await insertThesisCheck(
+					fake(() => ({ status: 403, body: { code: '42501', message: 'denied' } })).repo,
+					row
+				)
+			).notReady
+		).toBe(true);
+		expect((await insertThesisCheck(fake(() => MISSING).repo, row)).missing).toBe(true);
+		const dup = fake((m) =>
+			m === 'POST'
+				? { status: 409, body: { code: '23505', message: 'dup' } }
+				: {
+						status: 200,
+						body: [{ id: 7, kind: 'thesis', plan_id: P1, client_ref: 'web:thesis:abc' }]
+					}
+		);
+		expect((await insertThesisCheck(dup.repo, row)).data).toEqual({ id: 7, created: false });
+		expect(dup.requests.filter((q) => q.method === 'POST')).toHaveLength(1);
+	});
+	it('listThesisChecks: 계획·kind thesis·owner 조건, 최신순 N건', async () => {
+		const f = fake(() => ({ status: 200, body: [] }));
+		await listThesisChecks(f.repo, P1, 4);
+		const q = f.requests[0];
+		expect(q.params.get('plan_id')).toBe('eq.' + P1);
+		expect(q.params.get('kind')).toBe('eq.thesis');
+		expect(q.params.get('owner_id')).toBe('eq.' + OWNER);
+		expect(q.params.get('limit')).toBe('4');
+		expect(q.params.get('order')).toBe('as_of.desc,id.desc');
+		expect((await listThesisChecks(fake(() => MISSING).repo, P1, 4)).missing).toBe(true);
 	});
 });

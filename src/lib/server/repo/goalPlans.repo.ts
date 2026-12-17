@@ -42,45 +42,100 @@ export async function getActiveGoalPlan(
 }
 
 export type SaveGoalPlanResult =
-	| { status: 'saved'; id: string; version: number; updatedAt: string }
+	| { status: 'saved'; id: string; version: number; updatedAt: string; lockedUntil: string | null }
 	| { status: 'conflict' }
 	| { status: 'missing' }
+	/** G10 칸(change_*)이 아직 없다(마이그레이션 20261222090000 전) — 사유를 남겨야 하는 변경은 저장하지 않는다 */
+	| { status: 'change_not_ready' }
+	/** DB 잠금 안전망이 거부(그 사이 잠김) */
+	| { status: 'locked' }
 	| { status: 'error'; error: Error };
+
+/** G10 이번 저장의 변경(앱 판정, src/lib/goal/lock.ts). version = 이 저장이 만드는 버전 */
+export interface GoalPlanChange {
+	kind: 'initial' | 'metadata_only' | 'conservative' | 'strategy_change';
+	reason: string | null;
+	lockedUntil: string | null;
+}
+
+/** 칸이 아직 없을 때(PostgREST PGRST204 / Postgres 42703) */
+function isMissingColumnError(error: unknown): boolean {
+	const code = (error as { code?: string } | null)?.code;
+	return code === 'PGRST204' || code === '42703';
+}
 
 /**
  * id = null → 새 계획(활성 계획이 이미 있으면 conflict). id + expectedVersion → 그 버전일 때만 바꾼다.
  */
 export async function saveGoalPlan(
 	repo: RepoClient,
-	input: { id: string | null; expectedVersion: number | null; columns: PlanColumns }
+	input: {
+		id: string | null;
+		expectedVersion: number | null;
+		columns: PlanColumns;
+		/** G10. 없으면 G5처럼(변경 칸 없이) 저장 */
+		change?: GoalPlanChange;
+	}
 ): Promise<SaveGoalPlanResult> {
 	const owner = requireOwnerId(repo);
 	const done = (data: unknown): SaveGoalPlanResult => {
-		const row = ((data ?? []) as Array<{ id: string; version: number; updated_at: string }>)[0];
+		const row = (
+			(data ?? []) as Array<{
+				id: string;
+				version: number;
+				updated_at: string;
+				locked_until?: string | null;
+			}>
+		)[0];
 		return row
-			? { status: 'saved', id: row.id, version: row.version, updatedAt: row.updated_at }
+			? {
+					status: 'saved',
+					id: row.id,
+					version: row.version,
+					updatedAt: row.updated_at,
+					lockedUntil: row.locked_until ?? null
+				}
 			: { status: 'conflict' };
 	};
 	const fail = (error: unknown): SaveGoalPlanResult => {
 		if (isMissingRelationError(error)) return { status: 'missing' };
+		const e = error as { code?: string; message?: string };
 		// 그 사이 다른 탭이 새 활성 계획을 만들었다(부분 고유 색인)
-		if ((error as { code?: string }).code === '23505') return { status: 'conflict' };
+		if (e.code === '23505') return { status: 'conflict' };
+		if (e.code === '42501' && String(e.message ?? '').includes('[R-GOAL-LOCK]'))
+			return { status: 'locked' };
 		return { status: 'error', error: error as Error };
 	};
-	if (input.id === null) {
-		const { data, error } = await fromRepo(repo, 'goal_plans')
-			.insert(input.columns as never)
-			.select('id, version, updated_at');
-		return error ? fail(error) : done(data);
+	if (input.id !== null && input.expectedVersion === null) return { status: 'conflict' };
+	const nextVersion = input.id === null ? 1 : (input.expectedVersion as number) + 1;
+	const changeCols = input.change
+		? {
+				change_kind: input.change.kind,
+				change_reason: input.change.reason,
+				change_version: nextVersion,
+				locked_until: input.change.lockedUntil
+			}
+		: {};
+	const run = async (payload: Record<string, unknown>) => {
+		if (input.id === null)
+			return fromRepo(repo, 'goal_plans')
+				.insert(payload as never)
+				.select('id, version, updated_at, locked_until');
+		let q = fromRepo(repo, 'goal_plans')
+			.update(payload as never)
+			.eq('id', input.id)
+			.eq('version', input.expectedVersion)
+			.eq('status', 'active');
+		q = withOwnerFilter(q, owner);
+		return q.select('id, version, updated_at, locked_until');
+	};
+	let { data, error } = await run({ ...input.columns, ...changeCols });
+	if (error && input.change && isMissingColumnError(error)) {
+		// G10 칸이 아직 없다: 사유를 남길 필요 없는 저장만 G5처럼 다시 보낸다(첫 요청은 통째로 실패했으므로 안전)
+		if (input.change.kind === 'conservative' || input.change.kind === 'strategy_change')
+			return { status: 'change_not_ready' };
+		({ data, error } = await run({ ...input.columns }));
 	}
-	if (input.expectedVersion === null) return { status: 'conflict' };
-	let q = fromRepo(repo, 'goal_plans')
-		.update(input.columns as never)
-		.eq('id', input.id)
-		.eq('version', input.expectedVersion)
-		.eq('status', 'active');
-	q = withOwnerFilter(q, owner);
-	const { data, error } = await q.select('id, version, updated_at');
 	return error ? fail(error) : done(data);
 }
 

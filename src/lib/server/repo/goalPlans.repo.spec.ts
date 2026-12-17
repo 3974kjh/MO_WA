@@ -74,7 +74,8 @@ describe('saveGoalPlan', () => {
 			status: 'saved',
 			id: PID,
 			version: 1,
-			updatedAt: '2026-12-18T01:00:00+00:00'
+			updatedAt: '2026-12-18T01:00:00+00:00',
+			lockedUntil: null
 		});
 		expect(f.requests[0].method).toBe('POST');
 		expect(f.requests[0].body).toMatchObject({ owner_id: OWNER, title: 't' });
@@ -129,6 +130,83 @@ describe('saveGoalPlan', () => {
 			status: 'conflict'
 		});
 		expect(none.requests).toHaveLength(0);
+	});
+	it('G10 변경 칸: change_kind·사유·change_version(=읽은 버전+1)·locked_until을 함께 보낸다', async () => {
+		const f = fake(() => ({
+			status: 200,
+			body: [{ id: PID, version: 4, updated_at: 'u', locked_until: '2027-01-01' }]
+		}));
+		const r = await saveGoalPlan(f.repo, {
+			id: PID,
+			expectedVersion: 3,
+			columns: cols,
+			change: { kind: 'strategy_change', reason: '보너스', lockedUntil: '2027-01-01' }
+		});
+		expect(r).toMatchObject({ status: 'saved', version: 4, lockedUntil: '2027-01-01' });
+		expect(f.requests[0].body).toMatchObject({
+			change_kind: 'strategy_change',
+			change_reason: '보너스',
+			change_version: 4,
+			locked_until: '2027-01-01'
+		});
+		const n = fake(() => ({ status: 201, body: [{ id: PID, version: 1, updated_at: 'u' }] }));
+		await saveGoalPlan(n.repo, {
+			id: null,
+			expectedVersion: null,
+			columns: cols,
+			change: { kind: 'initial', reason: null, lockedUntil: null }
+		});
+		expect(n.requests[0].body).toMatchObject({ change_kind: 'initial', change_version: 1 });
+	});
+	it('G10 칸이 아직 없으면: 이름·가정 저장은 G5처럼 다시 보내고, 사유가 필요한 변경은 change_not_ready(두 번째 요청 없음)', async () => {
+		const noCol = {
+			status: 400,
+			body: { code: 'PGRST204', message: "Could not find the 'change_kind' column" }
+		};
+		let calls = 0;
+		const f = fake(() => {
+			calls++;
+			return calls === 1
+				? noCol
+				: { status: 200, body: [{ id: PID, version: 4, updated_at: 'u' }] };
+		});
+		const r = await saveGoalPlan(f.repo, {
+			id: PID,
+			expectedVersion: 3,
+			columns: cols,
+			change: { kind: 'metadata_only', reason: null, lockedUntil: null }
+		});
+		expect(r).toMatchObject({ status: 'saved', version: 4 });
+		expect(f.requests).toHaveLength(2);
+		expect(f.requests[1].body).not.toHaveProperty('change_kind');
+		expect(f.requests[1].body).not.toHaveProperty('locked_until');
+		const g = fake(() => noCol);
+		expect(
+			await saveGoalPlan(g.repo, {
+				id: PID,
+				expectedVersion: 3,
+				columns: cols,
+				change: { kind: 'conservative', reason: '줄임', lockedUntil: null }
+			})
+		).toEqual({ status: 'change_not_ready' });
+		expect(g.requests).toHaveLength(1);
+	});
+	it('DB 잠금 안전망 거부(42501 [R-GOAL-LOCK]) = locked', async () => {
+		const f = fake(() => ({
+			status: 403,
+			body: {
+				code: '42501',
+				message: '[R-GOAL-LOCK] strategy changes are locked until 2027-01-01 (KST)'
+			}
+		}));
+		expect(
+			await saveGoalPlan(f.repo, {
+				id: PID,
+				expectedVersion: 3,
+				columns: cols,
+				change: { kind: 'strategy_change', reason: 'x', lockedUntil: '2027-01-01' }
+			})
+		).toEqual({ status: 'locked' });
 	});
 	it('DELETE 요청을 만들지 않는다', async () => {
 		const f = fake(() => ({ status: 200, body: [] }));

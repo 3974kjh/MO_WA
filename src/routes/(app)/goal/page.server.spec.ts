@@ -7,7 +7,10 @@ const repo = vi.hoisted(() => ({
 	listReturnSeries: vi.fn(),
 	listReturnSeriesKeys: vi.fn(),
 	getActiveGoalPlan: vi.fn(),
-	saveGoalPlan: vi.fn()
+	saveGoalPlan: vi.fn(),
+	getGoalPlanHead: vi.fn(),
+	insertThesisCheck: vi.fn(),
+	listThesisChecks: vi.fn()
 }));
 vi.mock('$lib/server/repo', () => repo);
 
@@ -56,6 +59,8 @@ beforeEach(() => {
 	repo.getActiveGoalPlan.mockReset();
 	repo.getActiveGoalPlan.mockResolvedValue({ data: null, error: null, missing: true });
 	repo.saveGoalPlan.mockReset();
+	repo.listThesisChecks.mockReset();
+	repo.listThesisChecks.mockResolvedValue({ data: [], error: null, missing: true });
 });
 
 describe('/goal load (G4)', () => {
@@ -312,9 +317,12 @@ describe('/goal load — 과거 시계열(G7b·G8), 표가 없어도 안전', ()
 		repo.listReturnSeries.mockResolvedValue({ data: [series()], error: null, missing: false });
 		const b = await run({ id: 'u1' });
 		expect(b.holdings).toEqual(a.holdings);
+		// 쓰기 함수는 저장 액션 전용(G5 saveGoalPlan·G10 insertThesisCheck) — 읽기(load)에서는 부르지 않는다
 		expect(
-			Object.keys(repo).filter((k) => /^(insert|update|upsert|delete|archive)/.test(k))
-		).toEqual([]);
+			Object.keys(repo).filter((k) => /^(insert|update|upsert|delete|archive|save)/.test(k))
+		).toEqual(['saveGoalPlan', 'insertThesisCheck']);
+		expect(repo.saveGoalPlan).not.toHaveBeenCalled();
+		expect(repo.insertThesisCheck).not.toHaveBeenCalled();
 	});
 });
 
@@ -467,7 +475,8 @@ describe('/goal ?/savePlan (G5)', () => {
 			status: 'saved',
 			id: PID,
 			version: 1,
-			updatedAt: '2026-12-18T01:00:00+00:00'
+			updatedAt: '2026-12-18T01:00:00+00:00',
+			lockedUntil: null
 		});
 		const r = await post({
 			draft: goodDraft(),
@@ -475,7 +484,14 @@ describe('/goal ?/savePlan (G5)', () => {
 			version: null,
 			lastResult: { required: '연 7.2%', asOf: '2026-12-18' }
 		});
-		expect(r).toEqual({ ok: true, id: PID, version: 1, updatedAt: '2026-12-18T01:00:00+00:00' });
+		expect(r).toEqual({
+			ok: true,
+			id: PID,
+			version: 1,
+			updatedAt: '2026-12-18T01:00:00+00:00',
+			lockedUntil: null,
+			changeKind: 'initial'
+		});
 		const arg = repo.saveGoalPlan.mock.calls[0][1] as {
 			id: string | null;
 			expectedVersion: number | null;
@@ -513,6 +529,25 @@ describe('/goal ?/savePlan (G5)', () => {
 		};
 		expect(r.status).toBe(409);
 		expect(r.data.code).toBe('CONFLICT');
+		expect(r.data.savedPlan.plan.version).toBe(4);
+		// G10: 저장 전에 지금 계획을 읽어 버전이 다르면 바로 409(옛 버전 기준으로 잠금을 판정하지 않는다)
+		expect(repo.saveGoalPlan).not.toHaveBeenCalled();
+	});
+	it('409: 읽은 뒤 저장 사이에 바뀌어도(0행) 최신 계획을 돌려준다', async () => {
+		repo.saveGoalPlan.mockResolvedValue({ status: 'conflict' });
+		repo.getActiveGoalPlan
+			.mockResolvedValueOnce({ data: planRow({ version: 3 }), error: null, missing: false })
+			.mockResolvedValue({ data: planRow({ version: 4 }), error: null, missing: false });
+		const r = (await post({
+			draft: goodDraft(),
+			id: PID,
+			version: 3,
+			reason: '목표 다시 정함'
+		})) as {
+			status: number;
+			data: { code: string; savedPlan: { status: string; plan: { version: number } } };
+		};
+		expect(r.status).toBe(409);
 		expect(r.data.savedPlan.plan.version).toBe(4);
 		expect(repo.saveGoalPlan.mock.calls[0][1]).toMatchObject({ id: PID, expectedVersion: 3 });
 	});
