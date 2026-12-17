@@ -118,6 +118,62 @@ describe('parseGoalForm — 새 칸(배당 나라·세율·비상금 기준)과 
 			expect(errors.emergencyMinMonths).not.toContain('임시');
 		}
 	);
+	it.each(['0,5', '1,5', '０,５'])(
+		'% 칸의 쉼표 "%s"는 10배로 읽지 않고 오류를 낸다(L-1)',
+		(bad) => {
+			const { parsed, errors } = parseGoalForm(
+				f({
+					buyFeePct: bad,
+					expectedRatePct: bad,
+					volatilityPct: bad,
+					targetKind: 'annualReturn',
+					targetValue: bad
+				})
+			);
+			expect(parsed.costs.buyFeeRate).toBeNull();
+			expect(parsed.expectedRate).toBeNull();
+			expect(parsed.volatility).toBeNull();
+			expect(parsed.target).toBeNull();
+			for (const k of ['buyFeePct', 'expectedRatePct', 'volatilityPct', 'targetValue'] as const)
+				expect(errors[k]).toContain('점(.)');
+		}
+	);
+	it('개월·년 칸도 쉼표를 지우지 않는다(비상금 "0,5" → 5개월이 되지 않음, 판매 "1,5" → 15년이 되지 않음)', () => {
+		const { parsed, errors } = parseGoalForm(f({ emergencyMinMonths: '0,5', sellYears: '1,5' }));
+		expect(parsed.emergencyMinMonths).toBeNull();
+		expect(parsed.sellYears).toBe(1);
+		expect(errors.emergencyMinMonths).toBeDefined();
+		expect(errors.sellYears).toBeDefined();
+	});
+	it('% 칸의 점(0.5)·퍼센트 기호(0.5%)는 그대로 읽고, 금액 칸의 천 단위 쉼표는 계속 허용한다', () => {
+		const { parsed, errors } = parseGoalForm(
+			f({ buyFeePct: '0.5', sellFeePct: '0.5%', start: '1,000,000' })
+		);
+		expect(errors).toEqual({});
+		expect(parsed.costs.buyFeeRate).toBeCloseTo(0.005, 12);
+		expect(parsed.costs.sellFeeRate).toBeCloseTo(0.005, 12);
+		expect(parsed.start).toBe(1_000_000);
+	});
+	it.each(['1억', '5천만', '2억 5천만원', '3만'])(
+		'한글 단위 "%s"는 거절하고, 오류가 단위를 못 쓴다고 알려 준다(L-2)',
+		(bad) => {
+			const { parsed, errors } = parseGoalForm(f({ start: bad, monthly: bad, targetValue: bad }));
+			expect(parsed.start).toBeNull();
+			expect(parsed.monthly).toBeNull();
+			expect(parsed.target).toBeNull();
+			for (const k of ['start', 'monthly', 'targetValue'] as const) {
+				expect(errors[k]).toContain('한글 단위');
+				expect(errors[k]).toContain('숫자만');
+			}
+			expect(parseGoalForm(f({ expectedRatePct: bad })).errors.expectedRatePct).toContain(
+				'한글 단위'
+			);
+		}
+	);
+	it('단위 글자가 없는 잘못된 값은 기존 안내를 그대로 쓴다', () => {
+		const { errors } = parseGoalForm(f({ start: 'abc' }));
+		expect(errors.start).toBe('0 이상의 숫자로 넣어 주세요.');
+	});
 	it('금액 상한: 10조원까지, 넘으면 "너무 큰 금액" 오류 / 목표는 100조원', () => {
 		expect(parseGoalForm(f({ start: '10000000000000' })).parsed.start).toBe(10_000_000_000_000);
 		const big = parseGoalForm(f({ start: '10000000000001', monthly: '99999999999999999' }));

@@ -412,3 +412,95 @@ describe('buildGoalView — 배당 세율(L-1)·비상금 기준(L-2)·금액 �
 		);
 	});
 });
+
+describe('buildGoalView — 세후·손에 남는 돈은 화면의 중간 경로에서 계산한다(M-1)', () => {
+	const rel = (a: number, b: number) => Math.abs(a - b) / Math.max(1, Math.abs(b));
+	const SAT = { stockDiscountPct: '2', stockVolPct: '40', satelliteWeightPct: '20' };
+	const scenario = (o: Partial<GoalFormRaw>) =>
+		view({
+			targetDate: '2031-12-18',
+			targetKind: 'amount',
+			targetValue: '200000000',
+			start: '50000000',
+			monthly: '1000000',
+			assetClass: 'domestic_stock',
+			...COSTS,
+			expectedRatePct: '7',
+			volatilityPct: '15',
+			lossLimitPct: '50',
+			...SAT,
+			...o
+		});
+
+	it('리뷰 재현(기대 7%·변동성 15%·5년): 세후가 중간 경로보다 크지 않고, 손에 남는 돈은 적립식 중간 경로에서 시작', () => {
+		const v = scenario({});
+		const [lump, dca, core] = v.strategies;
+		for (const s of [lump, dca, core]) {
+			expect(s.netFinal).not.toBeNull();
+			expect(s.netFinal!).toBeLessThanOrEqual(s.medianFinal!);
+		}
+		const w = v.waterfall!;
+		expect(w.status).toBe('ok');
+		// 첫 줄(세전 평가금액) = 표의 적립식 '중간 경로' = 화면에 보이는 글자까지 같다
+		expect(rel(w.grossEnd, dca.medianFinal!)).toBeLessThan(1e-6);
+		expect(krwText(w.waterfall[0].amount)).toBe(krwText(dca.medianFinal!));
+		expect(w.waterfall[0].amount).toBe(w.grossEnd);
+		// 끝 줄 = 표의 세후
+		expect(rel(w.netEnd, dca.netFinal!)).toBeLessThan(1e-9);
+	});
+
+	it('비용·세금이 0 이상이면 세후 ≤ 중간 경로(국내·해외, 여러 기대수익률·변동성·기간)', () => {
+		const OVERSEAS = {
+			assetClass: 'overseas_stock' as const,
+			fxChangePct: '0',
+			fxSpreadPct: '0.1',
+			fxPrefPct: '90',
+			sellExchangePct: '0.003'
+		};
+		let checked = 0;
+		for (const base of [
+			{},
+			OVERSEAS,
+			{ ...OVERSEAS, dividendYieldPct: '2', dividendOrigin: 'us' as const }
+		])
+			for (const er of ['-5', '3', '7', '15'])
+				for (const vol of ['5', '15', '30'])
+					for (const years of ['2028-12-18', '2031-12-18', '2046-12-18']) {
+						const v = scenario({
+							...base,
+							expectedRatePct: er,
+							volatilityPct: vol,
+							targetDate: years
+						});
+						expect(v.costsNeed).toEqual([]);
+						for (const s of v.strategies) {
+							if (s.netFinal === null) continue;
+							expect(s.netFinal).toBeLessThanOrEqual(s.medianFinal! * (1 + 1e-9));
+							checked++;
+						}
+						const w = v.waterfall;
+						if (w && w.status === 'ok') {
+							expect(rel(w.grossEnd, v.strategies[1].medianFinal!)).toBeLessThan(1e-6);
+							expect(w.netEnd).toBeLessThanOrEqual(w.grossEnd * (1 + 1e-9));
+						}
+					}
+		expect(checked).toBeGreaterThan(100);
+	});
+
+	it('비용·세금을 모두 0으로 넣으면 세후 = 중간 경로(같은 경로에서 계산한다는 증거)', () => {
+		const v = scenario({ buyFeePct: '0', sellFeePct: '0', txTaxPct: '0' });
+		for (const s of v.strategies) {
+			expect(s.netFinal).not.toBeNull();
+			expect(rel(s.netFinal!, s.medianFinal!)).toBeLessThan(1e-6);
+		}
+		expect(rel(v.waterfall!.netEnd, v.strategies[1].medianFinal!)).toBeLessThan(1e-6);
+	});
+
+	it('변동성이 커질수록(중간 경로가 낮아질수록) 세후도 같이 내려간다', () => {
+		const lo = scenario({ volatilityPct: '5' });
+		const hi = scenario({ volatilityPct: '30' });
+		expect(hi.strategies[1].medianFinal!).toBeLessThan(lo.strategies[1].medianFinal!);
+		expect(hi.strategies[1].netFinal!).toBeLessThan(lo.strategies[1].netFinal!);
+		expect(hi.waterfall!.grossEnd).toBeLessThan(lo.waterfall!.grossEnd);
+	});
+});

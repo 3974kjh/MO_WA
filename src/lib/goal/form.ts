@@ -119,14 +119,29 @@ export interface ParsedGoal {
 	monthlyExpense: number | null;
 }
 
-type Cell = { state: 'empty' } | { state: 'bad' } | { state: 'ok'; v: number };
+type BadWhy = 'comma' | 'unit' | 'other';
+type Cell = { state: 'empty' } | { state: 'bad'; why: BadWhy } | { state: 'ok'; v: number };
 
-function cell(s: string): Cell {
+const UNIT_CHARS = /[천백만억조]/;
+
+/**
+ * 한 칸 읽기. noComma(%·개월·년 칸): 쉼표를 지우지 않고 거절한다 — "0,5"를 "05"(10배)로 조용히 읽지 않는다(L-1).
+ * 금액 칸은 천 단위 쉼표(1,000,000)를 허용한다.
+ */
+function cell(s: string, noComma = false): Cell {
+	if (noComma && /[,，]/.test(s)) return { state: 'bad', why: 'comma' };
 	const t = s.replace(/[,\s원%]/g, '').replace(/[−–]/g, '-');
 	if (t === '') return { state: 'empty' };
-	if (!/^[+-]?(\d+\.?\d*|\.\d+)$/.test(t)) return { state: 'bad' };
+	const why: BadWhy = UNIT_CHARS.test(s) ? 'unit' : 'other';
+	if (!/^[+-]?(\d+\.?\d*|\.\d+)$/.test(t)) return { state: 'bad', why };
 	const v = Number(t);
-	return Number.isFinite(v) ? { state: 'ok', v } : { state: 'bad' };
+	return Number.isFinite(v) ? { state: 'ok', v } : { state: 'bad', why };
+}
+
+const COMMA_MSG = '소수점은 쉼표(,)가 아니라 점(.)으로 넣어 주세요(예: 0.5).';
+/** "억·천만" 같은 한글 단위는 읽지 않는다(L-2). 숫자만 받는다는 걸 알려 준다 */
+function unitMsg(example: string): string {
+	return '“억”·“천만” 같은 한글 단위는 쓸 수 없어요. 숫자만 넣어 주세요(예: ' + example + ').';
 }
 
 export const FIELD_LABEL: Partial<Record<FieldKey, string>> = {
@@ -152,7 +167,16 @@ export function parseGoalForm(raw: GoalFormRaw): { parsed: ParsedGoal; errors: F
 			errors[key] = '너무 큰 금액이에요(최대 10조 원).';
 			return null;
 		}
-		if (c.state === 'bad' || c.v < min || c.v > max) {
+		if (c.state === 'bad') {
+			errors[key] =
+				c.why === 'unit'
+					? unitMsg('100000000')
+					: min < 0
+						? '숫자로 넣어 주세요.'
+						: '0 이상의 숫자로 넣어 주세요.';
+			return null;
+		}
+		if (c.v < min || c.v > max) {
 			errors[key] = min < 0 ? '숫자로 넣어 주세요.' : '0 이상의 숫자로 넣어 주세요.';
 			return null;
 		}
@@ -160,8 +184,16 @@ export function parseGoalForm(raw: GoalFormRaw): { parsed: ParsedGoal; errors: F
 	}
 	/** % 입력 → 소수 */
 	function pct(key: FieldKey, min: number, max: number): number | null {
-		const c = cell(String(raw[key]));
+		const c = cell(String(raw[key]), true);
 		if (c.state === 'empty') return null;
+		if (c.state === 'bad' && c.why === 'comma') {
+			errors[key] = COMMA_MSG;
+			return null;
+		}
+		if (c.state === 'bad' && c.why === 'unit') {
+			errors[key] = unitMsg('0.5');
+			return null;
+		}
 		if (c.state === 'bad' || c.v < min || c.v > max) {
 			errors[key] = min + '~' + max + ' 사이의 숫자(%)로 넣어 주세요.';
 			return null;
@@ -176,8 +208,14 @@ export function parseGoalForm(raw: GoalFormRaw): { parsed: ParsedGoal; errors: F
 	}
 
 	let target: GoalTarget | null = null;
-	const tv = cell(raw.targetValue);
-	if (tv.state === 'bad') errors.targetValue = '숫자로 넣어 주세요.';
+	const tv = cell(raw.targetValue, raw.targetKind !== 'amount');
+	if (tv.state === 'bad')
+		errors.targetValue =
+			tv.why === 'comma'
+				? COMMA_MSG
+				: tv.why === 'unit'
+					? unitMsg(raw.targetKind === 'amount' ? '200000000' : '7')
+					: '숫자로 넣어 주세요.';
 	else if (tv.state === 'ok') {
 		const real = raw.targetReal;
 		if (raw.targetKind === 'amount') {
@@ -219,7 +257,7 @@ export function parseGoalForm(raw: GoalFormRaw): { parsed: ParsedGoal; errors: F
 
 	// 비상금 기준 개월 수: NaN·0·음수·Infinity·너무 큰 값은 거부하고 기본(3개월)을 쓴다
 	let emergencyMinMonths: number | null = null;
-	const em = cell(raw.emergencyMinMonths);
+	const em = cell(raw.emergencyMinMonths, true);
 	if (em.state === 'bad' || (em.state === 'ok' && !isValidEmergencyMinMonths(em.v)))
 		errors.emergencyMinMonths =
 			'0보다 크고 ' +
@@ -228,7 +266,7 @@ export function parseGoalForm(raw: GoalFormRaw): { parsed: ParsedGoal; errors: F
 	else if (em.state === 'ok') emergencyMinMonths = em.v;
 
 	let sellYears = 1;
-	const sy = cell(raw.sellYears);
+	const sy = cell(raw.sellYears, true);
 	if (
 		sy.state === 'bad' ||
 		(sy.state === 'ok' && !(Number.isInteger(sy.v) && sy.v >= 1 && sy.v <= 30))

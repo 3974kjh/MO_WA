@@ -132,7 +132,8 @@ describe('GoalPage 입력 → 결과 (G4)', () => {
 			...document.querySelectorAll<HTMLButtonElement>('[data-testid="goal-fill"] button')
 		];
 		expect(buttons()).toHaveLength(1);
-		expect(buttons()[0].textContent).toContain('800만 원');
+		expect(buttons()[0].textContent).toContain('800만 원으로 채우기'); // N-1: '원로'가 아니라 '원으로'
+		expect(buttons()[0].textContent).not.toContain('원로');
 		expect(document.querySelector('[data-testid="goal-fill"]')!.textContent).toContain(
 			'1개 종목은 합계에서 뺐어요'
 		);
@@ -145,6 +146,7 @@ describe('GoalPage 입력 → 결과 (G4)', () => {
 		sel.dispatchEvent(new Event('change', { bubbles: true }));
 		await vi.waitFor(() => expect(buttons()).toHaveLength(2));
 		expect(buttons()[1].textContent).toContain('알파벳');
+		expect(buttons()[1].textContent).toContain('원으로 채우기');
 		buttons()[1].click();
 		await vi.waitFor(() => expect(q('start').value).toBe('5000000'));
 	});
