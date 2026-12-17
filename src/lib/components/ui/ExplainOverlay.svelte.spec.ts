@@ -40,15 +40,29 @@ afterEach(() => {
 });
 
 describe('ExplainOverlay', () => {
-	it('닫힌 상태: ? 버튼은 읽기 이름·aria-expanded=false·aria-controls를 갖고 설명은 없다', () => {
+	it('닫힌 상태: ? 버튼은 읽기 이름·aria-expanded=false를 갖고, 없는 id를 가리키는 aria-controls와 설명은 없다', () => {
 		render(Harness);
 		const [a, b] = qs();
 		expect(a.getAttribute('aria-label')).toBe('첫 카드 설명 보기');
 		expect(b.getAttribute('aria-label')).toBe('둘째 설명 설명 보기');
 		expect(a.getAttribute('aria-expanded')).toBe('false');
-		expect(a.getAttribute('aria-controls')).toMatch(/^explain-/);
-		expect(a.getAttribute('aria-controls')).not.toBe(b.getAttribute('aria-controls'));
+		// 리뷰 Info: 닫힌 상태의 aria-controls는 문서에 없는 id를 가리키므로 두지 않는다
+		expect(a.hasAttribute('aria-controls')).toBe(false);
+		expect(b.hasAttribute('aria-controls')).toBe(false);
 		expect(panels()).toHaveLength(0);
+	});
+
+	it('열린 카드의 z-index는 sticky 상단바(20)보다 낮고 다음 카드(auto)보다 높다(리뷰 L-1)', async () => {
+		render(Harness);
+		await openFirst();
+		const host = qs()[0].closest<HTMLElement>('.explain-host')!;
+		const z = Number(getComputedStyle(host).zIndex);
+		expect(z).toBeGreaterThan(0);
+		expect(z).toBeLessThan(20);
+		expect(
+			qs()[1].closest<HTMLElement>('.explain-host')!.style.zIndex ||
+				getComputedStyle(qs()[1].closest<HTMLElement>('.explain-host')!).zIndex
+		).toBe('auto');
 	});
 
 	it('열면: 비모달 대화상자가 카드 위에 겹치고(같은 위치, z-index) 닫기 버튼으로 포커스', async () => {
@@ -134,7 +148,7 @@ describe('ExplainOverlay', () => {
 		const p = panels()[0];
 		expect(getComputedStyle(p).animationName).toMatch(/explain-in$/);
 		const host = p.parentElement!;
-		expect(getComputedStyle(host).zIndex).toBe('20');
+		expect(getComputedStyle(host).zIndex).toBe('10'); // sticky 상단바(20)보다 아래(리뷰 L-1)
 		xBtn().click();
 		flushSync();
 		expect(getComputedStyle(panels()[0]).animationName).toMatch(/explain-out$/);
