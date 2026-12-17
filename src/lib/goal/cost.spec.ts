@@ -118,6 +118,43 @@ describe('해외주식: 양도세만(손으로 푼 원화 순수익 예제)', ()
 		expect(gain.cgtByYear[0].taxable).toBeCloseTo(2_500_000, 4);
 		expect(gain.cgtByYear[0].tax).toBeCloseTo(550_000, 4);
 	});
+	it('회귀(M-1): 이 계획 차익이 0이고 다른 이익이 1천만이면 이 계획의 세금은 0 — 세후 금액이 그대로', () => {
+		const r = ok(computeNet(plan({ grossAnnualRate: 0, otherRealizedByYear: [10_000_000] })));
+		expect(r.cgtByYear[0].gain).toBeCloseTo(0, 6);
+		expect(r.cgtByYear[0].tax).toBeCloseTo(0, 6);
+		expect(r.netEnd).toBeCloseTo(10_000_000, 4);
+		expect(row(r, 'cgt')).toBeCloseTo(0, 6);
+	});
+	it('회귀(M-1): 다른 이익이 공제를 이미 다 썼으면 이 계획 차익 전체가 22%(증분)', () => {
+		const alone = ok(computeNet(plan({ grossAnnualRate: 0.3 })));
+		const withOther = ok(
+			computeNet(plan({ grossAnnualRate: 0.3, otherRealizedByYear: [10_000_000] }))
+		);
+		expect(alone.cgtByYear[0].tax).toBeCloseTo(110_000, 3);
+		expect(withOther.cgtByYear[0].tax).toBeCloseTo(660_000, 3); // 300만 × 22%
+		expect(withOther.cgtByYear[0].taxable).toBeCloseTo(3_000_000, 3);
+		expect(withOther.netEnd).toBeCloseTo(13_000_000 - 660_000, 3);
+	});
+	it('회귀(M-1): 다른 손익이 공제를 일부만 썼을 때(100만 이익) — 남은 공제 150만만 이 계획이 쓴다', () => {
+		const r = ok(computeNet(plan({ grossAnnualRate: 0.3, otherRealizedByYear: [1_000_000] })));
+		// 전체 (300만+100만−250만)×22% = 33만, 다른 이익만 (100만−250만 → 0) = 0 → 증분 33만
+		expect(r.cgtByYear[0].tax).toBeCloseTo(330_000, 3);
+	});
+	it('회귀(M-1): 다른 손실이 있으면 이 계획 차익이 손실을 먼저 메운다(증분 세금 ≥ 0)', () => {
+		const r = ok(computeNet(plan({ grossAnnualRate: 0.3, otherRealizedByYear: [-9_000_000] })));
+		expect(r.cgtByYear[0].tax).toBe(0);
+		const r2 = ok(computeNet(plan({ grossAnnualRate: 0.3, otherRealizedByYear: [-1_000_000] })));
+		expect(r2.cgtByYear[0].tax).toBe(0); // 300만 − 100만 = 200만 < 250만
+	});
+	it('증분 세금은 항상 0 이상이고 다른 이익이 늘수록 이 계획의 세금은 (포화될 때까지) 늘기만 한다', () => {
+		let prev = -1;
+		for (const o of [-5_000_000, 0, 1_000_000, 2_500_000, 4_000_000, 10_000_000, 50_000_000]) {
+			const r = ok(computeNet(plan({ grossAnnualRate: 0.3, otherRealizedByYear: [o] })));
+			expect(r.cgtByYear[0].tax).toBeGreaterThanOrEqual(0);
+			expect(r.cgtByYear[0].tax).toBeGreaterThanOrEqual(prev - 1e-6);
+			prev = r.cgtByYear[0].tax;
+		}
+	});
 	it('나눠 팔면 공제가 매년: 3년이면 차익 1000만/3 = 333만 − 250만을 3번', () => {
 		const one = ok(computeNet(plan({ grossAnnualRate: 1 })));
 		expect(one.cgtByYear[0].tax).toBeCloseTo(1_650_000, 3); // (1천만 − 250만) × 22%
@@ -130,9 +167,11 @@ describe('해외주식: 양도세만(손으로 푼 원화 순수익 예제)', ()
 		const r = ok(
 			computeNet(plan({ grossAnnualRate: 1, sellYears: 2, otherRealizedByYear: [0, 5_000_000] }))
 		);
-		// 해마다 차익 500만: 1년차 (500만−250만)×22% = 55만, 2년차 (500만+500만−250만)×22% = 165만
+		// 해마다 차익 500만. 1년차(다른 손익 0): (500만−250만)×22% = 55만.
+		// 2년차(다른 이익 500만): 전체 (1,000만−250만)×22% = 165만 − 다른 이익만의 세금 (500만−250만)×22% = 55만 = 증분 110만
 		expect(r.cgtByYear[0].tax).toBeCloseTo(550_000, 3);
-		expect(r.cgtByYear[1].tax).toBeCloseTo(1_650_000, 3);
+		expect(r.cgtByYear[1].tax).toBeCloseTo(1_100_000, 3);
+		expect(r.cgtByYear[1].taxable).toBeCloseTo(5_000_000, 3);
 	});
 });
 

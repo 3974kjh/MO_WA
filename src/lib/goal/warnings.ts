@@ -25,7 +25,7 @@ export interface GoalWarning {
 
 /** 목표일이 이 개월 수 안이면 단기 경고 */
 export const SHORT_HORIZON_MONTHS = 36;
-/** 비상금이 이 개월 수 미만이면 경고. 임시 기본값(사용자 확인 전) — 호출하는 쪽이 값을 넘길 수 있다. */
+/** 비상금이 이 개월 수 미만이면 경고. PM 확정 기본값 3개월 — 사용자가 바꿀 수 있게 호출하는 쪽이 값을 넘긴다. */
 export const EMERGENCY_MIN_MONTHS = 3;
 
 const SEVERITY_ORDER: Record<WarningSeverity, number> = { block: 0, warn: 1, info: 2 };

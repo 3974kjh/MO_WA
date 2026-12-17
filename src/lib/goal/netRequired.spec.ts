@@ -101,6 +101,44 @@ describe('requiredGrossRate: 세후·비용 후 목표에 닿는 세전 필요 �
 	});
 });
 
+describe('회귀(M-1): 다른 해외주식 이익이 있어도 이 계획의 세금만 빠진다', () => {
+	const zero = {
+		buyFeeRate: 0,
+		sellFeeRate: 0,
+		fxSpreadRate: 0,
+		fxPreferentialRate: 0,
+		sellExchangeFeeRate: 0,
+		domesticTxTaxRate: null
+	};
+	const p = { ...base, start: 10_000_000, monthly: 0, months: 12, dividendYield: 0, costs: zero };
+	it('세후 1,100만 목표: 다른 이익 없음 10.0%(차익 100만은 공제 안), 다른 이익 1천만 ≈ 12.8%(34.0%가 아님)', () => {
+		const alone = requiredGrossRate({ plan: p, targetNet: 11_000_000 });
+		expect(alone.ok && alone.rate).toBeCloseTo(0.1, 6);
+		const withOther = requiredGrossRate({
+			plan: { ...p, otherRealizedByYear: [10_000_000] },
+			targetNet: 11_000_000
+		});
+		// 10M(1+r) − 0.22 × 10M r = 11M → r = 1M / 7.8M
+		expect(withOther.ok && withOther.rate).toBeCloseTo(1 / 7.8, 6);
+		expect(withOther.ok && withOther.rate).toBeLessThan(0.14);
+	});
+	it('왕복: 다른 이익이 있을 때도 구한 수익률로 다시 계산하면 목표와 1원 안', () => {
+		const plan = { ...p, otherRealizedByYear: [10_000_000] };
+		const g = requiredGrossRate({ plan, targetNet: 11_000_000 });
+		expect(g.ok).toBe(true);
+		if (g.ok)
+			expect(Math.abs(netAt({ ...plan, grossAnnualRate: g.rate }) - 11_000_000)).toBeLessThan(1);
+	});
+	it('월 적립 역산도 같은 증분 규칙: 왕복 오차 < 1원', () => {
+		const { monthly: _m, ...rest } = p;
+		void _m;
+		const plan = { ...rest, grossAnnualRate: 0.08, months: 60, otherRealizedByYear: [10_000_000] };
+		const m = requiredMonthlyNet({ plan, targetNet: 90_000_000 });
+		expect(m.ok && !m.alreadyMet).toBe(true);
+		if (m.ok) expect(Math.abs(netAt({ ...plan, monthly: m.monthly }) - 90_000_000)).toBeLessThan(1);
+	});
+});
+
 describe('requiredMonthlyNet: 세전 수익률을 가정할 때 필요한 월 적립액', () => {
 	const noMonthly: Omit<NetPlan, 'monthly'> = { ...base, grossAnnualRate: 0.07 };
 	delete (noMonthly as { monthly?: number }).monthly;
