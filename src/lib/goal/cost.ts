@@ -269,7 +269,11 @@ export function computeNet(plan: NetPlan): NetResult {
 		for (let y = 0; y < plan.sellYears; y++) {
 			const gain = gainTotal / plan.sellYears;
 			const other = plan.otherRealizedByYear[y] ?? 0;
-			const taxable = Math.max(0, gain + other - plan.rules.overseasCgtDeduction);
+			// 이 계획이 더하는 세금만 뺀다: 같은 해 다른 이익에 붙는 세금은 이 계획의 몫이 아니다(증분 = 전체 − 다른 손익만 있을 때)
+			const ded = plan.rules.overseasCgtDeduction;
+			const taxableWith = Math.max(0, gain + other - ded);
+			const taxableOther = Math.max(0, other - ded);
+			const taxable = taxableWith - taxableOther;
 			const tax = taxable * plan.rules.overseasCgtRate;
 			cgt += tax;
 			cgtByYear.push({
