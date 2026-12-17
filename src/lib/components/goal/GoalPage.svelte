@@ -2,7 +2,7 @@
 	/**
 	 * 목표 전략(/goal) 화면 — G4 입력 폼 + 결과(가정 기준).
 	 * 계산은 모두 브라우저에서 한다(buildGoalView). 서버는 보유 종목(읽기)만 준다.
-	 * 과거 수익률 데이터(G7b)가 아직 없어서 달성 확률은 '과거 데이터 준비 중', 판정은 보류 상태로 둔다. 데이터가 들어오면 props.returns만 ready로 바뀐다.
+	 * G8: 과거 시계열(props.series)이 준비되면 확률·경로를 웹 워커로 계산해 바꾼다(sim/client.ts). 없거나 비면 '과거 데이터 준비 중' 그대로.
 	 * dev 확인 경로(/dev/goal)와 같은 컴포넌트를 쓴다(props 없이도 열린다).
 	 */
 	import Banner from '$lib/components/ui/Banner.svelte';
@@ -10,7 +10,10 @@
 	import ExplainOverlay from '$lib/components/ui/ExplainOverlay.svelte';
 	import { EMPTY_FORM, type GoalFormRaw } from '$lib/goal/form';
 	import { kstDateOf } from '$lib/goal/math';
-	import { buildGoalView, type HoldingChoice, type ReturnDataState } from '$lib/goal/view';
+	import { buildGoalView, type GoalSeriesState, type HoldingChoice } from '$lib/goal/view';
+	import { computeHistory } from '$lib/goal/sim/client';
+	import type { HistoryRun } from '$lib/goal/sim/engine';
+	import HistorySource from './HistorySource.svelte';
 	import CostWaterfall from './CostWaterfall.svelte';
 	import FanChart from './FanChart.svelte';
 	import GoalForm from './GoalForm.svelte';
@@ -22,12 +25,12 @@
 	let {
 		holdings = [],
 		holdingsError = null,
-		returns = { status: 'unavailable' },
+		series = { status: 'unavailable' },
 		today = kstDateOf(new Date())
 	}: {
 		holdings?: readonly HoldingChoice[];
 		holdingsError?: string | null;
-		returns?: ReturnDataState;
+		series?: GoalSeriesState;
 		today?: string;
 	} = $props();
 
@@ -41,7 +44,20 @@
 		return () => clearTimeout(t);
 	});
 
-	const view = $derived(buildGoalView({ raw: committed, today, holdings, returns }));
+	/** 워커 결과(큰 배열이라 깊은 반응형으로 감싸지 않는다) */
+	let run = $state.raw<HistoryRun | null>(null);
+	const view = $derived(buildGoalView({ raw: committed, today, holdings, series, run }));
+	$effect(() => {
+		const req = view.historyRequest;
+		if (!req || run?.key === req.key) return;
+		let live = true;
+		computeHistory(req).then((r) => {
+			if (live) run = r;
+		});
+		return () => {
+			live = false;
+		};
+	});
 </script>
 
 {#snippet lines(items: readonly string[])}
@@ -99,6 +115,7 @@
 		<Card title={GOAL_SECTIONS.fan.title}>
 			{#if view.fan}
 				<FanChart model={view.fan} />
+				<HistorySource plan={view.history} />
 			{:else}
 				<div class="slot">
 					<p class="slot-state">{view.fanNeed ?? '입력 필요'}</p>
@@ -115,7 +132,11 @@
 		{#snippet explain()}{@render lines(GOAL_SECTIONS.strategy.explain)}{/snippet}
 		<Card title={GOAL_SECTIONS.strategy.title}>
 			{#if view.strategies.length > 0}
-				<StrategyTable rows={view.strategies} costsIncluded={view.waterfall !== null} />
+				<StrategyTable
+					rows={view.strategies}
+					costsIncluded={view.waterfall !== null}
+					basis={view.fan?.basis ?? 'assumed'}
+				/>
 			{:else}
 				<div class="slot">
 					<p class="slot-state">입력 필요</p>

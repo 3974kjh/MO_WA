@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { page } from 'vitest/browser';
 import GoalPage from './GoalPage.svelte';
+import { noisy, ready, synthSeries } from '$lib/goal/sim/testSeries';
 import type { HoldingChoice } from '$lib/goal/view';
 
 afterEach(() => {
@@ -284,20 +285,38 @@ describe('GoalPage 입력 → 결과 (G4)', () => {
 		expect(document.body.textContent).toContain('목표일은 오늘보다 뒤여야 해요.');
 	});
 
-	it('과거 데이터가 준비되면(returns.ready) 판정이 켜진다', async () => {
+	it('과거 데이터가 준비되면(G8) 확률 범위·판정·과거 기준 경로·출처가 켜진다', async () => {
+		await page.viewport(1280, 900);
+		render(GoalPage, {
+			today: TODAY,
+			series: ready([
+				synthSeries({ key: 'IDX:SP500TR', name: 'S&P 500 TR', n: 466, ret: noisy(2, 0.007, 0.05) }),
+				synthSeries({ key: 'FX:USDKRW', name: '원/달러', n: 466, ret: noisy(3, 0.001, 0.02) })
+			])
+		});
+		typeAll({ ...CORE, targetDate: '2031-12-18', targetValue: '100000000' });
+		await vi.waitFor(() => expect(kpi('probability')).toMatch(/^(약 \d+%|\d+~\d+%)$/), {
+			timeout: 12000
+		});
+		expect(qs('[data-testid="goal-verdict"]')!.getAttribute('data-kind')).not.toBe('pending');
+		expect(qs('[data-testid="goal-history-source"]')!.textContent).toContain('S&P 500 TR');
+		expect(qs('[data-testid="goal-history-source"]')!.textContent).toContain(
+			'원/달러 환율로 원화 환산'
+		);
+		expect(qs('[data-testid="goal-fan"]')!.textContent).toContain('과거 데이터 기준');
+	});
+
+	it('과거 데이터가 판단 보류면 확률을 숨기고 이유를 보인다', async () => {
 		await page.viewport(390, 844);
 		render(GoalPage, {
 			today: TODAY,
-			returns: {
-				status: 'ready',
-				distribution: { p50: 0.2, p75: 0.3, windows: 100, hold: { hold: false, reasons: [] } }
-			}
+			series: ready([
+				synthSeries({ key: 'IDX:SP500TR', name: 'S&P 500 TR', n: 90, ret: noisy(2, 0.007, 0.06) })
+			])
 		});
 		typeAll(CORE);
-		await vi.waitFor(() =>
-			expect(qs('[data-testid="goal-verdict"]')!.getAttribute('data-kind')).not.toBe('pending')
-		);
-		expect(qs('[data-testid="goal-verdict"]')!.textContent).toContain('현실적');
+		await vi.waitFor(() => expect(kpi('probability')).toBe('판단 보류'));
+		expect(qs('[data-testid="goal-verdict"]')!.getAttribute('data-kind')).toBe('hold');
 	});
 
 	it('모바일 390: 가로로 넘치는 칸이 없다 / 모든 입력 높이 ≥ 40', async () => {

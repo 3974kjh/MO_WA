@@ -45,7 +45,8 @@ export interface AssumedRun {
 
 export type AssumedResult = { ok: true; run: AssumedRun } | { ok: false; reason: 'INVALID_INPUT' };
 
-function mulberry32(seed: number): () => number {
+/** 고정 시드 난수(0~1). 과거 데이터 부트스트랩(sim/bootstrap.ts)도 같은 생성기를 쓴다 */
+export function mulberry32(seed: number): () => number {
 	let a = seed >>> 0;
 	return () => {
 		a = (a + 0x6d2b79f5) >>> 0;

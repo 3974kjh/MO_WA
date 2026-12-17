@@ -1,15 +1,18 @@
 <script lang="ts">
 	/**
-	 * 경로 부채꼴(가정 기준). 중간 경로 선, 상위·하위 10% 범위, 낸 돈(점선), 목표(점선).
-	 * 가정으로 그린 그림이라 제목에 '가정'을 붙인다. d3 없이 SVG만 써서 /goal 번들을 가볍게 둔다.
+	 * 경로 부채꼴. 중간 경로 선, 상위·하위 10% 범위, 낸 돈(점선), 목표(점선).
+	 * model.basis: assumed = 사용자 가정(제목에 '가정'), history = 과거 데이터 블록 부트스트랩(G8). d3 없이 SVG만 써서 /goal 번들을 가볍게 둔다.
 	 * 접근성: svg role=img + 요약 문장, 값은 숨김 표.
 	 */
 	import { observeWidth } from '$lib/charts/observeWidth';
 	import { textWidth } from '$lib/charts/layout';
 	import { krwText, type FanModel } from '$lib/goal/view';
 
-	let { model, ariaLabel = '가정 기준 경로 차트' }: { model: FanModel; ariaLabel?: string } =
-		$props();
+	let { model, ariaLabel }: { model: FanModel; ariaLabel?: string } = $props();
+	const hist = $derived(model.basis === 'history');
+	const label = $derived(
+		ariaLabel ?? (hist ? '과거 데이터 기준 경로 차트' : '가정 기준 경로 차트')
+	);
 
 	let width = $state(0);
 	const mobile = $derived(width > 0 && width < 480);
@@ -77,8 +80,10 @@
 	);
 	const last = $derived(model.points[model.points.length - 1]);
 	const summary = $derived(
-		ariaLabel +
-			'. 목표일 가정 기준 중간 ' +
+		label +
+			'. 목표일 ' +
+			(hist ? '과거 데이터 기준' : '가정 기준') +
+			' 중간 ' +
 			krwText(last.p50) +
 			', 하위 10% ' +
 			krwText(last.p10) +
@@ -90,7 +95,11 @@
 </script>
 
 <div class="fan" data-testid="goal-fan" {@attach observeWidth((w) => (width = w))}>
-	<p class="tag">가정 기준 · 과거 데이터로 계산한 값이 아니에요</p>
+	<p class="tag">
+		{hist
+			? '과거 데이터 기준 · 과거 수익률 12개월 묶음을 무작위로 이어 붙인 10,000개 경로예요'
+			: '가정 기준 · 과거 데이터로 계산한 값이 아니에요'}
+	</p>
 	{#if width > 0}
 		<svg {width} height={H} viewBox="0 0 {width} {H}" role="img" aria-label={summary}>
 			{#each ticks as t (t)}

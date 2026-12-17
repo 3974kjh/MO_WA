@@ -32,7 +32,6 @@ const run = (user: unknown) =>
 			valueKrw: number | null;
 		}>;
 		holdingsError: string | null;
-		returns: { status: string };
 		returnSeries: { status: string; asOf?: string; series?: Array<Record<string, unknown>> };
 	}>;
 
@@ -77,7 +76,7 @@ describe('/goal load (G4)', () => {
 			{ id: 'p2', name: '알파벳', ticker: 'GOOGL', currency: 'USD', valueKrw: null }
 		]);
 		expect(d.holdingsError).toBeNull();
-		expect(d.returns).toEqual({ status: 'unavailable' });
+		expect(d).not.toHaveProperty('returns');
 	});
 	it('이름이 없으면 티커, 둘 다 없으면 안내 이름', async () => {
 		repo.listPositionCards.mockResolvedValue({
@@ -151,18 +150,17 @@ const heldTwo = () => {
 	});
 };
 
-describe('/goal load — 과거 시계열(G7b), 표가 없어도 안전', () => {
+describe('/goal load — 과거 시계열(G7b·G8), 표가 없어도 안전', () => {
 	beforeEach(() => {
 		vi.useFakeTimers({ toFake: ['Date'] });
 		vi.setSystemTime(new Date('2026-12-18T10:00:00+09:00'));
 	});
 	afterEach(() => vi.useRealTimers());
 
-	it('표가 아직 없으면(마이그레이션 전) 오류 없이 준비 중 그대로: returnSeries unavailable, returns unavailable, 보유는 그대로', async () => {
+	it('표가 아직 없으면(마이그레이션 전) 오류 없이 준비 중 그대로: returnSeries unavailable, 보유는 그대로', async () => {
 		heldTwo();
 		const d = await run({ id: 'u1' });
 		expect(d.returnSeries).toEqual({ status: 'unavailable' });
-		expect(d.returns).toEqual({ status: 'unavailable' });
 		expect(d.holdingsError).toBeNull();
 		expect(d.holdings.map((h) => h.id)).toEqual(['p1', 'p2']);
 	});
@@ -212,16 +210,19 @@ describe('/goal load — 과거 시계열(G7b), 표가 없어도 안전', () => 
 			'IDX:KOSPI'
 		]);
 	});
-	it('ready: 메타데이터·판단 보류만 넘기고 levels(값)는 싣지 않는다(G8까지), 판단 보류는 오늘(KST)로 다시 계산, 확률용 returns는 여전히 unavailable(G8 전)', async () => {
+	it('ready(G8): 확률 계산용 levels와 출처 요약(1순위·검증·정규장·해시 8자리)을 넘기고, 판단 보류는 오늘(KST)로 다시 계산', async () => {
 		heldTwo();
 		repo.listReturnSeries.mockResolvedValue({
 			data: [
-				series(),
+				series({
+					source: { primary: 'fdr', cross_check: 'stooq', krx_regular_close: false, secret: 'x' }
+				}),
 				series({
 					series_key: 'KRX:005930',
 					first_month: '2024-01',
 					last_month: '2026-06',
-					levels: levels(30)
+					levels: levels(30),
+					source: { primary: 'fdr', krx_regular_close: true }
 				})
 			],
 			error: null,
@@ -231,22 +232,26 @@ describe('/goal load — 과거 시계열(G7b), 표가 없어도 안전', () => 
 		expect(d.returnSeries.status).toBe('ready');
 		expect(d.returnSeries.asOf).toBe('2026-12-18');
 		const [g, k] = d.returnSeries.series!;
-		expect(g).not.toHaveProperty('levels');
-		expect(k).not.toHaveProperty('levels');
-		expect(JSON.stringify(d.returnSeries)).not.toContain('"levels"');
+		expect(g.levels).toEqual(levels(131));
+		expect(k.levels).toEqual(levels(30));
 		expect(g).toMatchObject({
 			series_key: 'US:GOOGL',
-			first_month: expect.any(String),
-			last_month: expect.any(String)
+			name: 'Alphabet',
+			primary: 'fdr',
+			crossCheck: 'stooq',
+			krxRegularClose: false,
+			sha8: 'aaaaaaaa'
 		});
-		// 값은 안 보내도 hold 계산에는 쓴다(131개월 → SHORT_HISTORY 아님)
+		expect(k).toMatchObject({ crossCheck: null, krxRegularClose: true });
 		expect((g.hold as { historyMonths: number }).historyMonths).toBe(130);
 		expect(g.hold).toMatchObject({ hold: false, reasons: [] });
 		expect(k.hold).toMatchObject({ hold: true });
 		expect((k.hold as { reasons: string[] }).reasons).toEqual(['SHORT_HISTORY', 'STALE']);
+		// 원본 출처 객체·전체 해시·품질 상세는 싣지 않는다
 		expect(g).not.toHaveProperty('sha256');
 		expect(g).not.toHaveProperty('source');
-		expect(d.returns).toEqual({ status: 'unavailable' });
+		expect(g).not.toHaveProperty('quality');
+		expect(JSON.stringify(d.returnSeries)).not.toContain('secret');
 	});
 	it('저장된 hold를 믿지 않는다: 같은 행도 날짜가 지나면 STALE', async () => {
 		heldTwo();

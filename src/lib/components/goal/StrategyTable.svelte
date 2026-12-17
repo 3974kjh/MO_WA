@@ -1,11 +1,19 @@
 <script lang="ts">
 	/**
 	 * 전략 비교표(거치식·적립식·코어·위성). 손실 한도를 넘는 전략은 회색 + 이유.
-	 * 모바일은 전략마다 카드로 쌓고, PC는 표로 보인다. 숫자는 모두 가정 기준.
+	 * 모바일은 전략마다 카드로 쌓고, PC는 표로 보인다. basis: 가정 기준 / 과거 데이터 기준(G8).
 	 */
 	import { krwText, pctText, type StrategyRow } from '$lib/goal/view';
 
-	let { rows, costsIncluded }: { rows: readonly StrategyRow[]; costsIncluded: boolean } = $props();
+	let {
+		rows,
+		costsIncluded,
+		basis = 'assumed'
+	}: {
+		rows: readonly StrategyRow[];
+		costsIncluded: boolean;
+		basis?: 'assumed' | 'history';
+	} = $props();
 
 	const STATE_WORD: Record<StrategyRow['state'], string> = {
 		ok: '한도 안',
@@ -17,7 +25,9 @@
 
 <div class="wrap">
 	<table class="st" data-testid="goal-strategy-table">
-		<caption class="sr-only">가정 기준 전략 비교</caption>
+		<caption class="sr-only"
+			>{basis === 'history' ? '과거 데이터 기준' : '가정 기준'} 전략 비교</caption
+		>
 		<thead>
 			<tr>
 				<th scope="col">전략</th>
@@ -71,7 +81,9 @@
 		</tbody>
 	</table>
 	<p class="note">
-		모두 내가 넣은 가정으로 계산한 값이에요. 목표 대비는 {costsIncluded
+		{basis === 'history'
+			? '모두 과거 수익률로 만든 경로로 계산한 값이에요(코어·위성은 기준 지수 + 고른 종목, 종목 할인폭 적용).'
+			: '모두 내가 넣은 가정으로 계산한 값이에요.'} 목표 대비는 {costsIncluded
 			? '세전 중간 경로'
 			: '중간 경로'}를 목표 금액과 비교한 거예요.
 	</p>

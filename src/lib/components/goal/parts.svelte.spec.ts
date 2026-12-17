@@ -16,6 +16,7 @@ afterEach(() => {
 const qs = <T extends Element = HTMLElement>(s: string) => document.querySelector<T>(s)!;
 
 const model: FanModel = {
+	basis: 'assumed',
 	months: 120,
 	target: 200_000_000,
 	points: [0, 30, 60, 90, 120].map((m, i) => ({

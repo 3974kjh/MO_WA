@@ -1,16 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { EMPTY_FORM, type GoalFormRaw } from './form';
 import { requiredCagr } from './math';
-import { buildGoalView, krwText, pctText, type HoldingChoice, type ReturnDataState } from './view';
+import { runHistory } from './sim/engine';
+import { noisy, ready, synthSeries } from './sim/testSeries';
+import { buildGoalView, krwText, pctText, type GoalSeriesState, type HoldingChoice } from './view';
 
 const TODAY = '2026-12-18';
-const NONE: ReturnDataState = { status: 'unavailable' };
+const NONE: GoalSeriesState = { status: 'unavailable' };
 const f = (o: Partial<GoalFormRaw>): GoalFormRaw => ({ ...EMPTY_FORM, ...o });
 const view = (
 	o: Partial<GoalFormRaw>,
 	holdings: HoldingChoice[] = [],
-	returns: ReturnDataState = NONE
-) => buildGoalView({ raw: f(o), today: TODAY, holdings, returns });
+	series: GoalSeriesState = NONE
+) => buildGoalView({ raw: f(o), today: TODAY, holdings, series });
 
 /** 10년 뒤 2억, 시작 1천만, 월 100만 */
 const CORE: Partial<GoalFormRaw> = {
@@ -119,32 +121,111 @@ describe('buildGoalView — 필요 수익률', () => {
 	});
 });
 
-describe('buildGoalView — 판정(데이터 연결 자리)', () => {
-	it('과거 데이터가 없으면 판정은 pending(숫자·등급을 만들지 않는다)', () => {
-		const v = view(CORE);
-		expect(v.verdict?.kind).toBe('pending');
-		expect(v.verdict?.reasons).toContain('NO_DISTRIBUTION');
+describe('buildGoalView — 판정·확률(과거 데이터 G8)', () => {
+	const kospi = synthSeries({
+		key: 'IDX:KOSPI',
+		name: '코스피',
+		n: 378,
+		ret: noisy(2, 0.007, 0.06)
 	});
-	it('분포가 들어오면 현실적/도전적/비현실적, 보류면 hold', () => {
-		const dist = (p50: number, p75: number, hold = false) =>
-			({
-				status: 'ready',
-				distribution: {
-					p50,
-					p75,
-					windows: 200,
-					hold: { hold, reasons: hold ? ['SHORT_HISTORY'] : [] }
-				}
-			}) as ReturnDataState;
-		expect(view(CORE, [], dist(0.2, 0.3)).verdict?.kind).toBe('realistic');
-		expect(view(CORE, [], dist(0.05, 0.2)).verdict?.kind).toBe('challenging');
-		expect(view(CORE, [], dist(0.01, 0.03)).verdict?.kind).toBe('unrealistic');
-		expect(view(CORE, [], dist(0.2, 0.3, true)).verdict).toMatchObject({
-			kind: 'hold',
-			reasons: ['SHORT_HISTORY']
+	const flat = (m: number) =>
+		synthSeries({ key: 'IDX:KOSPI', name: '코스피', n: 378, ret: () => m });
+	const FIVE: Partial<GoalFormRaw> = {
+		...CORE,
+		targetDate: '2031-12-18',
+		targetValue: '100000000'
+	};
+	const withRun = (
+		o: Partial<GoalFormRaw>,
+		series: GoalSeriesState,
+		holdings: HoldingChoice[] = []
+	) => {
+		const first = buildGoalView({ raw: f(o), today: TODAY, holdings, series });
+		const run = first.historyRequest ? runHistory({ ...first.historyRequest, paths: 2000 }) : null;
+		return { first, v: buildGoalView({ raw: f(o), today: TODAY, holdings, series, run }), run };
+	};
+
+	it('과거 데이터가 없으면(표 없음·빈 표) 판정 pending, 확률은 과거 데이터 준비 중, 워커 요청 없음', () => {
+		for (const s of [NONE, { status: 'empty' } as GoalSeriesState]) {
+			const v = view(CORE, [], s);
+			expect(v.verdict?.kind).toBe('pending');
+			expect(v.verdict?.reasons).toContain('NO_DISTRIBUTION');
+			expect(v.kpi.probability).toMatchObject({ state: 'pending', text: '과거 데이터 준비 중' });
+			expect(v.historyRequest).toBeNull();
+			expect(v.history.status).toBe(s.status);
+		}
+	});
+	it('데이터가 준비되면 워커 요청을 만들고, 결과 전에는 계산 중(가정 그림 그대로)', () => {
+		const v = view({ ...FIVE, ...ASSUME }, [], ready([kospi]));
+		expect(v.historyRequest?.months).toBe(60);
+		expect(v.kpi.probability).toMatchObject({ state: 'pending', text: '계산 중' });
+		expect(v.fan?.basis).toBe('assumed');
+	});
+	it('결과가 오면 확률 범위·과거 기준 경로·전략 3행·하위 5%·판정(구간 CAGR p50·p75)', () => {
+		const { v, run } = withRun({ ...FIVE, ...COSTS, lossLimitPct: '50' }, ready([kospi]));
+		const pr = v.kpi.probability;
+		expect(pr.state).toBe('value');
+		expect(pr.range!.lo).toBeLessThanOrEqual(Math.min(pr.range!.boot, pr.range!.windows));
+		expect(pr.range!.hi).toBeGreaterThanOrEqual(Math.max(pr.range!.boot, pr.range!.windows));
+		expect(pr.text).toMatch(/^(약 \d+%|\d+~\d+%)$/);
+		expect(pr.foot).toContain('코스피');
+		expect(pr.foot).toContain('수수료·세금 반영');
+		expect(pr.foot).toContain('배당 미포함');
+		expect(v.fan?.basis).toBe('history');
+		expect(v.strategies.map((s) => s.key)).toEqual(['lump', 'dca', 'coresat']);
+		expect(v.strategies[1].medianFinal).toBe(run!.boot!.final.p50);
+		expect(v.strategies[2].state).toBe('needs_input');
+		expect(v.kpi.worst.foot).toContain('과거 데이터 기준 하위 5%');
+		expect(v.waterfall).not.toBeNull();
+		expect(['realistic', 'challenging', 'unrealistic']).toContain(v.verdict?.kind);
+		expect(v.history.status).toBe('ready');
+	});
+	it('결과 key가 지금 요청과 다르면(입력이 바뀜) 쓰지 않는다', () => {
+		const { run } = withRun(FIVE, ready([kospi]));
+		const v = buildGoalView({
+			raw: f({ ...FIVE, monthly: '2000000' }),
+			today: TODAY,
+			holdings: [],
+			series: ready([kospi]),
+			run
 		});
-		// 확률 칸은 엔진(G8) 전까지 계속 준비 중
-		expect(view(CORE, [], dist(0.2, 0.3)).kpi.probability.state).toBe('pending');
+		expect(v.kpi.probability.text).toBe('계산 중');
+	});
+	it('수익률이 늘 같으면 확률은 0% 또는 100%', () => {
+		expect(withRun(FIVE, ready([flat(0.03)])).v.kpi.probability.text).toBe('약 100%');
+		expect(withRun(FIVE, ready([flat(0)])).v.kpi.probability.text).toBe('약 0%');
+	});
+	it('지수까지 판단 보류면 확률을 숨기고 판정 hold + 이유', () => {
+		const short = synthSeries({
+			key: 'IDX:KOSPI',
+			name: '코스피',
+			n: 100,
+			ret: noisy(2, 0.007, 0.06)
+		});
+		const v = view(FIVE, [], ready([short]));
+		expect(v.kpi.probability).toMatchObject({ state: 'blocked', text: '판단 보류' });
+		expect(v.kpi.probability.foot).toContain('10년');
+		expect(v.verdict?.kind).toBe('hold');
+		expect(v.verdict?.reasons).toContain('SHORT_HISTORY');
+		expect(v.historyRequest).toBeNull();
+	});
+	it('고른 종목이 보류면 지수로 대체하고 확률 설명에 대체 이유', () => {
+		const young = synthSeries({
+			key: 'KRX:123456',
+			name: '젊은 종목',
+			n: 80,
+			ret: noisy(9, 0.01, 0.08)
+		});
+		const h: HoldingChoice = {
+			id: 'h1',
+			name: '젊은 종목',
+			ticker: '123456',
+			currency: 'KRW',
+			valueKrw: null
+		};
+		const { v } = withRun({ ...FIVE, holdingId: 'h1' }, ready([kospi, young]), [h]);
+		expect(v.kpi.probability.state).toBe('value');
+		expect(v.kpi.probability.foot).toContain('대체: 지수 기준(젊은 종목');
 	});
 });
 
@@ -399,13 +480,13 @@ describe('buildGoalView — 배당 세율(L-1)·비상금 기준(L-2)·금액 �
 			raw: f({ ...big, targetDate: '2027-12-18' }),
 			today: '2026-12-18',
 			holdings: [],
-			returns: NONE
+			series: NONE
 		});
 		const jan = buildGoalView({
 			raw: f({ ...big, targetDate: '2028-01-02' }),
 			today: '2027-01-02',
 			holdings: [],
-			returns: NONE
+			series: NONE
 		});
 		expect(dec.waterfall!.annualDividendGrossMax).toBeLessThan(
 			jan.waterfall!.annualDividendGrossMax
