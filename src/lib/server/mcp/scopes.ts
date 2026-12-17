@@ -71,7 +71,9 @@ export const TOOL_REQUIRED_SCOPE: Readonly<Record<string, string>> = {
 	upsert_re_subscriptions: 'realestate:write',
 	upsert_re_market_stats: 'realestate:write',
 	complete_re_sync: 'realestate:write',
-	get_re_sync_status: 'realestate:write'
+	get_re_sync_status: 'realestate:write',
+	get_re_criteria: 'realestate:write',
+	set_re_criteria: 'realestate:write'
 };
 
 /**
@@ -160,7 +162,9 @@ export const REALESTATE_SYNC_TOOLS = new Set([
 	'upsert_re_subscriptions',
 	'upsert_re_market_stats',
 	'complete_re_sync',
-	'get_re_sync_status'
+	'get_re_sync_status',
+	'get_re_criteria',
+	'set_re_criteria'
 ]);
 
 /** @deprecated alias — prefer PROPOSAL_TOOLS (principles subset of proposal tools). */

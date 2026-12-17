@@ -16,6 +16,7 @@
 	 * 높이 계산(핀 위치·본문 최소 높이)이 내용 높이에 묶여 있어 아직 붙이지 않았다. 시안의 '180일 거래'는 자료가 없어 넣지 않았다.
 	 */
 	import Money from '$lib/components/ui/Money.svelte';
+	import { RATIONALE_SLOT_H } from '$lib/realestate/rationaleLayout';
 	import LazyBlock from '$lib/components/stocks/profile/LazyBlock.svelte';
 	import { TIER_LABEL, type ComplexItem } from '$lib/maps/points';
 	import NaverLink from './NaverLink.svelte';
@@ -87,7 +88,7 @@
 {/snippet}
 
 {#snippet rationaleBlock()}
-	<LazyBlock load={() => rationaleChunk.load()} height={181} props={{ id: item.id }} />
+	<LazyBlock load={() => rationaleChunk.load()} height={RATIONALE_SLOT_H} props={{ id: item.id }} />
 {/snippet}
 
 {#snippet historyBlock()}

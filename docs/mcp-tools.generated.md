@@ -95,7 +95,7 @@ Notable gate rule IDs from `errors.ts` / `tool-gate.ts` / `scopes.ts`:
 
 ## Tools
 
-Registered tools: **45** (must match `ALL_MCP_TOOL_NAMES`).
+Registered tools: **47** (must match `ALL_MCP_TOOL_NAMES`).
 
 ### `add_journal_entry`
 
@@ -663,6 +663,28 @@ B11 원칙 조항별 지킴(kept)·어김(broken)·해당 없음(na) 수. 사용
 #### Notable rule IDs (from description + implementing module)
 
 `R-PERM-13`, `R-PERM-19`, `R-SYS-01`
+
+### `get_re_criteria`
+
+- **Title:** Read the real-estate buy criteria (매수 기준)
+- **Source:** `src/lib/server/mcp/tools/reCriteria.ts`
+- **Required scope:** `realestate:write`
+- **Annotations:** readOnlyHint=true
+
+사용자가 부동산 화면에서 정한 매수 기준(최대 가격 만원·최소 세대수·최소 거래 건수·시도/시군구·제외 시군구·평형)을 읽는다. 저장된 적이 없으면 criteria=null, is_default=true 와 defaults 를 준다. updated_at·updated_by(web 또는 bot:이름)는 set_re_criteria 의 expected_updated_at 에 쓴다. 루틴 시작 때 읽어 criteria.json 에 반영하고, 못 읽으면 파일 값을 그대로 쓴다. 읽기 전용, realestate:write 키만.
+
+#### Input JSON Schema
+
+```json
+{
+  "type": "object",
+  "properties": {}
+}
+```
+
+#### Notable rule IDs (from description + implementing module)
+
+`R-RE-00`, `R-RE-01`, `R-RE-05`
 
 ### `get_re_sync_status`
 
@@ -1644,6 +1666,50 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
 #### Notable rule IDs (from description + implementing module)
 
 `R-PERM-13`, `R-PERM-19`, `R-SYS-01`
+
+### `set_re_criteria`
+
+- **Title:** Change the real-estate buy criteria (사용자가 채팅으로 요청했을 때만)
+- **Source:** `src/lib/server/mcp/tools/reCriteria.ts`
+- **Required scope:** `realestate:write`
+- **Annotations:** idempotentHint=true, destructiveHint=false
+
+매수 기준 전체를 바꾼다(일부만 보내지 않는다 — get_re_criteria 로 읽은 criteria 를 고쳐서 통째로). 범위: max_price_man 1000~1000000(만원 정수), min_households 1~20000, min_trades_180d 0~50, regions 1곳 이상({sido: 시도 정식 이름(서울특별시·경기도·인천광역시…), sigungu: [] = 시도 전체}), exclude_sigungu, areas(켜진 평형 1개 이상, 0 < min_m2 < max_m2 < 400). 범위 밖 값은 저장하지 않고 오류로 돌려준다(고쳐서 저장하지 않음). updated_by 는 서버가 정한다. expected_updated_at = get_re_criteria 가 준 updated_at(저장된 적 없으면 null) — 지금 저장 시각과 다르면 CONFLICT(화면에서 방금 바꿨을 수 있음, 아무것도 쓰지 않음). 같은 값이면 쓰지 않고 changed=false. 쓰기 전 감사 기록. dry_run 필수(true 면 검사만). 적용은 다음 루틴부터.
+
+#### Input JSON Schema
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "criteria": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {}
+    },
+    "expected_updated_at": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "dry_run": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "criteria",
+    "expected_updated_at",
+    "dry_run"
+  ]
+}
+```
+
+#### Notable rule IDs (from description + implementing module)
+
+`R-RE-00`, `R-RE-01`, `R-RE-05`
 
 ### `submit_daily_market_feed`
 

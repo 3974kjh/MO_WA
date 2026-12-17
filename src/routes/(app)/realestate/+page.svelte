@@ -25,7 +25,9 @@
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import ErrorState from '$lib/components/ui/ErrorState.svelte';
 	import TabLoading from '$lib/components/ui/TabLoading.svelte';
+	import { toast } from '$lib/components/ui/toast.svelte';
 	import BriefTab from '$lib/components/realestate/BriefTab.svelte';
+	import CriteriaSummary from '$lib/components/realestate/CriteriaSummary.svelte';
 	import TrendTab from '$lib/components/realestate/TrendTab.svelte';
 	import WatchTab from '$lib/components/realestate/WatchTab.svelte';
 	import { createTabNav, isPlainClick } from '$lib/nav/tabNav.svelte';
@@ -52,6 +54,17 @@
 	const loadSubs = once(() => import('$lib/components/realestate/SubsTab.svelte'));
 	const loadMap = once(() => import('$lib/components/realestate/MapTab.svelte'));
 	const loadBudget = once(() => import('$lib/components/realestate/BudgetTab.svelte'));
+	/** R2 매수 기준 패널: '바꾸기'를 누르거나 버튼에 포인터를 올릴 때만 받는다 */
+	const loadCriteria = once(() => import('$lib/components/realestate/CriteriaPanel.svelte'));
+	let criteriaOpen = $state(false);
+	async function openCriteria() {
+		try {
+			await loadCriteria();
+			criteriaOpen = true;
+		} catch {
+			toast.show('매수 기준 화면을 불러오지 못했어요', { tone: 'err' });
+		}
+	}
 	const LAZY: Partial<Record<RealestateTab, () => Promise<unknown>>> = {
 		subs: loadSubs,
 		map: loadMap,
@@ -187,6 +200,27 @@
 	groups={chipGroups}
 	label="부동산 보기"
 />
+
+<!-- R2: 매수 기준 한 줄(모든 탭 맨 위). 값은 page load 의 criteria — 탭 캐시가 아니라 지금 자료를 쓴다 -->
+<CriteriaSummary
+	value={data.criteria.value}
+	isDefault={data.criteria.isDefault}
+	error={data.criteria.error}
+	open={criteriaOpen}
+	onopen={openCriteria}
+	onhover={() => void loadCriteria().catch(() => {})}
+/>
+{#if criteriaOpen}
+	{#await loadCriteria() then { default: CriteriaPanel }}
+		<CriteriaPanel
+			value={data.criteria.value}
+			updatedAt={data.criteria.updatedAt}
+			updatedBy={data.criteria.updatedBy}
+			unavailable={data.criteria.error}
+			onclose={() => (criteriaOpen = false)}
+		/>
+	{/await}
+{/if}
 
 <nav class="subnav" aria-label="부동산 하위 탭" use:slideIndicator={'bar'} bind:this={subnavEl}>
 	{#each RE_TABS as t (t.id)}

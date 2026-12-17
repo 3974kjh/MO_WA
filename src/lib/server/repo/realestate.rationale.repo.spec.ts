@@ -9,7 +9,10 @@ import { forUser } from './client';
 import {
 	getComplexRationale,
 	groupBriefRows,
+	listReBriefs,
 	RE_BRIEF_LIST_MAX,
+	RE_BRIEF_PAGES_MAX,
+	RE_BRIEF_ROWS_MAX,
 	type ReBriefListItem
 } from './realestate.repo';
 import { probeRationaleColumn } from './realestateSync.repo';
@@ -201,5 +204,85 @@ describe('groupBriefRows (D2: 40건 제한)', () => {
 		expect(out).toHaveLength(RE_BRIEF_LIST_MAX);
 		expect(out.every((r) => r.slug === 'daily' && r.companion)).toBe(true);
 		expect(out[0]!.report_date).toBe(day(0));
+	});
+
+	it('R1 Info: 40은 줄 수가 아니라 날짜 수 — 같은 날 본 리포트가 둘이어도 40일치가 남는다', () => {
+		const rows: ReBriefListItem[] = [];
+		for (let i = 0; i < 45; i++)
+			rows.push(row(day(i), 'daily'), row(day(i), 'sudogwon'), row(day(i), 'score-rationale'));
+		const out = groupBriefRows(rows);
+		expect(new Set(out.map((r) => r.report_date)).size).toBe(RE_BRIEF_LIST_MAX);
+		expect(out).toHaveLength(RE_BRIEF_LIST_MAX * 2);
+		expect(out.at(-1)!.report_date).toBe(day(RE_BRIEF_LIST_MAX - 1));
+		expect(out.filter((r) => r.companion)).toHaveLength(RE_BRIEF_LIST_MAX);
+	});
+
+	it('날짜가 40일보다 적으면 있는 만큼', () => {
+		const out = groupBriefRows([row('2026-12-18', 'daily'), row('2026-12-17', 'daily')]);
+		expect(out).toHaveLength(2);
+	});
+});
+
+describe('listReBriefs: 40일이 찰 때까지 쪽을 이어 읽는다', () => {
+	const mk = (n: number, perDay: string[]) => {
+		const rows: Record<string, unknown>[] = [];
+		for (let i = 0; i < n; i++) {
+			const d = new Date(Date.UTC(2026, 11, 18) - i * 86_400_000).toISOString().slice(0, 10);
+			for (const slug of perDay)
+				rows.push({
+					id: d + slug,
+					slug,
+					title: slug,
+					headline: null,
+					summary: null,
+					report_date: d
+				});
+		}
+		return rows;
+	};
+	const pager = (all: Record<string, unknown>[]) =>
+		stub((_t, p) => {
+			const off = Number(p.get('offset') ?? 0);
+			const lim = Number(p.get('limit') ?? 0);
+			return { body: all.slice(off, off + lim) } as never;
+		});
+
+	it('쪽당 120행, 일 2건(daily+근거)이면 첫 쪽(60일)으로 충분 — 요청 1번', async () => {
+		const { repo, requests } = pager(mk(50, ['daily', 'score-rationale']));
+		const res = await listReBriefs(repo);
+		expect(res.error).toBeNull();
+		expect(requests.filter((r) => r.table === 'reports')).toHaveLength(1);
+		expect(new Set(res.data.map((r) => r.report_date)).size).toBe(RE_BRIEF_LIST_MAX);
+	});
+
+	it('일 4건이면 첫 쪽이 30일뿐 → 다음 쪽(offset 120)을 이어 읽어 40일을 채운다', async () => {
+		const { repo, requests } = pager(mk(50, ['a', 'b', 'c', 'score-rationale']));
+		const res = await listReBriefs(repo);
+		const reqs = requests.filter((r) => r.table === 'reports');
+		expect(reqs.map((r) => r.params.get('offset'))).toEqual(['0', '120']);
+		expect(new Set(res.data.map((r) => r.report_date)).size).toBe(RE_BRIEF_LIST_MAX);
+		// 40번째 날짜도 줄이 빠지지 않았다(a,b,c 3줄)
+		const last = res.data.filter((r) => r.report_date === res.data.at(-1)!.report_date);
+		expect(last).toHaveLength(3);
+	});
+
+	it('자료가 적으면 한 번으로 끝 · 쪽 수 상한을 넘기지 않는다', async () => {
+		const small = pager(mk(5, ['daily']));
+		await listReBriefs(small.repo);
+		expect(small.requests.filter((r) => r.table === 'reports')).toHaveLength(1);
+		const huge = pager(mk(400, ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j']));
+		const res = await listReBriefs(huge.repo);
+		expect(huge.requests.filter((r) => r.table === 'reports').length).toBeLessThanOrEqual(
+			RE_BRIEF_PAGES_MAX
+		);
+		expect(res.data.length).toBeGreaterThan(0);
+		void RE_BRIEF_ROWS_MAX;
+	});
+
+	it('읽기 실패는 그대로 error(목록 없음)', async () => {
+		const { repo } = stub(() => ({ status: 500, body: { message: 'boom' } }) as never);
+		const res = await listReBriefs(repo);
+		expect(res.error).not.toBeNull();
+		expect(res.data).toEqual([]);
 	});
 });

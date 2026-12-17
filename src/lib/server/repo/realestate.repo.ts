@@ -293,7 +293,7 @@ export async function listReMarketStats(
 export const RE_BRIEF_LIST_MAX = 40;
 /**
  * re-rationale D2: 하루에 daily + score-rationale 두 건이 올라와도 목록은 '날짜 40일치'를 유지한다.
- * 그래서 행은 넉넉히(날짜당 최대 3건 가정) 읽고, 부속 리포트(score-rationale)는 같은 날 카드의 companion 으로 붙여 목록 줄 수에서 뺀다.
+ * 한 쪽은 넉넉히(날짜당 최대 3건 가정) 읽고, 40일이 안 차면 쪽을 이어 읽는다(RE_BRIEF_PAGES_MAX). 부속 리포트(score-rationale)는 같은 날 카드의 companion 으로 붙인다.
  */
 export const RE_BRIEF_ROWS_MAX = RE_BRIEF_LIST_MAX * 3;
 export const RE_BRIEF_LIST_COLUMNS = 'id, slug, title, headline, summary, report_date';
@@ -308,15 +308,21 @@ export type ReBriefListItem = {
 	companion?: { slug: string; title: string };
 };
 
-/** 행(날짜 내림차순·slug 오름차순) → 날짜별 한 줄. 부속(score-rationale)은 그날 본 리포트에 붙이고, 본 리포트가 없는 날은 부속이 본 줄이 된다. */
+/**
+ * 행(날짜 내림차순·slug 오름차순) → 날짜별 줄. 부속(score-rationale)은 그날 본 리포트에 붙이고, 본 리포트가 없는 날은 부속이 본 줄이 된다.
+ * maxDays = 서로 다른 날짜 수(줄 수가 아니다) — 같은 날 본 리포트가 여럿이어도 40일치가 그대로 보인다(R1 리뷰 Info).
+ */
 export function groupBriefRows(
 	rows: readonly ReBriefListItem[],
-	max = RE_BRIEF_LIST_MAX
+	maxDays = RE_BRIEF_LIST_MAX
 ): ReBriefListItem[] {
 	const byDate = new Map<string, { main: ReBriefListItem[]; comp: ReBriefListItem | null }>();
 	for (const r of rows) {
 		let g = byDate.get(r.report_date);
-		if (!g) byDate.set(r.report_date, (g = { main: [], comp: null }));
+		if (!g) {
+			if (byDate.size >= maxDays) continue;
+			byDate.set(r.report_date, (g = { main: [], comp: null }));
+		}
 		if (r.slug === RATIONALE_SLUG) g.comp ??= r;
 		else g.main.push(r);
 	}
@@ -332,23 +338,37 @@ export function groupBriefRows(
 			);
 		});
 	}
-	return out.slice(0, max);
+	return out;
 }
 
+/** 목록을 채우려고 이어 읽는 쪽수 상한(쪽당 RE_BRIEF_ROWS_MAX행). 날짜당 행이 아주 많은 이상한 경우에도 읽기는 여기서 멈춘다 */
+export const RE_BRIEF_PAGES_MAX = 4;
+
 export async function listReBriefs(repo: RepoClient): Res<ReBriefListItem[]> {
-	let b = fromRepo(repo, 'reports')
-		.select(RE_BRIEF_LIST_COLUMNS)
-		.eq('kind', 'realestate_brief')
-		.is('archived_at', null);
-	b = withOwnerFilter(b, requireOwnerId(repo));
-	const { data, error } = await b
-		.order('report_date', { ascending: false })
-		.order('slug', { ascending: true })
-		.limit(RE_BRIEF_ROWS_MAX);
-	return {
-		data: groupBriefRows((data ?? []) as ReBriefListItem[]),
-		error: error as Error | null
-	};
+	const rows: ReBriefListItem[] = [];
+	const days = new Set<string>();
+	for (let page = 0; page < RE_BRIEF_PAGES_MAX; page++) {
+		let b = fromRepo(repo, 'reports')
+			.select(RE_BRIEF_LIST_COLUMNS)
+			.eq('kind', 'realestate_brief')
+			.is('archived_at', null);
+		b = withOwnerFilter(b, requireOwnerId(repo));
+		const from = page * RE_BRIEF_ROWS_MAX;
+		const { data, error } = await b
+			.order('report_date', { ascending: false })
+			.order('slug', { ascending: true })
+			.order('id', { ascending: true })
+			.range(from, from + RE_BRIEF_ROWS_MAX - 1);
+		if (error) return { data: [], error: error as Error };
+		const got = (data ?? []) as ReBriefListItem[];
+		for (const r of got) {
+			rows.push(r);
+			days.add(r.report_date);
+		}
+		// 마지막 쪽이거나, 마지막(40번째) 날짜가 끝났음을 보일 만큼(41번째 날짜가 보임) 읽었으면 멈춘다
+		if (got.length < RE_BRIEF_ROWS_MAX || days.size > RE_BRIEF_LIST_MAX) break;
+	}
+	return { data: groupBriefRows(rows), error: null };
 }
 
 /** 부동산 브리핑 상세 메타(본문은 받지 않음 — 렌더 캐시는 readBriefingBody가 따로 읽는다) */

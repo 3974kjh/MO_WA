@@ -4,6 +4,7 @@
  * 그 전에 replaceState를 부르면 운영에서는 `reading '$set'`, 개발에서는 'before router is initialized' 예외가 나고 주소가 안 바뀐다.
  * 이 흉내는 그 순서를 그대로 재현한다: 준비 전 replaceState는 기록만 하고(early) 버린다.
  */
+import { DEFAULT_CRITERIA } from '$lib/realestate/criteria';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { page } from 'vitest/browser';
@@ -73,6 +74,13 @@ const dataFor = (href: string) => {
 		briefs: [],
 		trend: null,
 		trendQuery: { src: 'reb', cad: 'weekly', metric: 'sale' },
+		criteria: {
+			value: DEFAULT_CRITERIA,
+			isDefault: true,
+			updatedAt: null,
+			updatedBy: null,
+			error: false
+		},
 		error: null,
 		priceError: null,
 		mapKeyId: null,

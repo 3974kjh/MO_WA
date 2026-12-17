@@ -2,6 +2,7 @@
  * FE-12 /realestate(client): 5탭 · 키 없음 폴백(네트워크 요청 없음) · 목록 대안 · 모바일 목록|지도 전환·시트 · 빈/오류 상태.
  * 키가 있는 경로(지도 상태기계)는 ComplexMap.svelte.spec.ts에서 가짜 SDK로 본다.
  */
+import { DEFAULT_CRITERIA } from '$lib/realestate/criteria';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { page, userEvent } from 'vitest/browser';
@@ -85,6 +86,13 @@ const data = (o: Record<string, unknown> = {}) =>
 		briefs: [],
 		trend: null,
 		trendQuery: { src: 'reb', cad: 'weekly', metric: 'sale' },
+		criteria: {
+			value: DEFAULT_CRITERIA,
+			isDefault: true,
+			updatedAt: null,
+			updatedBy: null,
+			error: false
+		},
 		...buildComplexMapModel(ROWS, [
 			{ complex_id: '00000000-0000-4000-8000-000000000001', as_of: '2026-11-04', med_price: 59600 }
 		]),
