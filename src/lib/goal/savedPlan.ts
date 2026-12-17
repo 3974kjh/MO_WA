@@ -84,6 +84,51 @@ export interface PlanColumns {
 
 const round = (x: number, d: number) => Math.round(x * 10 ** d) / 10 ** d;
 
+/** DB CHECK(octet_length(jsonb::text))와 같은 상한(G5 마이그레이션) */
+export const PLAN_DB_BYTES = {
+	instruments: 8192,
+	rules: 16384,
+	cost_profile: 4096,
+	assumptions: 16384,
+	last_result: 4096
+} as const;
+const COLUMN_LABEL: Record<keyof typeof PLAN_DB_BYTES, string> = {
+	instruments: '종목 목록이 너무 길어요. 종목 수를 줄이거나 이름을 짧게 해 주세요.',
+	rules: '적립 규칙 입력이 너무 길어요.',
+	cost_profile: '비용 입력이 너무 길어요.',
+	assumptions: '입력 칸 내용이 너무 길어요.',
+	last_result: '계산 결과 요약이 너무 길어요.'
+};
+
+/** Postgres jsonb::text 모양(쉼표·콜론 뒤 공백)으로 센 바이트 — DB 크기 검사와 같은 기준 */
+function pgJsonText(v: unknown): string {
+	if (v === null || v === undefined) return 'null';
+	if (typeof v !== 'object') return JSON.stringify(v);
+	if (Array.isArray(v)) return '[' + v.map(pgJsonText).join(', ') + ']';
+	return (
+		'{' +
+		Object.entries(v as Record<string, unknown>)
+			.filter(([, x]) => x !== undefined)
+			.map(([k, x]) => JSON.stringify(k) + ': ' + pgJsonText(x))
+			.join(', ') +
+		'}'
+	);
+}
+export function pgJsonBytes(v: unknown): number {
+	return new TextEncoder().encode(pgJsonText(v)).length;
+}
+
+/** NUL 또는 짝 없는 서로게이트(DB text·jsonb가 받지 못한다)가 든 글자가 있는지(키 포함, 깊이 우선) */
+export function hasBadText(v: unknown): boolean {
+	if (typeof v === 'string')
+		// eslint-disable-next-line no-control-regex
+		return /\u0000|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(v);
+	if (Array.isArray(v)) return v.some(hasBadText);
+	if (v && typeof v === 'object')
+		return Object.entries(v).some(([k, x]) => hasBadText(k) || hasBadText(x));
+	return false;
+}
+
 export type PlanCheck = { ok: true; columns: PlanColumns } | { ok: false; message: string };
 
 /** 저장 가능한지 + DB 칸. 화면(버튼 활성)과 서버(최종 검사)가 같은 함수를 쓴다 */
@@ -100,6 +145,15 @@ export function checkPlanDraft(d: PlanDraft, lastResult: Record<string, string> 
 	if (!r.rules) return { ok: false, message: '적립 규칙의 오류 칸을 먼저 고쳐 주세요.' };
 	if (d.instruments.length > PLAN_MAX_INSTRUMENTS)
 		return { ok: false, message: '종목이 너무 많아요.' };
+	// 쓰기 전에 DB가 거절할 글자·크기를 막는다(일반 500 대신 칸 안내 400 — G5 L-1)
+	if (hasBadText(d.title))
+		return { ok: false, message: '계획 이름에 쓸 수 없는 글자가 있어요. 지우고 다시 넣어 주세요.' };
+	if (hasBadText(d.instruments))
+		return { ok: false, message: '종목 이름에 쓸 수 없는 글자가 있어요.' };
+	if (hasBadText(d.form) || hasBadText(d.rules) || hasBadText(lastResult))
+		return { ok: false, message: '입력 칸에 쓸 수 없는 글자가 있어요. 지우고 다시 넣어 주세요.' };
+	if (new Set(d.instruments.map((i) => i.holdingId)).size !== d.instruments.length)
+		return { ok: false, message: '같은 종목이 두 번 들어 있어요.' };
 	const cost: Record<string, string> = {};
 	const rest: Record<string, unknown> = { ...d.form };
 	for (const k of COST_KEYS) {
@@ -107,35 +161,35 @@ export function checkPlanDraft(d: PlanDraft, lastResult: Record<string, string> 
 		delete rest[k];
 	}
 	const t = p.target;
-	return {
-		ok: true,
-		columns: {
-			title,
-			status: 'active',
-			target_date: p.targetDate,
-			target_kind: KIND_DB[d.form.targetKind],
-			// 비율은 % 칸(DB numeric 자리수에 맞춰 반올림: 0.07×100 = 7.000000000000001 방지)
-			target_value: t.kind === 'amount' ? t.amount : round(t.rate * 100, 4),
-			start_amount: Math.round(p.start),
-			monthly_amount: Math.round(p.monthly),
-			max_drawdown_pct: p.lossLimit === null ? null : round(p.lossLimit * 100, 3),
+	const columns: PlanColumns = {
+		title,
+		status: 'active',
+		target_date: p.targetDate,
+		target_kind: KIND_DB[d.form.targetKind],
+		// 비율은 % 칸(DB numeric 자리수에 맞춰 반올림: 0.07×100 = 7.000000000000001 방지)
+		target_value: t.kind === 'amount' ? t.amount : round(t.rate * 100, 4),
+		start_amount: Math.round(p.start),
+		monthly_amount: Math.round(p.monthly),
+		max_drawdown_pct: p.lossLimit === null ? null : round(p.lossLimit * 100, 3),
+		schema_version: PLAN_SCHEMA_VERSION,
+		instruments: d.instruments.map((i) => ({
+			holding_id: i.holdingId,
+			name: i.name,
+			ticker: i.ticker,
+			currency: i.currency,
+			ai_exposed: i.aiExposed
+		})),
+		cost_profile: cost,
+		rules: { ...d.rules, schema_version: PLAN_SCHEMA_VERSION },
+		assumptions: {
 			schema_version: PLAN_SCHEMA_VERSION,
-			instruments: d.instruments.map((i) => ({
-				holding_id: i.holdingId,
-				name: i.name,
-				ticker: i.ticker,
-				currency: i.currency,
-				ai_exposed: i.aiExposed
-			})),
-			cost_profile: cost,
-			rules: { ...d.rules, schema_version: PLAN_SCHEMA_VERSION },
-			assumptions: {
-				schema_version: PLAN_SCHEMA_VERSION,
-				form: rest as PlanColumns['assumptions']['form']
-			},
-			last_result: lastResult
-		}
+			form: rest as PlanColumns['assumptions']['form']
+		},
+		last_result: lastResult
 	};
+	for (const k of Object.keys(PLAN_DB_BYTES) as (keyof typeof PLAN_DB_BYTES)[])
+		if (pgJsonBytes(columns[k]) > PLAN_DB_BYTES[k]) return { ok: false, message: COLUMN_LABEL[k] };
+	return { ok: true, columns };
 }
 
 /** DB 행(이미 서버에서 모양 검증) → 화면 초안. 모르는 칸은 빈 값(앞으로 칸이 늘어도 깨지지 않게) */

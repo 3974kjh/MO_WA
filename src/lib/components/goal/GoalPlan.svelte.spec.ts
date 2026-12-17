@@ -96,7 +96,11 @@ describe('계획 저장(G5)', () => {
 		const btn = q<HTMLButtonElement>('[data-testid="goal-plan-save"]');
 		expect(btn.disabled).toBe(false);
 		btn.click();
-		await settle();
+		// 저장 모듈은 누를 때 동적으로 불러온다 — 부하 때 느려도 고정 대기 대신 결과를 기다린다(G5 L-2)
+		await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1), { timeout: 10_000 });
+		await vi.waitFor(() => expect(document.body.textContent).toContain('계획을 저장했어요'), {
+			timeout: 10_000
+		});
 		const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
 		const body = JSON.parse(String((init.body as FormData).get('plan')));
 		expect(body).toMatchObject({ id: PID, version: 3, draft: { title: '노후 계획 2' } });
@@ -122,8 +126,8 @@ describe('계획 저장(G5)', () => {
 		t.dispatchEvent(new Event('input', { bubbles: true }));
 		flushSync();
 		q<HTMLButtonElement>('[data-testid="goal-plan-save"]').click();
+		await vi.waitFor(() => expect(t.value).toBe('다른 탭 계획'), { timeout: 10_000 });
 		await settle();
-		expect(t.value).toBe('다른 탭 계획');
 		expect(q('[data-testid="goal-plan-status"]').textContent).toContain('저장된 버전 5');
 		expect(document.body.textContent).toContain('먼저 바뀌었어요');
 		expect(q<HTMLButtonElement>('[data-testid="goal-plan-save"]').disabled).toBe(true);
@@ -220,6 +224,7 @@ describe('G8 후속', () => {
 			series: { status: 'ready', asOf: '2026-12-18', series: [], onRequest: ['KRX:005930'] },
 			savedPlan: ready_(plan())
 		});
+		await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalled(), { timeout: 10_000 });
 		await settle();
 		const urls = fetchSpy.mock.calls.map((c: unknown[]) => String(c[0]));
 		expect(urls).toEqual(['/goal/series/KRX%3A005930']);

@@ -542,3 +542,37 @@ describe('/goal ?/savePlan (G5)', () => {
 		expect(r.status).toBe(400);
 	});
 });
+
+describe('/goal 저장 — DB가 거절할 글자·크기는 쓰기 전에 400(G5 L-1)', () => {
+	it.each([
+		['이름의 NUL', { title: '노후\u0000계획' }, '계획 이름에 쓸 수 없는 글자'],
+		[
+			'종목 이름의 짝 없는 서로게이트',
+			{
+				instruments: [
+					{ holdingId: 'p2', name: 'A\ud800', ticker: null, currency: 'USD', aiExposed: false }
+				]
+			},
+			'종목 이름에 쓸 수 없는 글자'
+		],
+		[
+			'같은 종목 두 번',
+			{
+				instruments: [
+					{ holdingId: 'p2', name: 'A', ticker: null, currency: 'USD', aiExposed: false },
+					{ holdingId: 'p2', name: 'B', ticker: null, currency: 'USD', aiExposed: false }
+				]
+			},
+			'같은 종목이 두 번'
+		]
+	])('%s', async (_n, over, msg) => {
+		repo.saveGoalPlan.mockClear();
+		const r = (await post({ draft: { ...goodDraft(), ...over }, id: null, version: null })) as {
+			status: number;
+			data: { message: string };
+		};
+		expect(r.status).toBe(400);
+		expect(r.data.message).toContain(msg);
+		expect(repo.saveGoalPlan).not.toHaveBeenCalled();
+	});
+});

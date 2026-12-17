@@ -91,10 +91,11 @@
 				autocomplete="off"
 				bind:value={rules[key]}
 				aria-invalid={errors[key] ? 'true' : undefined}
+				aria-describedby={errors[key] ? `gr-${key}-e` : undefined}
 			/>
 			<span class="unit">{unit}</span>
 		</div>
-		{#if errors[key]}<p class="err">{errors[key]}</p>{/if}
+		{#if errors[key]}<p class="err" id="gr-{key}-e">{errors[key]}</p>{/if}
 	</div>
 {/snippet}
 
@@ -124,33 +125,44 @@
 	<fieldset class="tiers">
 		<legend>기준가 아래 추가 매수 구간</legend>
 		{#each rules.tiers as t, i (i)}
+			{@const err = errors[`tier${i}`]}
+			<!-- 좁은 폭(360·390)에서는 '하락' 묶음과 '추가 + 빼기' 묶음이 각각 한 줄(G5 N-2) -->
 			<div class="tier" data-testid="goal-rule-tier">
-				<label class="sr-only" for="gr-drop-{i}">{i + 1}구간 하락</label>
-				<input
-					id="gr-drop-{i}"
-					class="input"
-					inputmode="decimal"
-					autocomplete="off"
-					bind:value={t.drop}
-				/>
-				<span class="unit">% 내리면 월 적립의</span>
-				<label class="sr-only" for="gr-extra-{i}">{i + 1}구간 추가</label>
-				<input
-					id="gr-extra-{i}"
-					class="input"
-					inputmode="decimal"
-					autocomplete="off"
-					bind:value={t.extra}
-				/>
-				<span class="unit">% 추가</span>
-				<button type="button" class="link" onclick={() => removeTier(i)}>빼기</button>
+				<span class="seg">
+					<label class="sr-only" for="gr-drop-{i}">{i + 1}구간 하락</label>
+					<input
+						id="gr-drop-{i}"
+						class="input"
+						inputmode="decimal"
+						autocomplete="off"
+						bind:value={t.drop}
+						aria-invalid={err ? 'true' : undefined}
+						aria-describedby={err ? `gr-tier-${i}-e` : undefined}
+					/>
+					<span class="unit">% 내리면 월 적립의</span>
+				</span>
+				<span class="seg">
+					<label class="sr-only" for="gr-extra-{i}">{i + 1}구간 추가</label>
+					<input
+						id="gr-extra-{i}"
+						class="input"
+						inputmode="decimal"
+						autocomplete="off"
+						bind:value={t.extra}
+						aria-invalid={err ? 'true' : undefined}
+						aria-describedby={err ? `gr-tier-${i}-e` : undefined}
+					/>
+					<span class="unit">% 추가</span>
+					<button
+						type="button"
+						class="link"
+						aria-label="{i + 1}구간 빼기"
+						onclick={() => removeTier(i)}>빼기</button
+					>
+				</span>
 			</div>
+			{#if err}<p class="err" id="gr-tier-{i}-e">{i + 1}구간: {err}</p>{/if}
 		{/each}
-		{#each Object.entries(errors).filter(([k]) => k.startsWith('tier')) as [k, m] (k)}<p
-				class="err"
-			>
-				{k === 'tier0' ? '' : Number(k.slice(4)) + 1 + '구간: '}{m}
-			</p>{/each}
 		{#if rules.tiers.length < MAX_TIERS}
 			<button type="button" class="chip" onclick={addTier} data-testid="goal-rule-add"
 				>구간 더하기</button
@@ -249,8 +261,17 @@
 		flex: 1;
 		min-width: 0;
 	}
+	.tier {
+		gap: 8px 12px;
+	}
+	.seg {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		white-space: nowrap;
+	}
 	.tier .input {
-		width: 5.5em;
+		width: 5em;
 		min-width: 0;
 	}
 	.unit {
@@ -302,6 +323,10 @@
 		cursor: pointer;
 	}
 	.link {
+		/* 터치 영역 44×44 이상(G5 N-2, 모바일 주요 동작 기준 44) */
+		min-width: 44px;
+		min-height: 44px;
+		align-self: center;
 		padding: 0 10px;
 		border-color: transparent;
 		background: transparent;

@@ -64,3 +64,40 @@ describe('checkPlanDraft (G5)', () => {
 		expect(back.form.inflationPct).toBe('');
 	});
 });
+
+describe('checkPlanDraft — DB가 거절할 글자·크기(G5 L-1)', () => {
+	const inst = (i: number, name: string) => ({
+		holdingId: 'p' + i,
+		name,
+		ticker: null,
+		currency: 'KRW' as const,
+		aiExposed: false
+	});
+	it('NUL·짝 없는 서로게이트(이름·종목·입력 칸·키)는 칸 안내 메시지', () => {
+		const msg = (d: PlanDraft, lr?: Record<string, string>) => {
+			const r = checkPlanDraft(d, lr);
+			return r.ok ? '' : r.message;
+		};
+		expect(msg(draft({ title: 'a\u0000b' }))).toContain('계획 이름');
+		expect(msg(draft({ title: 'a\udc00' }))).toContain('계획 이름');
+		expect(msg(draft({ instruments: [inst(1, 'x\ud83d')] }))).toContain('종목 이름');
+		const f = draft();
+		(f.form as unknown as Record<string, string>).extra = 'a\u0000';
+		expect(msg(f)).toContain('입력 칸');
+		expect(msg(draft(), { ['k\u0000']: '1' })).toContain('입력 칸');
+		// 짝이 맞는 이모지·한글은 괜찮다
+		expect(checkPlanDraft(draft({ title: '노후 😀' })).ok).toBe(true);
+	});
+	it('종목 목록이 저장 크기(8192B)를 넘으면 줄이라는 안내', () => {
+		const many = Array.from({ length: 30 }, (_, i) => inst(i, '가'.repeat(80)));
+		const r = checkPlanDraft(draft({ instruments: many }));
+		expect(r.ok).toBe(false);
+		if (!r.ok) expect(r.message).toContain('종목 목록이 너무 길어요');
+		const few = Array.from({ length: 30 }, (_, i) => inst(i, 'A' + i));
+		expect(checkPlanDraft(draft({ instruments: few })).ok).toBe(true);
+	});
+	it('같은 종목(holdingId) 두 번은 저장 불가(I-3)', () => {
+		const r = checkPlanDraft(draft({ instruments: [inst(1, 'A'), inst(1, 'B')] }));
+		expect(r.ok).toBe(false);
+	});
+});
