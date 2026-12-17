@@ -121,31 +121,49 @@ describe('getGoalPlanCheckByRef · insertGoalPlanCheck', () => {
 });
 
 describe('goal_plans 읽기(봇 경로)', () => {
-	it('listGoalPlansForRead: owner·active, 보관 포함 시 in, 활성 먼저', async () => {
-		const f = fake(() => ({
-			status: 200,
-			body: [
-				{ id: P2, status: 'archived' },
-				{ id: P1, status: 'active' }
-			]
+	it('listGoalPlansForRead: 활성 먼저 따로 읽고 남는 자리만 보관(최신순) — 더 최근 보관 5건이 활성을 밀어내지 않는다(G6 L-2)', async () => {
+		const archivedRows = Array.from({ length: 6 }, (_, i) => ({
+			id: 'a' + i,
+			status: 'archived',
+			updated_at: '2026-12-1' + i
 		}));
+		const f = fake((_m, p) => {
+			const s = p.get('status');
+			if (s === 'eq.active')
+				return { status: 200, body: [{ id: P1, status: 'active', updated_at: '2026-01-01' }] };
+			return { status: 200, body: archivedRows.slice(0, Number(p.get('limit'))) };
+		});
 		const r = await listGoalPlansForRead(f.repo, { includeArchived: true });
-		expect(r.data.map((x) => x.id)).toEqual([P1, P2]);
-		expect(f.requests[0].params.get('status')).toBe('in.(active,archived)');
-		expect(f.requests[0].params.get('owner_id')).toBe('eq.' + OWNER);
+		expect(r.data.map((x) => x.id)).toEqual([P1, 'a0', 'a1', 'a2', 'a3']);
+		expect(f.requests.map((q) => q.params.get('status'))).toEqual(['eq.active', 'eq.archived']);
 		expect(f.requests[0].params.get('limit')).toBe('5');
+		expect(f.requests[1].params.get('limit')).toBe('4');
+		for (const q of f.requests) {
+			expect(q.params.get('owner_id')).toBe('eq.' + OWNER);
+			expect(q.params.get('order')).toBe('updated_at.desc');
+		}
 		const g = fake(() => ({ status: 200, body: [] }));
 		await listGoalPlansForRead(g.repo);
+		expect(g.requests).toHaveLength(1);
 		expect(g.requests[0].params.get('status')).toBe('eq.active');
 		expect((await listGoalPlansForRead(fake(() => MISSING).repo)).missing).toBe(true);
+		const half = fake((_m, p) =>
+			p.get('status') === 'eq.active' ? { status: 200, body: [] } : MISSING
+		);
+		expect((await listGoalPlansForRead(half.repo, { includeArchived: true })).missing).toBe(true);
 	});
 	it('getGoalPlanHead: id·owner 조건, 없으면 null, 표 없으면 missing', async () => {
-		const f = fake(() => ({ status: 200, body: [{ id: P1, status: 'active', version: 4 }] }));
+		const f = fake(() => ({
+			status: 200,
+			body: [{ id: P1, status: 'active', version: 4, created_at: '2026-12-01T00:00:00Z' }]
+		}));
 		expect((await getGoalPlanHead(f.repo, P1)).data).toEqual({
 			id: P1,
 			status: 'active',
-			version: 4
+			version: 4,
+			created_at: '2026-12-01T00:00:00Z'
 		});
+		expect(f.requests[0].params.get('select')).toContain('created_at');
 		expect(f.requests[0].params.get('id')).toBe('eq.' + P1);
 		expect(f.requests[0].params.get('owner_id')).toBe('eq.' + OWNER);
 		expect(

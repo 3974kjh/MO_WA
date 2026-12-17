@@ -71,4 +71,30 @@ describe('RulesEditor', () => {
 			expect(r.width).toBeGreaterThanOrEqual(44);
 			expect(r.height).toBeGreaterThanOrEqual(44);
 		});
+	it('같은 하락 % 구간은 목록 위 한 줄 오류이고 어느 줄도 invalid로 표시하지 않는다(G6 L-3)', async () => {
+		render(RulesEditor, {
+			rules: {
+				...EMPTY_RULES,
+				refPrice: '270',
+				tiers: [
+					{ drop: '10', extra: '50' },
+					{ drop: '20', extra: '100' },
+					{ drop: '20', extra: '150' }
+				]
+			},
+			aiIds: [],
+			holdings,
+			holdingId: 'p1',
+			monthly: 1_000_000
+		});
+		await tick();
+		const banner = qs('[data-testid="goal-rule-tiers-error"]');
+		expect(banner.textContent).toContain('같은 하락 % 구간');
+		expect(banner.textContent).not.toContain('1구간');
+		expect(qs('fieldset.tiers').getAttribute('aria-describedby')).toBe('gr-tiers-e');
+		for (const i of [0, 1, 2]) {
+			expect(qs('#gr-drop-' + i).hasAttribute('aria-invalid')).toBe(false);
+			expect(document.getElementById('gr-tier-' + i + '-e')).toBeNull();
+		}
+	});
 });

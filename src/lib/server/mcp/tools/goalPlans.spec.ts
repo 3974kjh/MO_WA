@@ -43,7 +43,9 @@ vi.mock('$lib/server/repo', async (importOriginal) => {
 			if (db.plansMissing) return { data: null, error: null, missing: true };
 			const p = db.plans.find((x) => x.id === id);
 			return {
-				data: p ? { id: p.id, status: p.status, version: p.version } : null,
+				data: p
+					? { id: p.id, status: p.status, version: p.version, created_at: p.created_at }
+					: null,
 				error: null,
 				missing: false
 			};
@@ -137,7 +139,7 @@ function plan(over: Row = {}): Row {
 		last_result: { median: 1 },
 		schema_version: 1,
 		locked_until: null,
-		created_at: 'c',
+		created_at: '2024-06-01T00:00:00Z',
 		updated_at: 'u',
 		archived_at: null,
 		...over
@@ -317,6 +319,7 @@ describe('record_goal_plan_check', () => {
 		['미래 날짜', { as_of: '2026-12-19' }],
 		['없는 날짜', { as_of: '2026-02-30' }],
 		['너무 옛날', { as_of: '2025-01-01' }],
+		['367일 전', { as_of: '2025-12-16' }],
 		['모르는 kind', { kind: 'weekly' }],
 		['client_ref 형식', { client_ref: 'a b' }],
 		['다른 owner_id 주입', { owner_id: '00000000-0000-4000-8000-0000000000cc' }],
@@ -342,5 +345,59 @@ describe('record_goal_plan_check', () => {
 			err(await (await harness()).call('record_goal_plan_check', check({ result: huge }))).code
 		).toBe('PAYLOAD_TOO_LARGE');
 		expect(db.inserts).toHaveLength(0);
+	});
+});
+
+describe('record_goal_plan_check — 날짜 경계(G6 I-2)', () => {
+	it('366일 전까지는 받는다', async () => {
+		const r = ok(
+			await (await harness()).call('record_goal_plan_check', check({ as_of: '2025-12-17' }))
+		);
+		expect(r.status).toBe('inserted');
+	});
+	it('KST 자정 경계: 15:00Z는 다음 날 KST 00:00 → 그날 as_of 허용, 14:59:59Z면 미래', async () => {
+		goalPlansClock.now = () => Date.parse('2026-12-18T14:59:59Z');
+		const early = err(
+			await (await harness()).call('record_goal_plan_check', check({ as_of: '2026-12-19' }))
+		);
+		expect(early.code).toBe('VALIDATION');
+		expect(JSON.stringify(early.errors)).toContain('future');
+		goalPlansClock.now = () => Date.parse('2026-12-18T15:00:00Z');
+		const r = ok(
+			await (await harness()).call('record_goal_plan_check', check({ as_of: '2026-12-19' }))
+		);
+		expect(r.status).toBe('inserted');
+	});
+	it('계획 생성일(KST) 이전 날짜는 거절, 생성 당일(KST)은 허용', async () => {
+		// 2026-12-17T15:30Z = 2026-12-18 00:30 KST
+		db.plans = [plan({ created_at: '2026-12-17T15:30:00Z' })];
+		const before = err(
+			await (await harness()).call('record_goal_plan_check', check({ as_of: '2026-12-17' }))
+		);
+		expect(before.code).toBe('VALIDATION');
+		expect(JSON.stringify(before.errors)).toContain('2026-12-18');
+		expect(db.inserts).toHaveLength(0);
+		const same = ok(await (await harness()).call('record_goal_plan_check', check()));
+		expect(same.status).toBe('inserted');
+	});
+	it('설명에 note 바이트 비교(NFC/NFD) 안내가 있다', async () => {
+		const { registerGoalPlanTools } = await import('./goalPlans');
+		const descs: string[] = [];
+		const server = {
+			registerTool: (_n: string, c: { description: string }) => descs.push(c.description)
+		} as unknown as McpServer;
+		const ctx = createStubMcpContext({ scopes: ['read', 'goal_plans:check'], botClientId: BOT });
+		registerGoalPlanTools({
+			server,
+			ctx,
+			repo: null as never,
+			recorder: createAuditRecorder({
+				sink: createMemoryAuditSink(),
+				waitUntil: createImmediateWaitUntil()
+			}),
+			metaBase: {}
+		});
+		expect(descs.join(' ')).toContain('NFC/NFD');
+		expect(descs.join(' ')).toContain('366일');
 	});
 });

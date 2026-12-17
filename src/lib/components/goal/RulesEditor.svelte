@@ -122,8 +122,17 @@
 		</div>
 	</div>
 
-	<fieldset class="tiers">
+	<fieldset class="tiers" aria-describedby={errors.tiers ? 'gr-tiers-e' : undefined}>
 		<legend>기준가 아래 추가 매수 구간</legend>
+		<!-- 목록 전체 오류(같은 구간·개수)는 특정 줄 탓이 아니라 목록 위에 한 번(G6 리뷰 L-3) -->
+		{#if errors.tiers}<p
+				class="err"
+				id="gr-tiers-e"
+				role="alert"
+				data-testid="goal-rule-tiers-error"
+			>
+				{errors.tiers}
+			</p>{/if}
 		{#each rules.tiers as t, i (i)}
 			{@const err = errors[`tier${i}`]}
 			<!-- 좁은 폭(360·390)에서는 '하락' 묶음과 '추가 + 빼기' 묶음이 각각 한 줄(G5 N-2) -->

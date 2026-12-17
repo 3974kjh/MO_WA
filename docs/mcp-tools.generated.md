@@ -1476,7 +1476,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
 - **Required scope:** `goal_plans:check`
 - **Annotations:** idempotentHint=true, destructiveHint=false
 
-목표 전략 계획의 점검 결과를 1건 남긴다(scope goal_plans:check 전용). 계획 본문은 바꾸지 못한다. 입력(strict): plan_id(uuid), plan_version(get_goal_plans의 version — 다르면 CONFLICT, 다시 읽고 점검), as_of(YYYY-MM-DD, 오늘 KST 이하·400일 이내), kind daily|thesis|drop_compare, result(객체, 키 ≤64자, 깊이 ≤5, 저장 크기 ≤8192B), note(선택, 1~1000자), client_ref(멱등 키 [A-Za-z0-9._:-]{1,80}, 예: fm:daily:2026-12-18 — 같은 키·같은 내용 재전송은 unchanged, 다른 내용은 CONFLICT), dry_run(선택). 보관된 계획은 기록하지 않는다. 근거 없는 숫자를 result에 넣지 말 것(출처·기준일을 함께). 삭제·수정 도구는 없다. 표가 아직 없으면 INTERNAL(아무것도 쓰지 않음).
+목표 전략 계획의 점검 결과를 1건 남긴다(scope goal_plans:check 전용). 계획 본문은 바꾸지 못한다. 입력(strict): plan_id(uuid), plan_version(get_goal_plans의 version — 다르면 CONFLICT, 다시 읽고 점검), as_of(YYYY-MM-DD, 오늘 KST 이하·366일 이내·계획 생성일(KST) 이후), kind daily|thesis|drop_compare, result(객체, 키 ≤64자, 깊이 ≤5, 저장 크기 ≤8192B), note(선택, 1~1000자), client_ref(멱등 키 [A-Za-z0-9._:-]{1,80}, 예: fm:daily:2026-12-18 — 같은 키·같은 내용 재전송은 unchanged, 다른 내용은 CONFLICT), dry_run(선택). note 비교는 글자 바이트 그대로라 유니코드 정규화(NFC/NFD)만 달라도 CONFLICT. 보관된 계획은 기록하지 않는다. 근거 없는 숫자를 result에 넣지 말 것(출처·기준일을 함께). 삭제·수정 도구는 없다. 표가 아직 없으면 INTERNAL(아무것도 쓰지 않음).
 
 #### Input JSON Schema
 

@@ -52,7 +52,8 @@ export const GOAL_CHECK_MAX_REQUEST_BYTES = 16_384;
 export const GOAL_CHECK_RESULT_DB_MAX = 8_192;
 export const GOAL_CHECK_NOTE_MAX = 1_000;
 /** as_of는 오늘(KST)부터 이만큼 전까지 */
-export const GOAL_CHECK_MAX_AGE_DAYS = 400;
+/** 설계(366일)와 같다(G6 리뷰 I-2). 계획 생성일(KST) 이전 날짜도 거절한다 */
+export const GOAL_CHECK_MAX_AGE_DAYS = 366;
 export const GOAL_CHECKS_LIMIT_MAX = 20;
 export const GOAL_PLANS_LIMIT = 5;
 /** 시계(시험에서 바꾼다) */
@@ -326,7 +327,7 @@ export async function recordGoalPlanCheckHandler(
 	const plan = unwrapDb({ data: head.data, error: head.error });
 	if (!plan)
 		fail('NOT_FOUND', issue(GOAL_RULES.plan, 'plan not found for this key owner', 'plan_id'));
-	const p = plan as { status: string; version: number };
+	const p = plan as { status: string; version: number; created_at: string };
 	if (p.status !== 'active')
 		fail(
 			'VALIDATION',
@@ -344,6 +345,13 @@ export async function recordGoalPlanCheckHandler(
 				`plan changed (current version ${p.version}); re-read get_goal_plans and check again`,
 				'plan_version'
 			)
+		);
+	// 계획이 생기기 전 날짜의 점검은 지금 버전에 남기지 않는다(생성 시각을 KST 날짜로, G6 리뷰 I-2)
+	const createdKst = kstDate(Date.parse(p.created_at));
+	if (Number.isFinite(Date.parse(p.created_at)) && a.as_of < createdKst)
+		fail(
+			'VALIDATION',
+			issue(GOAL_RULES.plan, `as_of is before the plan was created (${createdKst} KST)`, 'as_of')
 		);
 	if (a.dry_run)
 		return {
@@ -454,9 +462,10 @@ export function registerGoalPlanTools(reg: ToolRegistrationContext): void {
 			title: 'Record a goal plan check (daily / thesis)',
 			description:
 				'목표 전략 계획의 점검 결과를 1건 남긴다(scope goal_plans:check 전용). 계획 본문은 바꾸지 못한다. ' +
-				'입력(strict): plan_id(uuid), plan_version(get_goal_plans의 version — 다르면 CONFLICT, 다시 읽고 점검), as_of(YYYY-MM-DD, 오늘 KST 이하·400일 이내), ' +
+				'입력(strict): plan_id(uuid), plan_version(get_goal_plans의 version — 다르면 CONFLICT, 다시 읽고 점검), as_of(YYYY-MM-DD, 오늘 KST 이하·366일 이내·계획 생성일(KST) 이후), ' +
 				`kind daily|thesis|drop_compare, result(객체, 키 ≤64자, 깊이 ≤5, 저장 크기 ≤${GOAL_CHECK_RESULT_DB_MAX}B), note(선택, 1~${GOAL_CHECK_NOTE_MAX}자), ` +
 				'client_ref(멱등 키 [A-Za-z0-9._:-]{1,80}, 예: fm:daily:2026-12-18 — 같은 키·같은 내용 재전송은 unchanged, 다른 내용은 CONFLICT), dry_run(선택). ' +
+				'note 비교는 글자 바이트 그대로라 유니코드 정규화(NFC/NFD)만 달라도 CONFLICT. ' +
 				'보관된 계획은 기록하지 않는다. 근거 없는 숫자를 result에 넣지 말 것(출처·기준일을 함께). 삭제·수정 도구는 없다. 표가 아직 없으면 INTERNAL(아무것도 쓰지 않음).',
 			inputSchema: {
 				plan_id: z.string(),

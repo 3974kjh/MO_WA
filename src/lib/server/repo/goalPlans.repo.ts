@@ -107,17 +107,32 @@ export async function listGoalPlansForRead(
 	repo: RepoClient,
 	opts: { includeArchived?: boolean; limit?: number } = {}
 ): Promise<{ data: GoalPlanReadRow[]; error: Error | null; missing: boolean }> {
-	let q = fromRepo(repo, 'goal_plans').select(READ_COLS);
-	q = withOwnerFilter(q, requireOwnerId(repo));
-	q = opts.includeArchived ? q.in('status', ['active', 'archived']) : q.eq('status', 'active');
-	const { data, error } = await q.order('updated_at', { ascending: false }).limit(opts.limit ?? 5);
-	if (error) {
+	// 활성 계획을 먼저 따로 읽고, 남는 자리만 보관 계획(최신 수정순)으로 채운다.
+	// 한 번에 '최신 5건'을 자르면 더 최근에 고친 보관 계획 5건이 활성 계획을 밀어낸다(G6 리뷰 L-2).
+	const owner = requireOwnerId(repo);
+	const limit = opts.limit ?? 5;
+	const fail = (error: unknown) => {
 		const missing = isMissingRelationError(error);
 		return { data: [], error: missing ? null : (error as Error), missing };
+	};
+	const active = await withOwnerFilter(
+		fromRepo(repo, 'goal_plans').select(READ_COLS).eq('status', 'active'),
+		owner
+	)
+		.order('updated_at', { ascending: false })
+		.limit(limit);
+	if (active.error) return fail(active.error);
+	const rows = (active.data ?? []) as GoalPlanReadRow[];
+	if (opts.includeArchived && rows.length < limit) {
+		const archived = await withOwnerFilter(
+			fromRepo(repo, 'goal_plans').select(READ_COLS).eq('status', 'archived'),
+			owner
+		)
+			.order('updated_at', { ascending: false })
+			.limit(limit - rows.length);
+		if (archived.error) return fail(archived.error);
+		rows.push(...((archived.data ?? []) as GoalPlanReadRow[]));
 	}
-	const rows = (data ?? []) as GoalPlanReadRow[];
-	// 활성 먼저(같으면 최신순 유지)
-	rows.sort((a, b) => Number(b.status === 'active') - Number(a.status === 'active'));
 	return { data: rows, error: null, missing: false };
 }
 
@@ -126,17 +141,19 @@ export async function getGoalPlanHead(
 	repo: RepoClient,
 	id: string
 ): Promise<{
-	data: { id: string; status: string; version: number } | null;
+	data: { id: string; status: string; version: number; created_at: string } | null;
 	error: Error | null;
 	missing: boolean;
 }> {
-	let q = fromRepo(repo, 'goal_plans').select('id, status, version').eq('id', id);
+	let q = fromRepo(repo, 'goal_plans').select('id, status, version, created_at').eq('id', id);
 	q = withOwnerFilter(q, requireOwnerId(repo));
 	const { data, error } = await q.limit(1);
 	if (error) {
 		const missing = isMissingRelationError(error);
 		return { data: null, error: missing ? null : (error as Error), missing };
 	}
-	const row = ((data ?? []) as Array<{ id: string; status: string; version: number }>)[0];
+	const row = (
+		(data ?? []) as Array<{ id: string; status: string; version: number; created_at: string }>
+	)[0];
 	return { data: row ?? null, error: null, missing: false };
 }

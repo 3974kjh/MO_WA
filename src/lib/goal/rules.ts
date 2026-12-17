@@ -51,7 +51,8 @@ export const EMPTY_RULES: RulesRaw = {
 	maxAi: ''
 };
 
-export type RulesField = Exclude<keyof RulesRaw, 'tiers'> | `tier${number}`;
+/** tier{i} = 그 줄의 오류, tiers = 목록 전체 오류(개수·같은 구간 — 특정 줄 탓이 아님, G6 리뷰 L-3) */
+export type RulesField = Exclude<keyof RulesRaw, 'tiers'> | `tier${number}` | 'tiers';
 export type RulesErrors = Partial<Record<RulesField, string>>;
 
 function num(s: string): number | null | 'bad' {
@@ -88,7 +89,7 @@ export function parseRules(raw: RulesRaw): { rules: GoalRules | null; errors: Ru
 	const maxAiPct = field('maxAi', 0, 100, 'AI 노출 상한은 0보다 크고 100 이하인 %예요.', true);
 
 	const tiers: RuleTier[] = [];
-	if (raw.tiers.length > MAX_TIERS) errors.tier0 = '추가 매수 구간은 ' + MAX_TIERS + '개까지예요.';
+	if (raw.tiers.length > MAX_TIERS) errors.tiers = '추가 매수 구간은 ' + MAX_TIERS + '개까지예요.';
 	raw.tiers.slice(0, MAX_TIERS).forEach((t, i) => {
 		const d = num(t.drop);
 		const e = num(t.extra);
@@ -111,7 +112,7 @@ export function parseRules(raw: RulesRaw): { rules: GoalRules | null; errors: Ru
 	tiers.sort((a, b) => a.dropPct - b.dropPct);
 	for (let i = 1; i < tiers.length; i++)
 		if (tiers[i].dropPct === tiers[i - 1].dropPct)
-			errors.tier0 = '같은 하락 % 구간이 두 번 있어요.';
+			errors.tiers = '같은 하락 % 구간이 두 번 있어요.';
 	if (tiers.length > 0 && refPrice === null && !errors.refPrice)
 		errors.refPrice = '추가 매수 구간을 쓰려면 기준가를 넣어 주세요.';
 

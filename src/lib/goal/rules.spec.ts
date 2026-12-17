@@ -54,16 +54,17 @@ describe('parseRules — 빈 칸은 규칙 없음, 범위 밖은 오류', () => 
 		expect(
 			parseRules(R({ refPrice: '100', tiers: [{ drop: '100', extra: '10' }] })).errors.tier0
 		).toBeTruthy();
-		expect(parseRules(R({ refPrice: '100', tiers: [TIERS[0], TIERS[0]] })).errors.tier0).toContain(
-			'같은'
-		);
+		// 목록 전체 오류는 tiers(1구간 탓이 아님 — G6 L-3)
+		const dup = parseRules(R({ refPrice: '100', tiers: [TIERS[0], TIERS[0]] })).errors;
+		expect(dup.tiers).toContain('같은');
+		expect(dup.tier0).toBeUndefined();
 		expect(
 			parseRules(
 				R({
 					refPrice: '100',
 					tiers: Array.from({ length: 6 }, (_, i) => ({ drop: String(i + 1), extra: '10' }))
 				})
-			).errors.tier0
+			).errors.tiers
 		).toContain('5개');
 		expect(parseRules(R({ refPrice: '1,000', extraCap: '500,000원' })).rules?.extraMonthlyCap).toBe(
 			500_000
