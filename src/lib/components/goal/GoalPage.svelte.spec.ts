@@ -38,9 +38,18 @@ describe('GoalPage (G1)', () => {
 		await page.viewport(390, 844);
 		render(GoalPage);
 		const d = document.querySelector<HTMLElement>('[data-testid="goal-disclaimer"]')!;
-		expect(d.textContent).toBe('투자 권유가 아니에요·과거 성과는 미래를 보장하지 않아요');
+		expect(d.textContent).toBe('투자 권유가 아니에요 · 과거 성과는 미래를 보장하지 않아요');
 		expect(GOAL_DISCLAIMER).toBe(d.textContent);
 		expect(getComputedStyle(d).position).toBe('sticky');
+	});
+
+	it('모바일: 면책 문구 아래 간격 = 하단 탭 높이 52 + 윗선 1 + 안전영역(최소 8) + 8 (탭 윗선과 8px)', async () => {
+		await page.viewport(390, 844);
+		render(GoalPage);
+		const d = document.querySelector<HTMLElement>('[data-testid="goal-disclaimer"]')!;
+		const inset =
+			parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--inset-b')) || 8;
+		expect(parseFloat(getComputedStyle(d).bottom)).toBeCloseTo(52 + 1 + inset + 8, 0);
 	});
 
 	it('카드마다 ? 설명(5개), 달성 확률 설명은 확률이 보장이 아님을 말한다', async () => {

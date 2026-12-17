@@ -3,7 +3,7 @@
  * 면책 문구는 계획서 확정본 그대로(모든 목표 전략 화면 하단 고정).
  */
 export const GOAL_TITLE = '목표 전략';
-export const GOAL_DISCLAIMER = '투자 권유가 아니에요·과거 성과는 미래를 보장하지 않아요';
+export const GOAL_DISCLAIMER = '투자 권유가 아니에요 · 과거 성과는 미래를 보장하지 않아요';
 export const GOAL_PENDING = '데이터 준비 중';
 
 export type GoalKpi = {

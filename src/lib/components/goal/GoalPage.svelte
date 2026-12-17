@@ -168,7 +168,8 @@
 			margin-top: 4px;
 		}
 		.disclaimer {
-			bottom: calc(var(--size-tabbar) + var(--inset-b) + 8px);
+			/* 하단 탭은 위 테두리 1px을 더 차지한다 → 탭 윗선과 면책 문구 사이가 정확히 8px */
+			bottom: calc(var(--size-tabbar) + 1px + var(--inset-b) + 8px);
 		}
 	}
 </style>

@@ -110,7 +110,7 @@
 		class="explain-q"
 		aria-label={label}
 		aria-expanded={shown && !closing}
-		aria-controls={panelId}
+		aria-controls={shown ? panelId : undefined}
 		onclick={toggle}>?</button
 	>
 	{#if shown}
@@ -156,9 +156,10 @@
 		position: relative;
 		min-width: 0;
 	}
-	/* 열린 카드는 다음 카드보다 위에(길어진 설명이 아래 카드를 덮는다) */
+	/* 열린 카드는 다음 카드보다 위에(길어진 설명이 아래 카드를 덮는다).
+	   sticky 상단바(z-index 20)보다는 아래 — 스크롤로 밑에 깔린 카드가 제목·테마 버튼을 가리지 않게 */
 	.raised {
-		z-index: 20;
+		z-index: 10;
 	}
 	.explain-q {
 		position: absolute;
