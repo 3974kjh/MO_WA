@@ -148,7 +148,23 @@ describe('해외주식: 양도세만(손으로 푼 원화 순수익 예제)', ()
 		const r2 = ok(computeNet(plan({ grossAnnualRate: 0.3, otherRealizedByYear: [-1_000_000] })));
 		expect(r2.cgtByYear[0].tax).toBe(0); // 300만 − 100만 = 200만 < 250만
 	});
-	it('증분 세금은 항상 0 이상이고 다른 이익이 늘수록 이 계획의 세금은 (포화될 때까지) 늘기만 한다', () => {
+	it('L-D1: 이 계획이 손실이고 같은 해 다른 이익이 있으면 증분 세금은 음수(통산 효과) — 0으로 막지 않는다', () => {
+		// 차익 −200만(연 −20%), 다른 이익 1천만: 전체 (−200만+1천만−250만)×22% = 121만 − 다른 이익만 (1천만−250만)×22% = 165만 → −44만
+		const r = ok(computeNet(plan({ grossAnnualRate: -0.2, otherRealizedByYear: [10_000_000] })));
+		expect(r.cgtByYear[0].gain).toBeCloseTo(-2_000_000, 3);
+		expect(r.cgtByYear[0].tax).toBeCloseTo(-440_000, 3);
+		const row = r.waterfall.find((w) => w.key === 'cgt')!;
+		expect(row.label).toBe('해외주식 양도세(통산 효과 포함)');
+		expect(row.amount).toBeCloseTo(440_000, 3);
+		expect(r.netEnd).toBeCloseTo(8_000_000 + 440_000, 3);
+		// 행 합계는 그대로 세후와 같다
+		const sum = r.waterfall.filter((w) => w.key !== 'net_end').reduce((s, w) => s + w.amount, 0);
+		expect(sum).toBeCloseTo(r.netEnd, 3);
+		// 다른 이익이 없으면 손실은 세금 0(음수 아님)
+		const alone = ok(computeNet(plan({ grossAnnualRate: -0.2 })));
+		expect(alone.cgtByYear[0].tax).toBe(0);
+	});
+	it('이 계획이 이익이면 증분 세금은 0 이상이고 다른 이익이 늘수록 (포화될 때까지) 늘기만 한다', () => {
 		let prev = -1;
 		for (const o of [-5_000_000, 0, 1_000_000, 2_500_000, 4_000_000, 10_000_000, 50_000_000]) {
 			const r = ok(computeNet(plan({ grossAnnualRate: 0.3, otherRealizedByYear: [o] })));

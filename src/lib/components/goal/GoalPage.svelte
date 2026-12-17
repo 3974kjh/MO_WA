@@ -35,7 +35,8 @@
 	/** 입력이 멈춘 뒤에 계산한다(칸마다 계산하면 폰에서 입력이 끊긴다) */
 	let committed = $state<GoalFormRaw>({ ...EMPTY_FORM });
 	$effect(() => {
-		const snap = $state.snapshot(form) as GoalFormRaw;
+		// 값만 얕게 복사한다(칸은 모두 문자열·불리언). $state.snapshot은 홈까지 나눠 쓰는 런타임 묶음을 키운다.
+		const snap: GoalFormRaw = { ...form };
 		const t = setTimeout(() => (committed = snap), 200);
 		return () => clearTimeout(t);
 	});

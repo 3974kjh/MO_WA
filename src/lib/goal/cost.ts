@@ -20,6 +20,9 @@
  * - 취득가액 = 환전 뒤 실제 산 주식 가치(중간 환율 기준) + 재투자 배당. 매수 수수료는 필요경비로 따로 뺀다.
  * - 목표일 평가금액을 sellYears년에 걸쳐 같은 비율로 나눠 판다고 보고(가격 변동 없음), 매년 공제·통산을 따로 적용한다.
  * - 양도세는 판 해에 낸 것으로 본다(실제 납부는 다음 해 5월, 시차는 무시).
+ * - 양도세는 이 계획이 더하는 증분만 뺀다: tax(차익+다른 손익) − tax(다른 손익). 같은 해 다른 이익이 있는데 이 계획이 손실이면
+ *   증분이 음수(통산으로 줄어든 세금)이고, 0으로 막지 않는다(PM 결정 L-D1). 예: 손실 200만 + 다른 이익 1천만 → −44만.
+ *   그래서 워터폴의 '해외주식 양도세(통산 효과 포함)' 줄은 + 금액일 수 있다(그 밖의 비용·세금 줄은 0 이하).
  * - 국내 상장 해외 ETF(배당소득세 15.4% 과세)·대주주·ISA/연금 계좌는 지원하지 않는다.
  */
 import { annualToMonthly, MAX_AMOUNT_KRW, requiredCagr } from './math';
@@ -106,7 +109,7 @@ export type WaterfallKey =
 export interface WaterfallRow {
 	key: WaterfallKey;
 	label: string;
-	/** 세전·세후 합계는 양수, 비용·세금은 음수 */
+	/** 세전·세후 합계는 양수, 비용·세금은 0 이하. 단 양도세(cgt) 줄은 같은 해 통산으로 세금이 줄면 양수일 수 있다(L-D1) */
 	amount: number;
 }
 
@@ -357,7 +360,8 @@ export function computeNet(plan: NetPlan): NetResult {
 		{ key: 'sell_fee', label: '매도 수수료', amount: -sellFee },
 		{ key: 'sell_exchange', label: '매도 거래소 비용', amount: -exchange },
 		{ key: 'sell_fx', label: '환전 수수료(매도)', amount: -fxBack },
-		{ key: 'cgt', label: '해외주식 양도세', amount: -cgt },
+		// 같은 해 다른 이익이 있는데 이 계획이 손실이면 증분 세금이 음수(통산으로 줄어든 세금) → 이 줄은 + 금액이 된다(PM 결정: 0으로 막지 않음)
+		{ key: 'cgt', label: '해외주식 양도세(통산 효과 포함)', amount: -cgt },
 		{ key: 'tx_tax', label: '증권거래세', amount: -txTax },
 		{ key: 'net_end', label: '세후 손에 남는 돈', amount: netEnd }
 	];

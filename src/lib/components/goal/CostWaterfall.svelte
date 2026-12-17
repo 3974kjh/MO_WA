@@ -1,5 +1,8 @@
 <script lang="ts">
-	/** 손에 남는 돈 폭포표: 세전 → 비용·세금 → 세후. 줄어드는 항목은 파랑(내림), 합계 두 줄은 굵게. 값은 원 단위 전체. */
+	/**
+	 * 손에 남는 돈 폭포표: 세전 → 비용·세금 → 세후. 줄어드는 항목은 파랑(내림), 합계 두 줄은 굵게. 값은 원 단위 전체.
+	 * 양도세 줄은 같은 해 통산으로 세금이 줄면 + 금액(빨강, 오름)일 수 있다(L-D1).
+	 */
 	import { krwText } from '$lib/goal/view';
 	import type { NetResult } from '$lib/goal/cost';
 
@@ -17,8 +20,16 @@
 		{#each rows as w (w.key)}
 			<tr class:total={w.key === 'gross_end' || w.key === 'net_end'}>
 				<th scope="row">{w.label}</th>
-				<td class:down={w.amount < 0} title={exact(w.amount)}>
-					{w.amount < 0 ? '\u2212' : ''}{krwText(Math.abs(w.amount))}
+				<td
+					class:down={w.amount < 0}
+					class:up={w.amount > 0 && w.key !== 'gross_end' && w.key !== 'net_end'}
+					title={exact(w.amount)}
+				>
+					{w.amount < 0
+						? '\u2212'
+						: w.amount > 0 && w.key !== 'gross_end' && w.key !== 'net_end'
+							? '+'
+							: ''}{krwText(Math.abs(w.amount))}
 				</td>
 			</tr>
 		{/each}
@@ -46,6 +57,10 @@
 	td {
 		text-align: right;
 		font-variant-numeric: tabular-nums;
+	}
+	td.up {
+		color: var(--color-up);
+		font-weight: 700;
 	}
 	td.down {
 		color: var(--color-down);

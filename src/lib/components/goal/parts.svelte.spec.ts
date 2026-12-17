@@ -186,4 +186,36 @@ describe('CostWaterfall', () => {
 		expect(cgt.querySelector('td')!.textContent).toContain('\u22121');
 		expect(document.body.textContent).toContain('기준: 2026년 세법(사용자 확인)');
 	});
+	it('L-D1: 통산으로 세금이 줄면 양도세 줄이 + 금액(빨강)으로 보인다', async () => {
+		const r = computeNet({
+			start: 10_000_000,
+			monthly: 0,
+			months: 12,
+			grossAnnualRate: -0.2,
+			dividendYield: 0,
+			assetClass: 'overseas_stock',
+			sellYears: 1,
+			otherRealizedByYear: [10_000_000],
+			otherFinancialIncomeAnnual: 0,
+			costs: {
+				buyFeeRate: 0,
+				sellFeeRate: 0,
+				fxSpreadRate: 0,
+				fxPreferentialRate: 0,
+				sellExchangeFeeRate: 0,
+				domesticTxTaxRate: null
+			},
+			rules: TAX_RULES_2026
+		});
+		if (r.status !== 'ok') throw new Error('x');
+		render(CostWaterfall, { result: r });
+		const cgt = [...document.querySelectorAll('[data-testid="goal-waterfall"] tr')].find((t) =>
+			t.textContent!.includes('통산 효과 포함')
+		)!;
+		const td = cgt.querySelector('td')!;
+		expect(td.classList.contains('up')).toBe(true);
+		expect(td.classList.contains('down')).toBe(false);
+		expect(td.textContent!.trim()).toBe('+44만 원');
+		expect(td.getAttribute('title')).toBe('440,000원');
+	});
 });
