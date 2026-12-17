@@ -120,7 +120,7 @@ export function summarizeCriteria(c: Criteria): string {
 	return [
 		formatEok(c.max_price_man) + ' 이하',
 		c.min_households.toLocaleString('ko-KR') + '세대+',
-		where + (c.exclude_sigungu.length ? ' (제외 ' + c.exclude_sigungu.length + ')' : ''),
+		where + (c.exclude_sigungu.length ? ' (제외\u00a0' + c.exclude_sigungu.length + ')' : ''),
 		sizes + '㎡대'
 	].join(' · ');
 }

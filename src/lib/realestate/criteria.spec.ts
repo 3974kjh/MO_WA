@@ -68,6 +68,23 @@ describe('validateCriteria', () => {
 		expect(ok.ok && ok.value.regions[0]!.sigungu).toEqual(['수원시', '성남시']);
 	});
 
+	it('짝 없는 서로게이트·제어 문자는 시군구·제외·평형 이름에서 거절(저장 단계가 아니라 검사에서) · 정상 쌍은 통과', () => {
+		for (const bad1 of ['강남\ud800', '\udc00구', '강\ud800\ud800남', '노원\u0000'])
+			expect(
+				bad({ ...base(), regions: [{ sido: '서울특별시', sigungu: [bad1] }] })[0]!.message
+			).toMatch(/쓸 수 없는/);
+		expect(bad({ ...base(), exclude_sigungu: ['중\udfff'] })[0]!.field).toBe('exclude_sigungu.0');
+		const lab = base();
+		lab.areas[0]!.label = '84\ud83d';
+		expect(validateCriteria(lab).ok).toBe(false);
+		expect(
+			validateCriteria({
+				...base(),
+				regions: [{ sido: '서울특별시', sigungu: ['강남\ud83d\ude00'] }]
+			}).ok
+		).toBe(true);
+	});
+
 	it('평형: 켜진 것 1개 이상 · 0<최소<최대<400 · key 중복·모르는 키 거절', () => {
 		const off = base();
 		off.areas.forEach((a) => (a.enabled = false));
@@ -130,7 +147,7 @@ describe('요약·비교·변환', () => {
 		c.exclude_sigungu = ['연천군'];
 		c.max_price_man = 65000;
 		c.areas[1]!.enabled = false;
-		expect(summarizeCriteria(c)).toBe('6.5억 이하 · 500세대+ · 경기(2) (제외 1) · 84·59㎡대');
+		expect(summarizeCriteria(c)).toBe('6.5억 이하 · 500세대+ · 경기(2) (제외\u00a01) · 84·59㎡대');
 	});
 
 	it('억 글자와 억→만원', () => {

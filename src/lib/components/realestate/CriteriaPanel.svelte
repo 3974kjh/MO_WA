@@ -5,7 +5,11 @@
 	 * - 범위 밖 값은 저장하지 못하게 막고 이유를 그 칸 아래에 보인다(조용히 고치지 않음). 서버가 같은 규칙으로 다시 검사한다.
 	 * - 저장 = form action ?/saveCriteria. 읽은 저장 시각(expected)을 함께 보내, 그 사이 봇이 바꿨으면 409 로 알려 준다.
 	 * - 시군구 지정·제외는 채팅(봇)으로 바꾼다 — 화면에는 지정된 값만 보여 주고 저장해도 그대로 둔다(D7: 시도 칩 먼저).
+	 *   시도 칩을 껐다 다시 켜면 그 시도의 시군구 지정을 되살린다(조용히 지우지 않음).
+	 * - 초안과 expected 는 같은 서버 값(base)에서 나온다. 서버 값이 바뀌면(409 뒤 새로 불러옴 등) 초안을 그 값으로 다시 채운다 —
+	 *   예전 초안으로 다시 저장해 봇이 바꾼 값을 덮어쓰지 않게(R2 리뷰 M-1).
 	 */
+	import { tick, untrack } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
 	import type { SubmitFunction } from '@sveltejs/kit';
@@ -20,7 +24,8 @@
 		eokToMan,
 		sameCriteria,
 		validateCriteria,
-		type Criteria
+		type Criteria,
+		type CriteriaRegion
 	} from '$lib/realestate/criteria';
 
 	let {
@@ -53,17 +58,48 @@
 	let serverMsg = $state<string | null>(null);
 	let conflict = $state(false);
 	let confirmReset = $state(false);
+	/** 초안이 나온 서버 저장 시각 — 저장할 때 expected 로 보낸다 */
+	// svelte-ignore state_referenced_locally
+	let baseAt = $state<string | null>(updatedAt);
+	/** 끈 시도 칩의 원래 자리·시군구 지정(다시 켜면 되살린다). 화면 상태가 아니라 보관용 */
+	let stash: Record<string, { i: number; r: CriteriaRegion }> = {};
 
-	const toNum = (s: string): number => (s.trim() === '' ? NaN : Number(s));
+	function loadFrom(v: Criteria, at: string | null) {
+		draft = cloneCriteria(v);
+		eok = eokText(v.max_price_man);
+		hh = String(v.min_households);
+		trades = String(v.min_trades_180d);
+		baseAt = at;
+		stash = {};
+		confirmReset = false;
+	}
+	// 서버 값이 새로 오면(저장 시각이 다르면) 초안을 그 값으로 다시 채운다
+	$effect(() => {
+		const at = updatedAt;
+		const v = value;
+		untrack(() => {
+			if (at !== baseAt) loadFrom(v, at);
+		});
+	});
+
+	/** 숫자 칸은 글자 그대로 검사한다: 가격은 소수 1자리(0.1억)까지, 세대·거래는 정수만. 16진수·지수 표기·반올림 없음 */
+	const PRICE_RE = /^\d+(\.\d)?$/;
+	const INT_RE = /^\d+$/;
+	const strict = (s: string, re: RegExp): number => (re.test(s.trim()) ? Number(s.trim()) : NaN);
 	/** 입력칸(글자) + 칩 상태 → 검사할 기준. 숫자가 아니면 NaN 으로 두어 검사가 사유를 낸다 */
 	let candidate = $derived({
 		...draft,
-		max_price_man: eokToMan(toNum(eok)) ?? NaN,
-		min_households: toNum(hh),
-		min_trades_180d: toNum(trades)
+		max_price_man: eokToMan(strict(eok, PRICE_RE)) ?? NaN,
+		min_households: strict(hh, INT_RE),
+		min_trades_180d: strict(trades, INT_RE)
 	});
 	let check = $derived(validateCriteria(candidate));
-	let issues = $derived(check.ok ? [] : check.issues);
+	let priceFmt = $derived(
+		eok.trim() !== '' && !PRICE_RE.test(eok.trim())
+			? [{ field: 'max_price_man', message: '0.1억 단위 숫자로 적어 주세요(예: 6.5)' }]
+			: []
+	);
+	let issues = $derived([...priceFmt, ...(check.ok ? [] : check.issues)]);
 	const msgFor = (...fields: string[]) =>
 		issues.find((i) => fields.some((f) => i.field === f || i.field.startsWith(f + '.')))?.message ??
 		null;
@@ -72,20 +108,39 @@
 
 	function toggleSido(name: string) {
 		const i = draft.regions.findIndex((r) => r.sido === name);
-		if (i >= 0) draft.regions.splice(i, 1);
-		else draft.regions.push({ sido: name, sigungu: [] });
+		if (i >= 0) {
+			const r = draft.regions[i];
+			stash[name] = { i, r: { sido: name, sigungu: [...r.sigungu] } };
+			draft.regions.splice(i, 1);
+			return;
+		}
+		const s = stash[name];
+		delete stash[name];
+		draft.regions.splice(s ? Math.min(s.i, draft.regions.length) : draft.regions.length, 0, {
+			sido: name,
+			sigungu: s ? [...s.r.sigungu] : []
+		});
 	}
 	const sidoOn = (name: string) => draft.regions.some((r) => r.sido === name);
 	function toggleArea(key: string) {
 		const a = draft.areas.find((x) => x.key === key);
 		if (a) a.enabled = !a.enabled;
 	}
+	let resetBox = $state<HTMLElement>();
+	/** 되돌리기 확인 UI 를 열고 닫을 때 키보드 포커스가 body 로 빠지지 않게 옮긴다 */
+	async function setConfirm(on: boolean) {
+		confirmReset = on;
+		await tick();
+		const b = resetBox?.querySelector<HTMLButtonElement>('button:not(:disabled)');
+		(b ?? resetBox)?.focus();
+	}
 	function resetToDefault() {
 		draft = cloneCriteria(DEFAULT_CRITERIA);
 		eok = eokText(draft.max_price_man);
 		hh = String(draft.min_households);
 		trades = String(draft.min_trades_180d);
-		confirmReset = false;
+		stash = {};
+		void setConfirm(false);
 	}
 	const who = (by: string | null) =>
 		by === null ? '' : by === 'web' ? '화면' : by.startsWith('bot:') ? '봇 ' + by.slice(4) : by;
@@ -129,7 +184,7 @@
 			name="criteria"
 			value={JSON.stringify(check.ok ? check.value : candidate)}
 		/>
-		<input type="hidden" name="expected" value={updatedAt ?? ''} />
+		<input type="hidden" name="expected" value={baseAt ?? ''} />
 
 		{#if unavailable}
 			<p class="msg err" role="alert">저장된 기준을 불러오지 못해 지금은 바꿀 수 없어요.</p>
@@ -217,17 +272,22 @@
 			<small class:err={msgFor('areas')}>{msgFor('areas') ?? '하나 이상 켜 두세요.'}</small>
 		</fieldset>
 
-		<div class="reset">
+		<div class="reset" tabindex="-1" bind:this={resetBox}>
 			{#if confirmReset}
-				<span class="ask" role="alert">기본값(7억·500세대·서울/경기/인천)으로 되돌릴까요?</span>
+				<span class="ask" role="alert"
+					>기본값(7억·500세대·서울/경기/인천)으로 되돌릴까요?{pinned.length ||
+					draft.exclude_sigungu.length
+						? ' 시군구 지정·제외도 함께 지워져요.'
+						: ''}</span
+				>
 				<button type="button" class="lnk" onclick={resetToDefault}>되돌리기</button>
-				<button type="button" class="lnk mute" onclick={() => (confirmReset = false)}>취소</button>
+				<button type="button" class="lnk mute" onclick={() => void setConfirm(false)}>취소</button>
 			{:else}
 				<button
 					type="button"
 					class="lnk"
 					disabled={check.ok && sameCriteria(DEFAULT_CRITERIA, check.value)}
-					onclick={() => (confirmReset = true)}>기본값으로 되돌리기</button
+					onclick={() => void setConfirm(true)}>기본값으로 되돌리기</button
 				>
 			{/if}
 		</div>
@@ -318,6 +378,9 @@
 		align-items: center;
 		gap: 4px 12px;
 		min-height: 44px;
+	}
+	.reset:focus {
+		outline: none;
 	}
 	.ask {
 		font-size: var(--text-sm);

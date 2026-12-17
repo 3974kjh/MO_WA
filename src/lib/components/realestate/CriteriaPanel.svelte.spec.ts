@@ -30,6 +30,15 @@ const areaChip = (label: string) =>
 		b.textContent?.includes(label)
 	)!;
 
+const reset = () =>
+	[...document.querySelectorAll<HTMLButtonElement>('button')].find((b) =>
+		b.textContent?.includes('기본값으로 되돌리기')
+	)!;
+const btn = (text: string) =>
+	[...document.querySelectorAll<HTMLButtonElement>('button')].find(
+		(b) => b.textContent?.trim() === text
+	)!;
+
 const mount = (over: Record<string, unknown> = {}) =>
 	render(CriteriaPanel, {
 		value: cloneCriteria(DEFAULT_CRITERIA),
@@ -75,7 +84,7 @@ describe('CriteriaPanel', () => {
 	it('범위 밖 값은 그 칸 아래에 이유를 보이고 저장을 막는다(조용히 고치지 않음)', async () => {
 		mount();
 		await expect.poll(() => document.querySelector('[data-testid="crit-price"]')).not.toBeNull();
-		await type('[data-testid="crit-price"]', '0.05');
+		await type('[data-testid="crit-price"]', '0');
 		await expect.poll(() => q('#crit-price-help').textContent).toMatch(/1000/);
 		expect(save().disabled).toBe(true);
 		expect(q('[data-testid="crit-price"]').getAttribute('aria-invalid')).toBe('true');
@@ -161,6 +170,100 @@ describe('CriteriaPanel', () => {
 		expect(q('[data-testid="crit-note"]').textContent).toContain('아직 저장한 적이 없어요');
 		expect(q<HTMLInputElement>('input[name="expected"]').value).toBe('');
 	});
+
+	it('M-1: 서버 값이 바뀌면(409 뒤 새로 불러옴) 초안·expected 를 새 값으로 다시 채워, 다시 저장해도 봇 값을 덮어쓰지 않는다', async () => {
+		const r = mount();
+		await expect.poll(() => document.querySelector('[data-testid="crit-hh"]')).not.toBeNull();
+		await type('[data-testid="crit-hh"]', '800');
+		await expect.poll(() => save().disabled).toBe(false);
+		// 그 사이 봇이 저장: 5억 · 서울 강동·송파·강남 · 제외 중구·노원구
+		const T2 = '2026-12-18T02:00:00.5+00:00';
+		const bot = cloneCriteria(DEFAULT_CRITERIA);
+		bot.max_price_man = 50000;
+		bot.regions[0] = { sido: '서울특별시', sigungu: ['강동구', '송파구', '강남구'] };
+		bot.exclude_sigungu = ['중구', '노원구'];
+		// 409 → invalidateAll 로 부모 값이 새로 내려온 상황
+		r.rerender({ value: bot, updatedAt: T2, updatedBy: 'bot:house-signal' });
+		await expect.poll(() => q<HTMLInputElement>('[data-testid="crit-price"]').value).toBe('5');
+		expect(q<HTMLInputElement>('[data-testid="crit-hh"]').value).toBe('500');
+		expect(q<HTMLInputElement>('input[name="expected"]').value).toBe(T2);
+		const pin = q('[data-testid="crit-pinned"]').textContent!;
+		expect(pin).toContain('강동구·송파구·강남구');
+		expect(pin).toContain('제외: 중구·노원구');
+		// 새 값 그대로면 저장할 게 없다 → 예전 초안으로 다시 저장하는 길이 없다
+		expect(save().disabled).toBe(true);
+		// 다시 고쳐 저장해도 봇 값은 실린 채 간다
+		await type('[data-testid="crit-hh"]', '800');
+		await expect.poll(() => save().disabled).toBe(false);
+		expect(sent().max_price_man).toBe(50000);
+		expect(sent().min_households).toBe(800);
+		expect(sent().regions[0]).toEqual({
+			sido: '서울특별시',
+			sigungu: ['강동구', '송파구', '강남구']
+		});
+		expect(sent().exclude_sigungu).toEqual(['중구', '노원구']);
+		expect(q<HTMLInputElement>('input[name="expected"]').value).toBe(T2);
+	});
+
+	it('L-2: 시도 칩을 껐다 다시 켜면 그 시도의 시군구 지정과 자리가 되살아난다', async () => {
+		const v = cloneCriteria(DEFAULT_CRITERIA);
+		v.regions[0] = { sido: '서울특별시', sigungu: ['강동구'] };
+		mount({ value: v });
+		await expect.poll(() => document.querySelector('[data-testid="crit-regions"]')).not.toBeNull();
+		chip('서울특별시').click();
+		await expect.poll(() => sent().regions.map((r) => r.sido)).not.toContain('서울특별시');
+		chip('서울특별시').click();
+		await expect.poll(() => sent().regions[0]).toEqual({ sido: '서울특별시', sigungu: ['강동구'] });
+		expect(sent().regions.map((r) => r.sido)).toEqual(['서울특별시', '경기도', '인천광역시']);
+		expect(save().disabled).toBe(true);
+	});
+
+	it('L-3: 가격은 0.1억 단위 숫자만, 세대·거래는 정수만(반올림·16진수·지수 표기 거절)', async () => {
+		mount();
+		await expect.poll(() => document.querySelector('[data-testid="crit-price"]')).not.toBeNull();
+		for (const x of ['6.55', '7.00004', '0x10', '1e1', '7.', '.5', '-7']) {
+			await type('[data-testid="crit-price"]', x);
+			await expect.poll(() => q('#crit-price-help').textContent).toMatch(/0\.1억 단위 숫자/);
+			expect(save().disabled).toBe(true);
+		}
+		await type('[data-testid="crit-price"]', ' 6.5 ');
+		await expect.poll(() => save().disabled).toBe(false);
+		expect(sent().max_price_man).toBe(65000);
+		await type('[data-testid="crit-price"]', '7');
+		for (const [sel, x] of [
+			['[data-testid="crit-hh"]', '0x1F4'],
+			['[data-testid="crit-hh"]', '5e2'],
+			['[data-testid="crit-hh"]', '500.0'],
+			['[data-testid="crit-trades"]', '0x2'],
+			['[data-testid="crit-trades"]', '2e0']
+		]) {
+			await type(sel!, x!);
+			await expect.poll(() => save().disabled).toBe(true);
+			await type(sel!, sel!.includes('hh') ? '500' : '2');
+		}
+		await type('[data-testid="crit-hh"]', '800');
+		await expect.poll(() => sent().min_households).toBe(800);
+	});
+
+	it('L-4: 되돌리기 확인을 열고 닫을 때 포커스가 body 로 빠지지 않는다 · 시군구 지정이 있으면 함께 지워진다고 알린다', async () => {
+		const v = { ...cloneCriteria(DEFAULT_CRITERIA), max_price_man: 50000 };
+		v.exclude_sigungu = ['노원구'];
+		mount({ value: v });
+		await expect.poll(() => document.querySelector('[data-testid="crit-price"]')).not.toBeNull();
+		reset().focus();
+		reset().click();
+		await expect.poll(() => document.activeElement?.textContent?.trim()).toBe('되돌리기');
+		expect(document.body.textContent).toContain('시군구 지정·제외도 함께 지워져요');
+		btn('취소').click();
+		await expect.poll(() => document.activeElement?.textContent).toContain('기본값으로 되돌리기');
+		reset().click();
+		await expect.poll(() => document.activeElement?.textContent?.trim()).toBe('되돌리기');
+		btn('되돌리기').click();
+		await expect.poll(() => q<HTMLInputElement>('[data-testid="crit-price"]').value).toBe('7');
+		await expect.poll(() => document.activeElement === document.body).toBe(false);
+		expect(document.activeElement?.closest('.reset')).not.toBeNull();
+		expect(sent().exclude_sigungu).toEqual([]);
+	});
 });
 
 describe('CriteriaSummary', () => {
@@ -199,5 +302,12 @@ describe('CriteriaSummary', () => {
 			onopen: () => {}
 		});
 		expect(q('[data-testid="criteria-summary"]').textContent).toContain('불러오지 못했어요');
+	});
+
+	it('N-1: "(제외 N)" 은 줄바꿈 없는 공백으로 붙는다', async () => {
+		const v = cloneCriteria(DEFAULT_CRITERIA);
+		v.exclude_sigungu = ['노원구'];
+		render(CriteriaSummary, { value: v, isDefault: false, onopen: () => {} });
+		expect(q('[data-testid="criteria-summary"]').textContent).toContain('(제외\u00a01)');
 	});
 });

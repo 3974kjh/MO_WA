@@ -58,9 +58,17 @@ function nameList(v: unknown, field: string, issues: CriteriaIssue[]): string[] 
 	return out;
 }
 
-/** 줄바꿈·제어 문자(0x00~0x1f) 포함 여부 */
+/** 줄바꿈·제어 문자(0x00~0x1f) 또는 짝 없는 서로게이트(\ud800~\udfff) 포함 여부 — 저장·감사 기록에서 깨지는 글자를 검사에서 미리 거절 */
 function hasControl(s: string): boolean {
-	for (let i = 0; i < s.length; i++) if (s.charCodeAt(i) < 32) return true;
+	for (let i = 0; i < s.length; i++) {
+		const c = s.charCodeAt(i);
+		if (c < 32) return true;
+		if (c >= 0xd800 && c <= 0xdbff) {
+			const n = s.charCodeAt(i + 1);
+			if (n >= 0xdc00 && n <= 0xdfff) i++;
+			else return true;
+		} else if (c >= 0xdc00 && c <= 0xdfff) return true;
+	}
 	return false;
 }
 
