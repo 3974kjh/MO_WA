@@ -1,0 +1,234 @@
+/**
+ * 목표 전략 입력 폼: 화면에서 받은 글자 → 숫자. G4. 순수 함수.
+ * - 빈 칸은 '모름(null)'이다. 모르는 값을 0이나 평균으로 채우지 않는다(비우면 중립인 몇 칸만 아래에 적어 둠).
+ * - 금액은 원 단위(쉼표 허용), 비율 칸은 % 단위로 받아 소수로 바꾼다.
+ * - 값이 있는데 범위를 벗어나거나 숫자가 아니면 칸별 오류 문구를 돌려준다.
+ */
+import { parseYmd, type GoalTarget } from './math';
+import type { AssetClass, CostInputs } from './cost';
+
+export type TargetKind = 'amount' | 'annualReturn' | 'totalReturn';
+
+export interface GoalFormRaw {
+	targetDate: string;
+	targetKind: TargetKind;
+	targetValue: string;
+	/** 목표 금액을 '오늘 구매력' 기준으로 볼지(물가 입력 필요) */
+	targetReal: boolean;
+	start: string;
+	monthly: string;
+	/** 보유 종목 id, 또는 ''(직접 선택) */
+	holdingId: string;
+	assetClass: AssetClass;
+	lossLimitPct: string;
+	inflationPct: string;
+	expectedRatePct: string;
+	volatilityPct: string;
+	fxChangePct: string;
+	dividendYieldPct: string;
+	stockDiscountPct: string;
+	stockVolPct: string;
+	satelliteWeightPct: string;
+	buyFeePct: string;
+	sellFeePct: string;
+	fxSpreadPct: string;
+	fxPrefPct: string;
+	sellExchangePct: string;
+	txTaxPct: string;
+	sellYears: string;
+	otherRealized: string;
+	otherFinancialIncome: string;
+	needsWithin3y: string;
+	cash: string;
+	monthlyExpense: string;
+}
+
+export type FieldKey = keyof GoalFormRaw;
+export type FieldErrors = Partial<Record<FieldKey, string>>;
+
+export const EMPTY_FORM: GoalFormRaw = {
+	targetDate: '',
+	targetKind: 'amount',
+	targetValue: '',
+	targetReal: false,
+	start: '',
+	monthly: '',
+	holdingId: '',
+	assetClass: 'overseas_stock',
+	lossLimitPct: '',
+	inflationPct: '',
+	expectedRatePct: '',
+	volatilityPct: '',
+	fxChangePct: '',
+	dividendYieldPct: '',
+	stockDiscountPct: '',
+	stockVolPct: '',
+	satelliteWeightPct: '',
+	buyFeePct: '',
+	sellFeePct: '',
+	fxSpreadPct: '',
+	fxPrefPct: '',
+	sellExchangePct: '',
+	txTaxPct: '',
+	sellYears: '',
+	otherRealized: '',
+	otherFinancialIncome: '',
+	needsWithin3y: '',
+	cash: '',
+	monthlyExpense: ''
+};
+
+export interface ParsedGoal {
+	targetDate: string | null;
+	target: GoalTarget | null;
+	start: number | null;
+	monthly: number | null;
+	/** 최대 손실 한도(0~1) */
+	lossLimit: number | null;
+	inflation: number | null;
+	expectedRate: number | null;
+	volatility: number | null;
+	fxChange: number | null;
+	/** 비우면 0(배당 없음)으로 계산 */
+	dividendYield: number;
+	stockDiscount: number | null;
+	stockVol: number | null;
+	satelliteWeight: number | null;
+	costs: CostInputs;
+	/** 비우면 1 */
+	sellYears: number;
+	/** 비우면 [] — 판매 첫 해에만 적용 */
+	otherRealizedByYear: number[];
+	/** 비우면 0 */
+	otherFinancialIncome: number;
+	needsWithin3y: number | null;
+	cash: number | null;
+	monthlyExpense: number | null;
+}
+
+type Cell = { state: 'empty' } | { state: 'bad' } | { state: 'ok'; v: number };
+
+function cell(s: string): Cell {
+	const t = s.replace(/[,\s원%]/g, '').replace(/[−–]/g, '-');
+	if (t === '') return { state: 'empty' };
+	if (!/^[+-]?(\d+\.?\d*|\.\d+)$/.test(t)) return { state: 'bad' };
+	const v = Number(t);
+	return Number.isFinite(v) ? { state: 'ok', v } : { state: 'bad' };
+}
+
+export const FIELD_LABEL: Partial<Record<FieldKey, string>> = {
+	targetDate: '목표일',
+	targetValue: '목표',
+	start: '시작 금액',
+	monthly: '월 적립',
+	lossLimitPct: '최대 손실 한도',
+	inflationPct: '물가 상승률',
+	expectedRatePct: '기대 연수익률',
+	volatilityPct: '연 변동성'
+};
+
+export function parseGoalForm(raw: GoalFormRaw): { parsed: ParsedGoal; errors: FieldErrors } {
+	const errors: FieldErrors = {};
+
+	function money(key: FieldKey, opts: { min?: number; max?: number } = {}): number | null {
+		const c = cell(String(raw[key]));
+		if (c.state === 'empty') return null;
+		const min = opts.min ?? 0;
+		const max = opts.max ?? 1e15;
+		if (c.state === 'bad' || c.v < min || c.v > max) {
+			errors[key] = min < 0 ? '숫자로 넣어 주세요.' : '0 이상의 숫자로 넣어 주세요.';
+			return null;
+		}
+		return c.v;
+	}
+	/** % 입력 → 소수 */
+	function pct(key: FieldKey, min: number, max: number): number | null {
+		const c = cell(String(raw[key]));
+		if (c.state === 'empty') return null;
+		if (c.state === 'bad' || c.v < min || c.v > max) {
+			errors[key] = min + '~' + max + ' 사이의 숫자(%)로 넣어 주세요.';
+			return null;
+		}
+		return c.v / 100;
+	}
+
+	let targetDate: string | null = null;
+	if (raw.targetDate.trim() !== '') {
+		if (parseYmd(raw.targetDate.trim())) targetDate = raw.targetDate.trim();
+		else errors.targetDate = '날짜 형식이 맞지 않아요.';
+	}
+
+	let target: GoalTarget | null = null;
+	const tv = cell(raw.targetValue);
+	if (tv.state === 'bad') errors.targetValue = '숫자로 넣어 주세요.';
+	else if (tv.state === 'ok') {
+		const real = raw.targetReal;
+		if (raw.targetKind === 'amount') {
+			if (tv.v > 0 && tv.v <= 1e15) target = { kind: 'amount', amount: tv.v, real };
+			else errors.targetValue = '0보다 큰 금액으로 넣어 주세요.';
+		} else {
+			if (tv.v > -100 && tv.v <= 100000)
+				target = { kind: raw.targetKind, rate: tv.v / 100, real } as GoalTarget;
+			else errors.targetValue = '-100%보다 큰 수익률(%)로 넣어 주세요.';
+		}
+	}
+
+	const start = money('start');
+	const monthly = money('monthly');
+	const lossLimit = pct('lossLimitPct', 1, 99);
+	const inflation = pct('inflationPct', -10, 50);
+	const expectedRate = pct('expectedRatePct', -50, 100);
+	const volatility = pct('volatilityPct', 0, 200);
+	const fxChange = pct('fxChangePct', -50, 100);
+	const dividendYield = pct('dividendYieldPct', 0, 30);
+	const stockDiscount = pct('stockDiscountPct', 0, 50);
+	const stockVol = pct('stockVolPct', 0, 300);
+	const satelliteWeight = pct('satelliteWeightPct', 1, 99);
+
+	const costs: CostInputs = {
+		buyFeeRate: pct('buyFeePct', 0, 10),
+		sellFeeRate: pct('sellFeePct', 0, 10),
+		fxSpreadRate: pct('fxSpreadPct', 0, 10),
+		fxPreferentialRate: pct('fxPrefPct', 0, 100),
+		sellExchangeFeeRate: pct('sellExchangePct', 0, 5),
+		domesticTxTaxRate: pct('txTaxPct', 0, 5)
+	};
+
+	let sellYears = 1;
+	const sy = cell(raw.sellYears);
+	if (
+		sy.state === 'bad' ||
+		(sy.state === 'ok' && !(Number.isInteger(sy.v) && sy.v >= 1 && sy.v <= 30))
+	)
+		errors.sellYears = '1~30 사이의 정수로 넣어 주세요.';
+	else if (sy.state === 'ok') sellYears = sy.v;
+
+	const other = money('otherRealized', { min: -1e15 });
+	const otherFin = money('otherFinancialIncome');
+
+	return {
+		parsed: {
+			targetDate,
+			target,
+			start,
+			monthly,
+			lossLimit,
+			inflation,
+			expectedRate,
+			volatility,
+			fxChange,
+			dividendYield: dividendYield ?? 0,
+			stockDiscount,
+			stockVol,
+			satelliteWeight,
+			costs,
+			sellYears,
+			otherRealizedByYear: other === null ? [] : [other],
+			otherFinancialIncome: otherFin ?? 0,
+			needsWithin3y: money('needsWithin3y'),
+			cash: money('cash'),
+			monthlyExpense: money('monthlyExpense')
+		},
+		errors
+	};
+}

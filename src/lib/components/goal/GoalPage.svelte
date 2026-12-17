@@ -1,13 +1,46 @@
 <script lang="ts">
 	/**
-	 * 목표 전략(/goal) 화면 — G1 뼈대(계획서 goal-strategy-plan.md §2 G1).
-	 * 읽기·쓰기 없음. 큰 숫자 칸 3개와 차트·비교 자리는 '데이터 준비 중'으로만 둔다(근거 없는 숫자 금지).
-	 * 각 카드의 ?는 ExplainOverlay(재사용)로 카드 위에 설명을 겹친다. 하단 면책 문구는 고정.
-	 * dev 확인 경로(/dev/goal)와 같은 컴포넌트를 쓴다.
+	 * 목표 전략(/goal) 화면 — G4 입력 폼 + 결과(가정 기준).
+	 * 계산은 모두 브라우저에서 한다(buildGoalView). 서버는 보유 종목(읽기)만 준다.
+	 * 과거 수익률 데이터(G7b)가 아직 없어서 달성 확률은 '과거 데이터 준비 중', 판정은 보류 상태로 둔다. 데이터가 들어오면 props.returns만 ready로 바뀐다.
+	 * dev 확인 경로(/dev/goal)와 같은 컴포넌트를 쓴다(props 없이도 열린다).
 	 */
+	import Banner from '$lib/components/ui/Banner.svelte';
 	import Card from '$lib/components/ui/Card.svelte';
 	import ExplainOverlay from '$lib/components/ui/ExplainOverlay.svelte';
-	import { GOAL_DISCLAIMER, GOAL_KPIS, GOAL_PENDING, GOAL_SECTIONS } from './copy';
+	import { EMPTY_FORM, type GoalFormRaw } from '$lib/goal/form';
+	import { kstDateOf } from '$lib/goal/math';
+	import { buildGoalView, type HoldingChoice, type ReturnDataState } from '$lib/goal/view';
+	import CostWaterfall from './CostWaterfall.svelte';
+	import FanChart from './FanChart.svelte';
+	import GoalForm from './GoalForm.svelte';
+	import KpiRow from './KpiRow.svelte';
+	import StrategyTable from './StrategyTable.svelte';
+	import VerdictGauge from './VerdictGauge.svelte';
+	import { GOAL_DISCLAIMER, GOAL_SECTIONS } from './copy';
+
+	let {
+		holdings = [],
+		holdingsError = null,
+		returns = { status: 'unavailable' },
+		today = kstDateOf(new Date())
+	}: {
+		holdings?: readonly HoldingChoice[];
+		holdingsError?: string | null;
+		returns?: ReturnDataState;
+		today?: string;
+	} = $props();
+
+	let form = $state<GoalFormRaw>({ ...EMPTY_FORM });
+	/** 입력이 멈춘 뒤에 계산한다(칸마다 계산하면 폰에서 입력이 끊긴다) */
+	let committed = $state<GoalFormRaw>({ ...EMPTY_FORM });
+	$effect(() => {
+		const snap = $state.snapshot(form) as GoalFormRaw;
+		const t = setTimeout(() => (committed = snap), 200);
+		return () => clearTimeout(t);
+	});
+
+	const view = $derived(buildGoalView({ raw: committed, today, holdings, returns }));
 </script>
 
 {#snippet lines(items: readonly string[])}
@@ -20,37 +53,93 @@
 			잃으면 안 되는 선을 먼저 정하고, 그 안에서 목표에 닿을 가능성이 가장 높은 전략을 찾아요.
 		</p>
 		<p class="muted">
-			수익률은 시장이 정하고, 손실 한도와 비용은 내가 정해요. 목표와 금액을 넣는 계산기는 다음
-			단계에서 열려요.
+			수익률은 시장이 정하고, 손실 한도와 비용은 내가 정해요. 목표와 금액을 넣으면 필요한 수익률을
+			계산해요.
 		</p>
 	</Card>
 
-	<ul class="kpis" aria-label="핵심 숫자">
-		{#each GOAL_KPIS as k (k.key)}
-			<li data-testid="goal-kpi-{k.key}">
-				<ExplainOverlay title={k.explainTitle} label="{k.label} 설명 보기">
-					{#snippet explain()}{@render lines(k.explain)}{/snippet}
-					<div class="kpi">
-						<div class="kpi-label">{k.label}</div>
-						<div class="kpi-value" data-testid="goal-kpi-value">{GOAL_PENDING}</div>
-						<div class="kpi-foot">{k.foot}</div>
-					</div>
-				</ExplainOverlay>
-			</li>
-		{/each}
-	</ul>
+	{#if holdingsError}<Banner tone="info">{holdingsError} 보유 종목 채움 제안은 쓸 수 없어요.</Banner
+		>{/if}
 
-	{#each [GOAL_SECTIONS.fan, GOAL_SECTIONS.strategy] as s (s.title)}
-		<ExplainOverlay title={s.explainTitle} label="{s.title} 설명 보기">
-			{#snippet explain()}{@render lines(s.explain)}{/snippet}
-			<Card title={s.title}>
+	<GoalForm bind:form {holdings} {today} {view} />
+
+	<KpiRow kpi={view.kpi} />
+
+	{#if view.status === 'ok'}
+		<Card title="이 목표는 현실적일까요?">
+			<VerdictGauge verdict={view.verdict} />
+			{#if view.monthlyNeed}
+				<p class="need" data-testid="goal-monthly-need">
+					<span>필요 월 적립</span>
+					<strong>{view.monthlyNeed.text}</strong>
+					<small>{view.monthlyNeed.foot}</small>
+				</p>
+			{/if}
+		</Card>
+	{/if}
+
+	{#if view.warnings.length > 0}
+		<div class="warns" data-testid="goal-warnings">
+			{#each view.warnings as w (w.code)}
+				<Banner tone={w.severity === 'block' ? 'err' : w.severity === 'warn' ? 'warn' : 'info'}
+					>{w.message}</Banner
+				>
+			{/each}
+		</div>
+	{/if}
+
+	{#if view.problem}<Banner tone="warn">{view.problem}</Banner>{/if}
+
+	<ExplainOverlay
+		title={GOAL_SECTIONS.fan.explainTitle}
+		label="{GOAL_SECTIONS.fan.title} 설명 보기"
+	>
+		{#snippet explain()}{@render lines(GOAL_SECTIONS.fan.explain)}{/snippet}
+		<Card title={GOAL_SECTIONS.fan.title}>
+			{#if view.fan}
+				<FanChart model={view.fan} />
+			{:else}
 				<div class="slot">
-					<p class="slot-state">{GOAL_PENDING}</p>
-					<p class="muted">{s.desc}</p>
+					<p class="slot-state">{view.fanNeed ?? '입력 필요'}</p>
+					<p class="muted">{GOAL_SECTIONS.fan.desc}</p>
 				</div>
-			</Card>
-		</ExplainOverlay>
-	{/each}
+			{/if}
+		</Card>
+	</ExplainOverlay>
+
+	<ExplainOverlay
+		title={GOAL_SECTIONS.strategy.explainTitle}
+		label="{GOAL_SECTIONS.strategy.title} 설명 보기"
+	>
+		{#snippet explain()}{@render lines(GOAL_SECTIONS.strategy.explain)}{/snippet}
+		<Card title={GOAL_SECTIONS.strategy.title}>
+			{#if view.strategies.length > 0}
+				<StrategyTable rows={view.strategies} costsIncluded={view.waterfall !== null} />
+			{:else}
+				<div class="slot">
+					<p class="slot-state">입력 필요</p>
+					<p class="muted">{GOAL_SECTIONS.strategy.desc}</p>
+				</div>
+			{/if}
+		</Card>
+	</ExplainOverlay>
+
+	<ExplainOverlay
+		title={GOAL_SECTIONS.waterfall.explainTitle}
+		label="{GOAL_SECTIONS.waterfall.title} 설명 보기"
+	>
+		{#snippet explain()}{@render lines(GOAL_SECTIONS.waterfall.explain)}{/snippet}
+		<Card title={GOAL_SECTIONS.waterfall.title}>
+			{#if view.waterfall}
+				<CostWaterfall result={view.waterfall} />
+			{:else}
+				<div class="slot">
+					<p class="slot-state">입력 필요</p>
+					<p class="muted">{GOAL_SECTIONS.waterfall.desc}</p>
+				</div>
+			{/if}
+		</Card>
+	</ExplainOverlay>
 
 	<p class="disclaimer" data-testid="goal-disclaimer">{GOAL_DISCLAIMER}</p>
 </section>
@@ -74,47 +163,33 @@
 		line-height: 1.6;
 		color: var(--color-muted);
 	}
-	.kpis {
-		display: grid;
-		grid-template-columns: repeat(3, minmax(0, 1fr));
-		gap: 12px;
-		list-style: none;
-		margin: 0;
-		padding: 0;
-	}
-	.kpi {
-		height: 100%;
-		box-sizing: border-box;
-		background: var(--color-surface);
-		border: 1px solid var(--color-card-line);
-		border-radius: var(--radius-md);
-		box-shadow: var(--shadow-card);
-		padding: 14px 48px 14px 16px;
-	}
-	.kpis li,
-	.kpis li > :global(.explain-host) {
-		height: 100%;
-	}
-	.kpi-label {
-		font-size: var(--text-sm);
-		font-weight: 500;
-		color: var(--color-muted);
-	}
-	.kpi-value {
-		margin-top: 6px;
-		font-size: var(--text-lg);
-		font-weight: 700;
-		color: var(--color-subtle);
-		letter-spacing: -0.01em;
-	}
-	.kpi-foot {
-		margin-top: 6px;
-		font-size: var(--text-xs);
-		color: var(--color-subtle);
-	}
 	/* Card 제목 줄이 ? 버튼과 겹치지 않게 */
 	.goal :global(.explain-host .card-head) {
 		padding-right: 40px;
+	}
+	.warns {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+	}
+	.need {
+		margin-top: 12px;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		gap: 4px 10px;
+		font-size: var(--text-sm);
+		color: var(--color-muted);
+	}
+	.need strong {
+		font-size: var(--text-md);
+		color: var(--color-text);
+		font-variant-numeric: tabular-nums;
+	}
+	.need small {
+		flex-basis: 100%;
+		font-size: var(--text-xs);
+		color: var(--color-subtle);
 	}
 	.slot {
 		border: 1px dashed var(--color-line);
@@ -143,30 +218,6 @@
 		text-align: center;
 	}
 	@media (max-width: 639px) {
-		.kpis {
-			grid-template-columns: minmax(0, 1fr);
-			gap: 8px;
-		}
-		.kpi {
-			padding: 12px 48px 12px 14px;
-			display: grid;
-			grid-template-columns: minmax(0, 1fr) auto;
-			grid-template-areas: 'label value' 'foot foot';
-			align-items: center;
-			column-gap: 8px;
-		}
-		.kpi-label {
-			grid-area: label;
-		}
-		.kpi-value {
-			grid-area: value;
-			margin-top: 0;
-			font-size: var(--text-base);
-		}
-		.kpi-foot {
-			grid-area: foot;
-			margin-top: 4px;
-		}
 		.disclaimer {
 			/* 하단 탭은 위 테두리 1px을 더 차지한다 → 탭 윗선과 면책 문구 사이가 정확히 8px */
 			bottom: calc(var(--size-tabbar) + 1px + var(--inset-b) + 8px);

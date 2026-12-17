@@ -13,6 +13,7 @@ export type GoalWarningCode =
 	| 'EMERGENCY_LOW'
 	| 'EMERGENCY_UNKNOWN'
 	| 'FX_MISSING'
+	| 'FX_ASSUMED_FLAT'
 	| 'INFLATION_MISSING'
 	| 'COSTS_MISSING'
 	| 'COMPREHENSIVE_TAX';
@@ -25,7 +26,7 @@ export interface GoalWarning {
 
 /** 목표일이 이 개월 수 안이면 단기 경고 */
 export const SHORT_HORIZON_MONTHS = 36;
-/** 비상금이 이 개월 수 미만이면 경고. 임시 기본값(사용자 확인 전) — 호출하는 쪽이 값을 넘길 수 있다. */
+/** 비상금이 이 개월 수 미만이면 경고. PM 확정 기본값 3개월 — 사용자가 바꿀 수 있게 호출하는 쪽이 값을 넘긴다. */
 export const EMERGENCY_MIN_MONTHS = 3;
 
 const SEVERITY_ORDER: Record<WarningSeverity, number> = { block: 0, warn: 1, info: 2 };
@@ -51,6 +52,8 @@ export interface WarningInput {
 	costsMissing?: boolean;
 	/** G3 비용 모델의 종합과세 가능성 */
 	comprehensiveTaxRisk?: boolean;
+	/** 달러 자산인데 환율 변화 가정이 비어 0%로 계산했을 때 true */
+	fxAssumedFlat?: boolean;
 }
 
 export function buildGoalWarnings(i: WarningInput): GoalWarning[] {
@@ -91,7 +94,7 @@ export function buildGoalWarnings(i: WarningInput): GoalWarning[] {
 		add(
 			'EMERGENCY_UNKNOWN',
 			'info',
-			'비상금을 판단할 현금·지출 값이 없어요. 가계 화면 입력이 필요해요.'
+			'비상금(현금·예금)과 월 지출을 넣으면 비상금이 충분한지 확인해 드려요.'
 		);
 	else if (cash <= 0)
 		add(
@@ -115,6 +118,12 @@ export function buildGoalWarnings(i: WarningInput): GoalWarning[] {
 			'FX_MISSING',
 			'block',
 			'오늘 환율이 없어서 달러 자산을 원화로 바꾸지 못했어요. 환율이 들어오면 보여 드릴게요.'
+		);
+	if (i.fxAssumedFlat)
+		add(
+			'FX_ASSUMED_FLAT',
+			'info',
+			'환율 변화 가정이 비어 있어서 환율은 변하지 않는다고 보고 계산했어요.'
 		);
 	if (i.inflationMissing)
 		add(

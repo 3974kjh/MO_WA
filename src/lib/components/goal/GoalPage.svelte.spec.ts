@@ -17,7 +17,7 @@ const kpis = () =>
 	);
 
 describe('GoalPage (G1)', () => {
-	it('KPI 3칸(필요 연수익률·달성 확률·최악의 경우)은 자리만 있고 숫자가 없다', async () => {
+	it('KPI 3칸(필요 연수익률·달성 확률·최악의 경우): 빈 폼에서는 숫자 없이 이유만 보인다', async () => {
 		await page.viewport(390, 844);
 		render(GoalPage);
 		const ks = kpis();
@@ -26,9 +26,10 @@ describe('GoalPage (G1)', () => {
 			'goal-kpi-probability',
 			'goal-kpi-worst'
 		]);
-		for (const k of ks) {
-			expect(k.querySelector('[data-testid="goal-kpi-value"]')?.textContent).toBe('데이터 준비 중');
-		}
+		const vals = ks.map((k) =>
+			k.querySelector('[data-testid="goal-kpi-value"]')?.textContent?.trim()
+		);
+		expect(vals).toEqual(['입력 필요', '과거 데이터 준비 중', '입력 필요']);
 		const main = document.querySelector('[data-testid="goal-page"]')!.textContent ?? '';
 		// 근거 없는 숫자(%, 원, 예시 범위)를 넣지 않는다
 		expect(main).not.toMatch(/\d\s*%|\d\s*원|\d+~\d+/);
@@ -52,7 +53,7 @@ describe('GoalPage (G1)', () => {
 		expect(parseFloat(getComputedStyle(d).bottom)).toBeCloseTo(52 + 1 + inset + 8, 0);
 	});
 
-	it('카드마다 ? 설명(5개), 달성 확률 설명은 확률이 보장이 아님을 말한다', async () => {
+	it('카드마다 ? 설명(6개), 달성 확률 설명은 확률이 보장이 아님을 말한다', async () => {
 		await page.viewport(390, 844);
 		render(GoalPage);
 		const qs = [...document.querySelectorAll<HTMLButtonElement>('.explain-q')];
@@ -61,7 +62,8 @@ describe('GoalPage (G1)', () => {
 			'달성 확률 설명 보기',
 			'최악의 경우 설명 보기',
 			'경로 차트 설명 보기',
-			'전략 비교 설명 보기'
+			'전략 비교 설명 보기',
+			'손에 남는 돈 설명 보기'
 		]);
 		qs[1].click();
 		flushSync();
