@@ -12,6 +12,7 @@ import { monthDay } from '$lib/realestate/stale';
 import {
 	countReSeen,
 	findExistingRe,
+	probeRationaleColumn,
 	latestReSyncRun,
 	recordReSyncRun,
 	upsertReMarketStats,
@@ -24,6 +25,7 @@ import { McpToolError } from '../errors';
 import { filterToolsByScopes } from '../scopes';
 import type { McpRuleIssue } from '../types';
 import { unwrapDb } from './db-error';
+import { crossCheckRationale, rationaleSchema, scoresSchema } from './rationaleSchema';
 import {
 	registerAuditedTool,
 	type ToolHandlerInput,
@@ -70,6 +72,16 @@ function requireRepo(repo: RepoClient | null): RepoClient {
 const fail = (code: 'VALIDATION' | 'CONFLICT' | 'INTERNAL', ...issues: McpRuleIssue[]): never => {
 	throw new McpToolError(code, issues);
 };
+function notReadyRationale(): never {
+	return fail(
+		'INTERNAL',
+		issue(
+			R.storage,
+			'rationale storage is not enabled yet (migration 20261218100000_re_rationale pending); nothing was written — resend without rationale or after the migration',
+			'rationale'
+		)
+	);
+}
 function notReady(): never {
 	return fail(
 		'INTERNAL',
@@ -165,6 +177,10 @@ export const complexItemShape = {
 	scoring_version: optText(300),
 	is_target: z.boolean(),
 	meta: jsonObj(20_000).optional(),
+	/** re-rationale: 9항목 점수(키 9개 정확히·0–100). 보내면 scores 칸 전체 교체 */
+	scores: scoresSchema.optional(),
+	/** re-rationale: 점수 근거 v1(≤20,000바이트). meta 와 별개 칸 — 보내도 meta(i7_roles)는 그대로 */
+	rationale: rationaleSchema.optional(),
 	med_price: z.number().int().positive().max(10_000_000).nullable().optional(),
 	ask_min: z.number().int().positive().max(10_000_000).nullable().optional(),
 	ask_max: z.number().int().positive().max(10_000_000).nullable().optional()
@@ -307,16 +323,43 @@ export async function upsertReComplexesHandler(
 	if (!p.success) invalid(p.error);
 	const { as_of, items, dry_run } = p.data!;
 	checkAsOf(as_of);
+	const crossIssues: McpRuleIssue[] = [];
+	const warnings: string[] = [];
+	items.forEach((it, i) => {
+		const c = crossCheckRationale(R.consistency, i, as_of, it);
+		crossIssues.push(...c.issues);
+		warnings.push(...c.warnings);
+	});
+	if (crossIssues.length) fail('VALIDATION', ...crossIssues.slice(0, 20));
 	const repo = requireRepo(input.repo);
 	const existing = await precheck(repo, 'complexes', items, input.ctx.botClientId ?? null);
+	// 칸이 아직 없으면(마이그레이션 전) 아무것도 쓰기 전에 알린다 — dry_run 에서도 같은 답
+	if (items.some((i) => i.rationale !== undefined)) {
+		const pr = await probeRationaleColumn(repo);
+		if (pr.missing) notReadyRationale();
+		unwrapDb({ data: null, error: pr.error });
+	}
 	const create = items.filter((i) => !existing.has(keyOf(i.external_source, i.external_id))).length;
-	const snaps = items.filter((i) => i.med_price != null || i.ask_min != null || i.ask_max != null);
+	const priced = (i: (typeof items)[number]) =>
+		i.med_price != null || i.ask_min != null || i.ask_max != null;
+	/** 가격이 있거나 총점이 있으면 그날 스냅샷을 쓴다(총점 → snapshot.score, 점수 추이) */
+	const snaps = items.filter((i) => priced(i) || i.total_score != null);
 	const summary = {
 		as_of,
 		items: items.length,
 		created: create,
 		updated: items.length - create,
-		price_snapshots: snaps.length
+		price_snapshots: items.filter(priced).length,
+		...(items.some(
+			(i) => i.scores !== undefined || i.rationale !== undefined || i.total_score != null
+		)
+			? {
+					scores: items.filter((i) => i.scores !== undefined).length,
+					rationale: items.filter((i) => i.rationale !== undefined).length,
+					score_snapshots: items.filter((i) => i.total_score != null).length
+				}
+			: {}),
+		...(warnings.length ? { warnings: warnings.slice(0, 20) } : {})
 	};
 	if (dry_run) return { data: { dry_run: true, ...summary } };
 	await input.auditIntent([
@@ -347,7 +390,12 @@ export async function upsertReComplexesHandler(
 		const sRows = snaps.map((it) => ({
 			complex_id: idOf.get(keyOf(it.external_source, it.external_id)),
 			as_of,
-			...defined({ med_price: it.med_price, ask_min: it.ask_min, ask_max: it.ask_max })
+			...defined({
+				med_price: it.med_price,
+				ask_min: it.ask_min,
+				ask_max: it.ask_max,
+				score: it.total_score ?? undefined
+			})
 		}));
 		if (sRows.some((r) => !r.complex_id))
 			fail('INTERNAL', issue(R.storage, 'saved complex ids missing for snapshots'));
@@ -554,7 +602,10 @@ export function registerRealestateTools(reg: ToolRegistrationContext): void {
 				`관심 단지(지도·관심 단지 탭) 항목을 만들거나 덮어쓴다. as_of = 그날(KST, 오늘~${RE_AS_OF_MAX_AGE_DAYS}일 전). ` +
 				`한 번에 최대 ${RE_COMPLEX_BATCH_MAX}개 — 그날 찾은 전체 목록을 나눠서 보내고, 다 보낸 뒤 complete_re_sync(category=complexes)로 완료를 표시한다. ` +
 				'키 = external_source(기본 zigbang)+external_id. 보낸 항목은 last_seen_date=as_of. 보내지 않은 선택 열은 그대로, meta를 보내면 meta 전체가 바뀐다(i7_roles 등 포함해서 보낼 것). ' +
-				'med_price·ask_min·ask_max(만원 정수)를 주면 그날 가격 스냅샷도 같이 기록한다. 보관된 단지·이 키가 만들지 않은 기존 행은 거부(CONFLICT). dry_run 필수. ' +
+				'med_price·ask_min·ask_max(만원 정수)를 주면 그날 가격 스냅샷도 같이 기록한다. total_score 를 주면 그날 스냅샷 score 에도 기록한다(점수 추이, 가격 없이도). ' +
+				'scores = 9항목 점수 {transit,job,infra,school,dev,complex,price,opinion,liq} 각 0–100, 9개 모두 필요, 보내면 scores 전체 교체. ' +
+				'rationale = 점수 근거 v1 JSON(≤20,000바이트, as_of = 호출 as_of, items 9개 = scores 와 같은 점수, weights 합 100) — meta 와 별개라 i7_roles 는 그대로, 보내면 rationale 전체 교체, 총점 검산 차이는 warnings 로만 알림. ' +
+				'보관된 단지·이 키가 만들지 않은 기존 행은 거부(CONFLICT). dry_run 필수. ' +
 				COMMON,
 			inputSchema: {
 				as_of: ymd,
