@@ -112,6 +112,27 @@ describe('ComplexRationale', () => {
 		await vi.waitFor(() => expect(row.getAttribute('aria-expanded')).toBe('false'));
 	});
 
+	it('R1 리뷰 M-1: 응답에 같은 URL 링크가 두 번 와도 오류 없이 둘 다 그린다(each key 중복 없음)', async () => {
+		const id = nextId();
+		const v = view({}, id);
+		const dev = v.items.find((i) => i.key === 'dev')!;
+		dev.links = [
+			{ label: '기사 1', url: 'https://news.example.com/same' },
+			{ label: '기사 2', url: 'https://news.example.com/same' }
+		];
+		vi.spyOn(globalThis, 'fetch').mockResolvedValue(ok(v));
+		const { container } = render(ComplexRationale, { id });
+		await ready(container);
+		expect(container.querySelectorAll('[data-testid="rationale-item"]')).toHaveLength(9);
+		const row = container.querySelector<HTMLButtonElement>('[data-key="dev"] button')!;
+		row.click();
+		await vi.waitFor(() => expect(row.getAttribute('aria-expanded')).toBe('true'));
+		const links = [...container.querySelectorAll<HTMLAnchorElement>('#rat-dev a')];
+		expect(links).toHaveLength(2);
+		expect(links[0]!.textContent).toContain('기사 1');
+		expect(links[1]!.textContent).toContain('기사 2');
+	});
+
 	it('열고 닫는 높이 전환이 걸려 있다(동작 줄이기가 아니면)', async () => {
 		const id = nextId();
 		vi.spyOn(globalThis, 'fetch').mockResolvedValue(ok(view({}, id)));

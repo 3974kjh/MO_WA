@@ -146,7 +146,7 @@
 									{#if it.text}<p class="tx">{it.text}</p>{/if}
 									{#if it.links.length}
 										<ul class="lks">
-											{#each it.links as l (l.url)}
+											{#each it.links as l, li (li + '|' + l.url)}
 												<li>
 													<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- 외부 https 근거 링크(서버가 https 만 통과) -->
 													<a

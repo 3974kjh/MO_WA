@@ -1,7 +1,8 @@
 /**
  * 점수 근거 쓰기 검증(zod, 서버 전용). 계약 = /workspace/mo_wa/plans/re-rationale/PLAN.md §4.
  * scores: 9키 정확히·0–100. rationale: v1, JSON.stringify(UTF-8) ≤ 20,000바이트, 모르는 키 거절.
- * 항목 사이 일치(items.score = scores, rationale.as_of = 호출 as_of)는 crossCheckRationale 이 본다.
+ * 항목 사이 일치(rationale 이면 scores 필수, items.score = scores, rationale.as_of = 호출 as_of)는 crossCheckRationale 이 본다.
+ * 글 전부 NUL(\u0000) 거절(jsonb 거부 → 묶음 부분 쓰기 방지), 한 항목 안 링크 URL 중복 거절(화면 each key).
  */
 import { z } from 'zod';
 import {
@@ -23,7 +24,19 @@ const ymd = z
 	}, 'not a real date');
 const score100 = z.number().min(0).max(100);
 const delta100 = z.number().min(-100).max(100);
-const text = (max: number) => z.string().trim().min(1).max(max);
+/** NUL(\u0000)은 Postgres jsonb 가 거부한다 — 검증(dry_run 포함)에서 미리 거절해 묶음 부분 쓰기를 막는다 */
+const NUL = '\u0000';
+const noNul = (v: string) => !v.includes(NUL);
+const text = (max: number) =>
+	z.string().trim().min(1).max(max).refine(noNul, 'NUL (\\u0000) not allowed');
+/** 링크 중복 비교용(URL 정규화, 실패하면 원문) */
+export function linkUrlKey(u: string): string {
+	try {
+		return new URL(u.trim()).href;
+	} catch {
+		return u.trim();
+	}
+}
 
 const keyShape = <T extends z.ZodType>(t: T) =>
 	z.strictObject({
@@ -47,6 +60,7 @@ const link = z.strictObject({
 		.trim()
 		.max(L.linkUrl)
 		.refine((v) => /^https:\/\//i.test(v), 'https link only')
+		.refine(noNul, 'NUL (\\u0000) not allowed')
 });
 const item = z.strictObject({
 	key: z.enum(SCORE_KEYS),
@@ -98,6 +112,17 @@ export const rationaleSchema = z
 			if (seen.has(it.key))
 				ctx.addIssue({ code: 'custom', message: 'duplicate item key', path: ['items', i, 'key'] });
 			seen.add(it.key);
+			const urls = new Set<string>();
+			(it.links ?? []).forEach((l, j) => {
+				const k = linkUrlKey(l.url);
+				if (urls.has(k))
+					ctx.addIssue({
+						code: 'custom',
+						message: 'duplicate link url in items.' + i + '.links',
+						path: ['items', i, 'links', j, 'url']
+					});
+				urls.add(k);
+			});
 			if (it.weight !== v.weights[it.key])
 				ctx.addIssue({
 					code: 'custom',
@@ -143,7 +168,14 @@ export function crossCheckRationale(
 			message: 'rationale.as_of must equal the call as_of (' + asOf + ')',
 			field: f('rationale.as_of')
 		});
-	if (it.scores) {
+	if (!it.scores) {
+		issues.push({
+			rule,
+			message:
+				'rationale requires scores in the same item (item scores are checked against scores, so the stored scores and rationale stay consistent)',
+			field: f('scores')
+		});
+	} else {
 		r.items.forEach((x, i) => {
 			if (Math.abs(x.score - it.scores![x.key as ScoreKey]) > EPS)
 				issues.push({

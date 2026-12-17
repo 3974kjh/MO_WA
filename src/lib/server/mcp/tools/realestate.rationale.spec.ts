@@ -132,7 +132,7 @@ describe('scores · rationale 쓰기', () => {
 			{ report: { date: '2026-12-18', slug: 'daily' } }
 		];
 		for (const c of cases) {
-			const e = await err(call([cx({ rationale: rationaleJson(c) })]));
+			const e = await err(call([cx({ scores: SCORES, rationale: rationaleJson(c) })]));
 			expect(e.code, JSON.stringify(c).slice(0, 60)).toBe('VALIDATION');
 		}
 		expect(db.upsertReRows).not.toHaveBeenCalled();
@@ -155,15 +155,17 @@ describe('scores · rationale 쓰기', () => {
 		for (let n = 1; n <= 400; n++) if (bytes(mk(n)) <= 20_000) ok = n;
 		expect(ok).toBeGreaterThan(0);
 		expect(ok).toBeLessThan(400);
-		await call([cx({ rationale: mk(ok) })], true);
-		const e = await err(call([cx({ rationale: mk(ok + 1) })], true));
+		await call([cx({ scores: SCORES, rationale: mk(ok) })], true);
+		const e = await err(call([cx({ scores: SCORES, rationale: mk(ok + 1) })], true));
 		expect(e.errors.map((i) => i.message).join('|')).toMatch(/20000 bytes/);
 		// 글자 수(JSON 문자열 길이)로만 세면 통과했을 길이
 		expect(JSON.stringify(mk(ok + 1)).length).toBeLessThan(20_000);
 	});
 
 	it('rationale.as_of 가 호출 as_of 와 다르면 거절 · items 점수가 scores 와 다르면 거절', async () => {
-		const e1 = await err(call([cx({ rationale: rationaleJson({}, '2026-12-17') })]));
+		const e1 = await err(
+			call([cx({ scores: SCORES, rationale: rationaleJson({}, '2026-12-17') })])
+		);
 		expect(e1.errors[0]!.field).toBe('items.0.rationale.as_of');
 		const e2 = await err(
 			call([cx({ scores: { ...SCORES, price: 57 }, rationale: rationaleJson() })])
@@ -172,11 +174,86 @@ describe('scores · rationale 쓰기', () => {
 		expect(db.upsertReRows).not.toHaveBeenCalled();
 	});
 
+	it('R1 리뷰 M-1: 한 항목 링크에 같은 URL 이 두 번(정규화 후 같음 포함)이면 거절 — dry_run 에서도', async () => {
+		const dup = (a: string, b: string) =>
+			rationaleJson({
+				items: rationaleJson().items.map((i, n) =>
+					n
+						? i
+						: {
+								...i,
+								links: [
+									{ label: 'a', url: a },
+									{ label: 'b', url: b }
+								]
+							}
+				)
+			});
+		for (const [a, b] of [
+			['https://a.com/x', 'https://a.com/x'],
+			['https://a.com', 'https://A.com/']
+		]) {
+			for (const dry of [true, false]) {
+				const e = await err(call([cx({ scores: SCORES, rationale: dup(a!, b!) })], dry));
+				expect(e.code).toBe('VALIDATION');
+				expect(e.errors.map((i) => i.message).join('|')).toMatch(/duplicate link url/);
+			}
+		}
+		// 다른 항목끼리 같은 URL 은 허용
+		const r = rationaleJson({
+			items: rationaleJson().items.map((i) => ({
+				...i,
+				links: [{ label: 'x', url: 'https://same.example.com/a' }]
+			}))
+		});
+		await call([cx({ scores: SCORES, rationale: r })], true);
+		expect(db.upsertReRows).not.toHaveBeenCalled();
+	});
+
+	it('R1 리뷰 L-1: 근거 문자열 어디든 NUL(\\u0000)이면 거절 — dry_run 에서 미리 잡는다', async () => {
+		const at = (o: Record<string, unknown>) =>
+			rationaleJson({ items: rationaleJson().items.map((i, n) => (n ? i : { ...i, ...o })) });
+		const cases = [
+			at({ text: '근거\u0000문장' }),
+			at({ value: '\u0000' + '값' }),
+			at({ method: '산식\u0000' }),
+			at({ links: [{ label: '기\u0000사', url: 'https://a.com/x' }] }),
+			at({ links: [{ label: '기사', url: 'https://a.com/\u0000x' }] }),
+			rationaleJson({ flow: ['a\u0000b'] }),
+			rationaleJson({ notes: ['\u0000메모'] }),
+			rationaleJson({ report: { date: '2026-12-18', slug: 'score-rationale', anchor: 'a\u0000' } })
+		];
+		for (const r of cases) {
+			const e = await err(call([cx({ scores: SCORES, rationale: r })], true));
+			expect(e.code).toBe('VALIDATION');
+		}
+		expect(db.upsertReRows).not.toHaveBeenCalled();
+	});
+
+	it('R1 리뷰 L-2: rationale 을 보내면 같은 항목에 scores 도 필수(어긋난 scores 저장 방지)', async () => {
+		for (const dry of [true, false]) {
+			const e = await err(call([cx({ rationale: rationaleJson() })], dry));
+			expect(e.code).toBe('VALIDATION');
+			expect(e.errors[0]!.field).toBe('items.0.scores');
+			expect(e.errors[0]!.message).toMatch(/requires scores/);
+		}
+		const e2 = await err(call([cx({ total_score: 70.4, rationale: rationaleJson() })], true));
+		expect(e2.errors.some((i) => i.field === 'items.0.scores')).toBe(true);
+		expect(db.upsertReRows).not.toHaveBeenCalled();
+		expect(db.probeRationaleColumn).not.toHaveBeenCalled();
+	});
+
 	it('총점이 가중합과 0.5 넘게 다르면 거절하지 않고 warnings 로만 알린다', async () => {
-		const out = await call([cx({ total_score: 80, rationale: rationaleJson() })], true);
+		const out = await call(
+			[cx({ scores: SCORES, total_score: 80, rationale: rationaleJson() })],
+			true
+		);
 		const w = (out.data as { warnings?: string[] }).warnings;
 		expect(w?.[0]).toMatch(/total_score.*weighted sum/);
-		const ok = await call([cx({ total_score: 70.4, rationale: rationaleJson() })], true);
+		const ok = await call(
+			[cx({ scores: SCORES, total_score: 70.4, rationale: rationaleJson() })],
+			true
+		);
 		expect((ok.data as { warnings?: string[] }).warnings).toBeUndefined();
 	});
 
@@ -193,7 +270,7 @@ describe('scores · rationale 쓰기', () => {
 	it('칸이 아직 없으면(마이그레이션 전) R-RE-04 로 거절 — dry_run 에서도, 아무것도 쓰지 않는다', async () => {
 		db.probeRationaleColumn.mockResolvedValue({ missing: true, error: null });
 		for (const dry of [true, false]) {
-			const e = await err(call([cx({ rationale: rationaleJson() })], dry));
+			const e = await err(call([cx({ scores: SCORES, rationale: rationaleJson() })], dry));
 			expect(e.code).toBe('INTERNAL');
 			expect(e.errors[0]!.rule).toBe('R-RE-04');
 			expect(e.errors[0]!.message).toMatch(/migration 20261218100000/);

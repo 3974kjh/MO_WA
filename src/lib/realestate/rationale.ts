@@ -121,11 +121,16 @@ export function parseRationale(raw: unknown): Rationale | null {
 		const kind = RATIONALE_KINDS.find((k) => k === it.kind);
 		if (!key || byKey.has(key) || score === null || weight === null || !kind) return null;
 		const links: RationaleLink[] = [];
+		const seenUrl = new Set<string>();
 		for (const l of Array.isArray(it.links) ? it.links.slice(0, RATIONALE_LIMITS.links) : []) {
 			if (!isObj(l)) continue;
 			const label = str(l.label, RATIONALE_LIMITS.linkLabel);
 			const url = httpsUrl(l.url);
-			if (label && url) links.push({ label, url });
+			// 같은 URL 이 두 번 오면 첫 번째만(옛 자료·직접 쓴 값 방어 — 쓰기 검증은 거절한다)
+			if (label && url && !seenUrl.has(new URL(url).href)) {
+				seenUrl.add(new URL(url).href);
+				links.push({ label, url });
+			}
 		}
 		byKey.set(key, {
 			key,

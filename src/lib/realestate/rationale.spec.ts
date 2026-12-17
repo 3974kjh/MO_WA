@@ -43,6 +43,23 @@ describe('parseRationale', () => {
 		]);
 	});
 
+	it('R1 리뷰 M-1: 한 항목 안 같은 URL 링크는 첫 번째만 남긴다(정규화 후 같은 것 포함)', () => {
+		const j = rationaleJson();
+		j.items[0] = {
+			...j.items[0]!,
+			links: [
+				{ label: 'a', url: 'https://a.com/x' },
+				{ label: 'b', url: 'https://a.com/x' },
+				{ label: 'c', url: 'https://A.com' },
+				{ label: 'd', url: 'https://a.com/' }
+			]
+		};
+		expect(parseRationale(j)?.items[0]?.links).toEqual([
+			{ label: 'a', url: 'https://a.com/x' },
+			{ label: 'c', url: 'https://A.com' }
+		]);
+	});
+
 	it('report slug 가 score-rationale 이 아니면 report 없음', () => {
 		const r = parseRationale(rationaleJson({ report: { date: '2026-12-18', slug: 'daily' } }));
 		expect(r?.report).toBeNull();

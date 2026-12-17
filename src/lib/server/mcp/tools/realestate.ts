@@ -604,7 +604,7 @@ export function registerRealestateTools(reg: ToolRegistrationContext): void {
 				'키 = external_source(기본 zigbang)+external_id. 보낸 항목은 last_seen_date=as_of. 보내지 않은 선택 열은 그대로, meta를 보내면 meta 전체가 바뀐다(i7_roles 등 포함해서 보낼 것). ' +
 				'med_price·ask_min·ask_max(만원 정수)를 주면 그날 가격 스냅샷도 같이 기록한다. total_score 를 주면 그날 스냅샷 score 에도 기록한다(점수 추이, 가격 없이도). ' +
 				'scores = 9항목 점수 {transit,job,infra,school,dev,complex,price,opinion,liq} 각 0–100, 9개 모두 필요, 보내면 scores 전체 교체. ' +
-				'rationale = 점수 근거 v1 JSON(≤20,000바이트, as_of = 호출 as_of, items 9개 = scores 와 같은 점수, weights 합 100) — meta 와 별개라 i7_roles 는 그대로, 보내면 rationale 전체 교체, 총점 검산 차이는 warnings 로만 알림. ' +
+				'rationale = 점수 근거 v1 JSON(≤20,000바이트, as_of = 호출 as_of, 같은 항목에 scores 필수, items 9개 = scores 와 같은 점수, weights 합 100, 한 항목 안 링크 URL 중복 금지, 글에 NUL(\\u0000) 금지) — meta 와 별개라 i7_roles 는 그대로, 보내면 rationale 전체 교체, 총점 검산 차이는 warnings 로만 알림. ' +
 				'보관된 단지·이 키가 만들지 않은 기존 행은 거부(CONFLICT). dry_run 필수. ' +
 				COMMON,
 			inputSchema: {
