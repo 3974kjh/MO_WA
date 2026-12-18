@@ -89,6 +89,9 @@ describe('G12 GlidePathCard', () => {
 		expect(container.querySelector('[data-testid="early-trigger-share"]')?.textContent).toContain(
 			'42.5%'
 		);
+		expect(container.querySelector('[data-testid="glide-impact"]')?.textContent).toContain(
+			'적용 후 최악 (하위 5%)'
+		);
 	});
 
 	it('has no horizontal overflow and >=44x44px tap targets on 360px and 390px viewports', async () => {

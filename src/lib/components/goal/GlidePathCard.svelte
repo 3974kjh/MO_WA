@@ -317,7 +317,7 @@
 					<strong class="m-val up">{probabilityText}</strong>
 				</div>
 				<div class="metric">
-					<span class="m-label">적용 후 최악 낙폭</span>
+					<span class="m-label">적용 후 최악 (하위 5%)</span>
 					<strong class="m-val down">{worstText}</strong>
 				</div>
 				{#if summary.earlyTriggerShare !== null}

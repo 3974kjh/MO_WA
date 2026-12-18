@@ -89,6 +89,7 @@
 	/** 하단 확장 카드(G11 스트레스·G10 급락 비교·G9 가중치·G10 논지 점검)를 단일 지연 청크로 로드 */
 	let ExtrasComp = $state.raw<Component<Record<string, unknown>> | null>(null);
 	let extrasFailed = $state(false);
+	let extrasStarted = false;
 	function loadExtras() {
 		extrasFailed = false;
 		import('./GoalExtras.svelte')
@@ -96,7 +97,10 @@
 			.catch(() => (extrasFailed = true));
 	}
 	$effect(() => {
-		if (!ExtrasComp && !extrasFailed) loadExtras();
+		if (!extrasStarted) {
+			extrasStarted = true;
+			loadExtras();
+		}
 	});
 
 	function copyRules(r: RulesRaw): RulesRaw {

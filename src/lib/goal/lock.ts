@@ -14,7 +14,12 @@
 import { kstDateOf } from './math';
 import { parseGoalForm, type GoalFormRaw } from './form';
 import { parseRules, type GoalRules, type RulesRaw } from './rules';
-import { normalizeProtectionConfig, type ProtectionConfig } from './glidePath';
+import {
+	isEffectiveProtection,
+	normalizeProtectionConfig,
+	validateProtectionConfig,
+	type ProtectionConfig
+} from './glidePath';
 import { hasBadText, type PlanInstrument } from './savedPlan';
 
 export type PlanChangeKind = 'initial' | 'metadata_only' | 'conservative' | 'strategy_change';
@@ -184,48 +189,67 @@ export function listPlanChanges(prev: LockPlan, next: LockPlan): ChangeItem[] {
 	if (aiOn) add('AI 관련 표시 추가', 'safer');
 	if (renamed) add('종목 이름 표기', 'neutral');
 
-	// G12 글라이드 패스 + 조기 달성 이익 실현(D7c: 위험 줄이기 = safer, 위험 늘리기 = riskier, 안전자산 수익률 가정만 = neutral)
+	// G12 글라이드 패스 + 조기 달성 이익 실현(D7c: 위험 줄이기 = safer, 위험 늘리기/무효화 = riskier, 안전자산 수익률 가정만 = neutral)
 	const gpA = normalizeProtectionConfig(prev.protection);
 	const gpB = normalizeProtectionConfig(next.protection);
-	if (JSON.stringify(gpA.glide) !== JSON.stringify(gpB.glide)) {
-		const a = gpA.glide;
-		const b = gpB.glide;
-		const onlySafeRate =
-			a.mode === b.mode &&
-			a.startStockPct === b.startStockPct &&
-			a.endStockPct === b.endStockPct &&
-			a.steps === b.steps;
-		if (onlySafeRate) {
-			add('안전자산 수익률 가정', 'neutral');
-		} else if (a.mode === 'off' && b.mode !== 'off') {
-			add('글라이드 패스 켜기', 'safer');
-		} else if (a.mode !== 'off' && b.mode === 'off') {
-			add('글라이드 패스 끄기', 'riskier');
-		} else if (
-			a.mode === b.mode &&
-			(a.steps ?? 4) === (b.steps ?? 4) &&
-			(b.startStockPct ?? 100) <= (a.startStockPct ?? 100) &&
-			(b.endStockPct ?? 100) <= (a.endStockPct ?? 100)
-		) {
-			add('글라이드 패스 주식 비중 낮추기', 'safer');
-		} else {
-			add('글라이드 패스 변경', 'riskier');
+	const prevEff = isEffectiveProtection(gpA);
+	const nextValid = validateProtectionConfig(gpB) === null;
+	if (prevEff && !nextValid) {
+		add('보호 설정 무효화', 'riskier');
+	} else {
+		if (JSON.stringify(gpA.glide) !== JSON.stringify(gpB.glide)) {
+			const a = gpA.glide;
+			const b = gpB.glide;
+			const onlySafeRate =
+				a.mode === b.mode &&
+				a.startStockPct === b.startStockPct &&
+				a.endStockPct === b.endStockPct &&
+				a.steps === b.steps;
+			if (!nextValid) {
+				add('글라이드 패스 변경', 'riskier');
+			} else if (onlySafeRate) {
+				add('안전자산 수익률 가정', 'neutral');
+			} else if (a.mode === 'off' && b.mode !== 'off') {
+				add('글라이드 패스 켜기', 'safer');
+			} else if (a.mode !== 'off' && b.mode === 'off') {
+				add('글라이드 패스 끄기', 'riskier');
+			} else if (
+				a.mode === b.mode &&
+				(a.steps ?? 4) === (b.steps ?? 4) &&
+				a.startStockPct !== null &&
+				a.endStockPct !== null &&
+				b.startStockPct !== null &&
+				b.endStockPct !== null &&
+				b.endStockPct <= b.startStockPct &&
+				b.startStockPct <= a.startStockPct &&
+				b.endStockPct <= a.endStockPct
+			) {
+				add('글라이드 패스 주식 비중 낮추기', 'safer');
+			} else {
+				add('글라이드 패스 변경', 'riskier');
+			}
 		}
-	}
-	if (JSON.stringify(gpA.earlyProfit) !== JSON.stringify(gpB.earlyProfit)) {
-		const a = gpA.earlyProfit;
-		const b = gpB.earlyProfit;
-		if (!a.enabled && b.enabled) {
-			add('조기 달성 이익 실현 켜기', 'safer');
-		} else if (a.enabled && !b.enabled) {
-			add('조기 달성 이익 실현 끄기', 'riskier');
-		} else if (
-			(b.triggerPct ?? Infinity) <= (a.triggerPct ?? Infinity) &&
-			(b.shiftPct ?? 0) >= (a.shiftPct ?? 0)
-		) {
-			add('조기 달성 이익 실현 강화', 'safer');
-		} else {
-			add('조기 달성 이익 실현 완화', 'riskier');
+		if (JSON.stringify(gpA.earlyProfit) !== JSON.stringify(gpB.earlyProfit)) {
+			const a = gpA.earlyProfit;
+			const b = gpB.earlyProfit;
+			if (!nextValid) {
+				add('조기 달성 이익 실현 변경', 'riskier');
+			} else if (!a.enabled && b.enabled) {
+				add('조기 달성 이익 실현 켜기', 'safer');
+			} else if (a.enabled && !b.enabled) {
+				add('조기 달성 이익 실현 끄기', 'riskier');
+			} else if (
+				a.triggerPct !== null &&
+				a.shiftPct !== null &&
+				b.triggerPct !== null &&
+				b.shiftPct !== null &&
+				b.triggerPct <= a.triggerPct &&
+				b.shiftPct >= a.shiftPct
+			) {
+				add('조기 달성 이익 실현 강화', 'safer');
+			} else {
+				add('조기 달성 이익 실현 완화', 'riskier');
+			}
 		}
 	}
 

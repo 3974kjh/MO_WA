@@ -12,7 +12,7 @@ import { simulateAssumed } from './assumption';
 import { runHistory } from './sim/engine';
 import { buildGoalView } from './view';
 import { checkPlanDraft, draftFromColumns, type PlanDraft } from './savedPlan';
-import { classifyPlanChange, listPlanChanges, type LockPlan } from './lock';
+import { classifyPlanChange, decidePlanSave, listPlanChanges, type LockPlan } from './lock';
 import { EMPTY_FORM, type GoalFormRaw } from './form';
 import { EMPTY_RULES } from './rules';
 import { draftSchema, protectionSchema } from '$lib/server/goal/planSchema';
@@ -339,5 +339,76 @@ describe('G12 lock classification (D7c)', () => {
 		};
 		expect(classifyPlanChange(basePlan(a), basePlan(b))).toBe('metadata_only');
 		expect(listPlanChanges(basePlan(a), basePlan(b)).map((c) => c.dir)).toEqual(['neutral']);
+	});
+
+	it('M-1 regression: blocks all 3 incomplete/inverted bypass payloads at schema, checkPlanDraft, and lock (423)', () => {
+		const active: ProtectionConfig = {
+			glide: { mode: 'linear', startStockPct: 80, endStockPct: 40, safeAnnualRatePct: 3 },
+			earlyProfit: { enabled: true, triggerPct: 100, shiftPct: 50 }
+		};
+		const active100: ProtectionConfig = {
+			glide: { mode: 'linear', startStockPct: 100, endStockPct: 40, safeAnnualRatePct: 3 },
+			earlyProfit: { enabled: false, triggerPct: null, shiftPct: null }
+		};
+		const bypassCases: { name: string; prev: ProtectionConfig; next: ProtectionConfig }[] = [
+			{
+				name: 'safeAnnualRatePct 3 -> null',
+				prev: active,
+				next: { ...active, glide: { ...active.glide, safeAnnualRatePct: null } }
+			},
+			{
+				name: 'startStockPct 80 -> 20, endStockPct 40 (end > start)',
+				prev: active,
+				next: { ...active, glide: { ...active.glide, startStockPct: 20, endStockPct: 40 } }
+			},
+			{
+				name: 'startStockPct 100 -> null',
+				prev: active100,
+				next: { ...active100, glide: { ...active100.glide, startStockPct: null } }
+			},
+			{
+				name: 'earlyProfit enabled with null trigger/shift',
+				prev: active,
+				next: {
+					glide: { mode: 'off', startStockPct: null, endStockPct: null, safeAnnualRatePct: 3 },
+					earlyProfit: { enabled: true, triggerPct: null, shiftPct: 50 }
+				}
+			},
+			{
+				name: 'earlyProfit enabled with null safeAnnualRatePct',
+				prev: active,
+				next: {
+					glide: { mode: 'off', startStockPct: null, endStockPct: null, safeAnnualRatePct: null },
+					earlyProfit: { enabled: true, triggerPct: 100, shiftPct: 50 }
+				}
+			}
+		];
+
+		for (const c of bypassCases) {
+			// Layer 1: zod schema rejects (400)
+			expect(protectionSchema.safeParse(c.next).success, c.name).toBe(false);
+			// Layer 2: checkPlanDraft rejects (400)
+			const draft: PlanDraft = {
+				title: '잠금 회귀 테스트',
+				form: FILLED_FORM,
+				rules: EMPTY_RULES,
+				instruments: [],
+				protection: c.next
+			};
+			expect(checkPlanDraft(draft).ok, c.name).toBe(false);
+			// Layer 3: lock.ts classifies as strategy_change and returns 423 while locked
+			expect(classifyPlanChange(basePlan(c.prev), basePlan(c.next)), c.name).toBe(
+				'strategy_change'
+			);
+			const decision = decidePlanSave({
+				prev: basePlan(c.prev),
+				next: basePlan(c.next),
+				prevLockedUntil: '2027-03-31',
+				today: '2026-12-18',
+				reason: ''
+			});
+			expect(decision.ok, c.name).toBe(false);
+			if (!decision.ok) expect(decision.status, c.name).toBe(423);
+		}
 	});
 });

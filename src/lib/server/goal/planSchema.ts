@@ -5,6 +5,7 @@
 import { z } from 'zod';
 import { EMPTY_FORM } from '$lib/goal/form';
 import { MAX_TIERS } from '$lib/goal/rules';
+import { validateProtectionConfig } from '$lib/goal/glidePath';
 import { PLAN_MAX_INSTRUMENTS, type PlanDraft } from '$lib/goal/savedPlan';
 import { FACTOR_IDS, WEIGHT_MAX_PP, WEIGHT_MIN_PP } from '$lib/goal/weights';
 
@@ -76,7 +77,11 @@ export const protectionSchema = z
 			})
 			.strict()
 	})
-	.strict();
+	.strict()
+	.superRefine((val, ctx) => {
+		const msg = validateProtectionConfig(val);
+		if (msg) ctx.addIssue({ code: 'custom', message: msg });
+	});
 
 export const draftSchema = z
 	.object({

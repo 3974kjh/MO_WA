@@ -117,6 +117,49 @@ export function normalizeProtectionConfig(raw: unknown): ProtectionConfig {
 	return { glide, earlyProfit };
 }
 
+/**
+ * 저장·잠금 검증용 보호 설정 완전성 검사.
+ * 켜져 있는데 필수 값이 비었거나(null/NaN), 종료 주식 비중 > 시작 주식 비중이면 오류 문구를 반환한다.
+ * resolveProtection()이 active: null로 떨어지는 불완전·역전 상태를 서버 400 및 잠금 검사에서 차단한다.
+ */
+export function validateProtectionConfig(c: ProtectionConfig): string | null {
+	const g = c.glide;
+	const ep = c.earlyProfit;
+	const needSafe = g.mode !== 'off' || ep.enabled;
+	if (needSafe && (g.safeAnnualRatePct === null || !Number.isFinite(g.safeAnnualRatePct))) {
+		return '안전자산 연수익률(%)을 입력해 주세요.';
+	}
+	if (g.mode !== 'off') {
+		if (
+			g.startStockPct === null ||
+			!Number.isFinite(g.startStockPct) ||
+			g.endStockPct === null ||
+			!Number.isFinite(g.endStockPct)
+		) {
+			return '글라이드 패스 시작·종료 주식 비중(%)을 모두 입력해 주세요.';
+		}
+		if (g.endStockPct > g.startStockPct) {
+			return '종료 주식 비중은 시작 주식 비중 이하로 입력해 주세요.';
+		}
+	}
+	if (ep.enabled) {
+		if (
+			ep.triggerPct === null ||
+			!Number.isFinite(ep.triggerPct) ||
+			ep.shiftPct === null ||
+			!Number.isFinite(ep.shiftPct)
+		) {
+			return '조기 달성 이익 실현의 발동 기준(%)과 전환 비중(%)을 모두 입력해 주세요.';
+		}
+	}
+	return null;
+}
+
+/** 글라이드 패스 또는 조기 이익 실현이 유효하게 켜져 있는지 */
+export function isEffectiveProtection(c: ProtectionConfig): boolean {
+	return (c.glide.mode !== 'off' || c.earlyProfit.enabled) && validateProtectionConfig(c) === null;
+}
+
 export function isDefaultProtectionConfig(cfg: ProtectionConfig | null | undefined): boolean {
 	if (!cfg) return true;
 	const g = cfg.glide;

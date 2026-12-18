@@ -9,6 +9,7 @@ import { EMPTY_RULES, parseRules, type RulesRaw } from './rules';
 import {
 	isDefaultProtectionConfig,
 	normalizeProtectionConfig,
+	validateProtectionConfig,
 	type ProtectionConfig
 } from './glidePath';
 import {
@@ -177,6 +178,9 @@ export function checkPlanDraft(d: PlanDraft, lastResult: Record<string, string> 
 		return { ok: false, message: '입력 칸에 쓸 수 없는 글자가 있어요. 지우고 다시 넣어 주세요.' };
 	if (new Set(d.instruments.map((i) => i.holdingId)).size !== d.instruments.length)
 		return { ok: false, message: '같은 종목이 두 번 들어 있어요.' };
+	const protNorm = normalizeProtectionConfig(d.protection);
+	const protErr = validateProtectionConfig(protNorm);
+	if (protErr) return { ok: false, message: protErr };
 	const cost: Record<string, string> = {};
 	const rest: Record<string, unknown> = { ...d.form };
 	for (const k of COST_KEYS) {
