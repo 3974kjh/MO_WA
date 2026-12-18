@@ -103,6 +103,28 @@ describe('findExistingRe', () => {
 		await findExistingRe(repo, 'complexes', ['1']);
 		expect(sel(requests[0])).not.toContain('deal_type');
 	});
+	// 리뷰 L1: 확인 뒤 칸이 사라진 경우(롤백) 예전 열로 다시 읽는 폴백은 매매에만
+	it('롤백 경합: 매매는 예전 열로 다시 읽어 기존 행을 돌려준다', async () => {
+		const { repo, requests } = stub((r) =>
+			sel(r).includes('deal_type')
+				? NO_DEAL
+				: ok([{ id: 's', external_source: 'zigbang', external_id: '1' }])
+		);
+		const res = await findExistingRe(repo, 'complexes', ['1'], 'sale', true);
+		expect(requests).toHaveLength(2);
+		expect(res.missing).toBe(false);
+		expect(res.rows.map((r) => r.id)).toEqual(['s']);
+	});
+	it('롤백 경합: 전세는 다시 읽지 않고 missing(매매 기존 행을 돌려주지 않음)', async () => {
+		const { repo, requests } = stub((r) =>
+			sel(r).includes('deal_type')
+				? NO_DEAL
+				: ok([{ id: 's', external_source: 'zigbang', external_id: '1' }])
+		);
+		const res = await findExistingRe(repo, 'complexes', ['1'], 'jeonse', true);
+		expect(requests).toHaveLength(1);
+		expect(res).toEqual({ rows: [], missing: true, error: null });
+	});
 });
 
 describe('upsertReRows 충돌 키', () => {

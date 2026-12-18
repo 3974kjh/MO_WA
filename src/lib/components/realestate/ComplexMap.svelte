@@ -93,6 +93,7 @@
 		onbackstack,
 		watchHref,
 		spark = false,
+		jeonse = false,
 		loader,
 		tileTimeoutMs = LOAD_TIMEOUT_MS,
 		observe = true,
@@ -120,6 +121,8 @@
 		watchHref?: (id: string) => string;
 		/** B10: 카드 본문에 작은 시세 선(고정 높이 칸)을 붙인다. 기본 꺼짐 */
 		spark?: boolean;
+		/** re-deal-type P1: 전세 보기면 카드·겹친 단지 목록의 금액 라벨을 '전세가'로 */
+		jeonse?: boolean;
 		/** 시험용 주입. 기본은 페이지 공용 로더 */
 		loader?: NaverLoader;
 		tileTimeoutMs?: number;
@@ -1569,12 +1572,12 @@
 					<h3 id="rm-iw-t" tabindex="-1" data-card-title title={headUp ? cardItem.name : undefined}>
 						{cardItem.name}
 					</h3>
-					{#if headUp}<ComplexInfo item={cardItem} part="score" />{/if}
+					{#if headUp}<ComplexInfo item={cardItem} part="score" {jeonse} />{/if}
 					<button type="button" class="x" aria-label="닫기" onclick={() => deselect(true)}
 						><X size={20} aria-hidden="true" /></button
 					>
 				</div>
-				{#if headUp}<div class="dsub"><ComplexInfo item={cardItem} part="sub" /></div>{/if}
+				{#if headUp}<div class="dsub"><ComplexInfo item={cardItem} part="sub" {jeonse} /></div>{/if}
 				<div class="bdw" class:more={bdMore}>
 					<!-- 스크롤 영역은 키보드로 내릴 수 있게 넘칠 때만 탭 정지(F3-1, WCAG 2.1.1) -->
 					<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
@@ -1592,6 +1595,7 @@
 							part={headUp ? 'body' : 'all'}
 							spark={sparkOn}
 							sparkCompact={docked}
+							{jeonse}
 						/>
 						{#if linkInBody}<div class="lkrow"><NaverLink item={cardItem} /></div>{/if}
 					</div>
@@ -1644,6 +1648,7 @@
 						selectedId={null}
 						onselect={onStackRow}
 						hint="정보를 열려면 누르세요"
+						{jeonse}
 					/>
 				</div>
 				<p class="sd">같은 자리에 겹쳐 있어요. 한 곳을 고르면 정보를 봐요.</p>

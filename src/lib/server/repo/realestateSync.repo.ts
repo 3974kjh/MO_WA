@@ -88,8 +88,10 @@ export async function findExistingRe(
 	const base = `id, ${KEY_COLS[cat]}, archived_at, source_bot_id, last_seen_date`;
 	let { data, error } = await read(withDeal ? `${base}, deal_type` : base);
 	let dealKnown = withDeal;
-	if (error && withDeal && miss(error)) {
-		// 확인 뒤 칸이 사라진 경우(롤백) — 예전 열로 다시
+	if (error && withDeal && deal === 'sale' && miss(error)) {
+		// 확인 뒤 칸이 사라진 경우(롤백) — 예전 열로 다시(매매만).
+		// 리뷰 L1: 전세는 칸이 없으면 저장할 수 없는 요청이라 다시 읽지 않고 missing으로 돌려준다
+		// (다시 읽으면 거래유형을 거를 수 없어 매매 기존 행이 전세 조회의 기존 행으로 잡힌다).
 		({ data, error } = await read(base));
 		dealKnown = false;
 	}

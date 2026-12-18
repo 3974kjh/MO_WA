@@ -15,7 +15,8 @@
 		onselect,
 		fallback = false,
 		hint = '',
-		onhover
+		onhover,
+		jeonse = false
 	}: {
 		items: ComplexItem[];
 		selectedId: string | null;
@@ -25,7 +26,10 @@
 		hint?: string;
 		/** PC 행 hover → 지도 핀 미리보기(§25-C). 떠나면 null */
 		onhover?: (id: string | null) => void;
+		/** re-deal-type P1: 전세 보기면 행 읽기 이름의 '실거래 중앙값'을 '전세가'로 */
+		jeonse?: boolean;
 	} = $props();
+	let priceLabel = $derived(jeonse ? '전세가' : '실거래 중앙값');
 
 	const nf = new Intl.NumberFormat('ko-KR');
 	const sep = ' · ';
@@ -38,7 +42,7 @@
 			it.region
 		];
 		if (it.medPrice != null)
-			parts.push(`실거래 중앙값 ${exactAriaLabel(formatWon(it.medPrice * 1e4))}`);
+			parts.push(`${priceLabel} ${exactAriaLabel(formatWon(it.medPrice * 1e4))}`);
 		if (it.gone) parts.push('없어진 매물');
 		if (hint) parts.push(hint);
 		return parts.filter(Boolean).join(', ');

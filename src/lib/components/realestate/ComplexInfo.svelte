@@ -34,7 +34,8 @@
 		history = false,
 		rationale = false,
 		spark = false,
-		sparkCompact = false
+		sparkCompact = false,
+		jeonse = false
 	}: {
 		item: ComplexItem;
 		link?: boolean;
@@ -47,7 +48,10 @@
 		spark?: boolean;
 		/** B10 L-2: 도킹 시트처럼 낮은 본문에서는 시세 선을 한 줄(28px 칸)로 접는다 */
 		sparkCompact?: boolean;
+		/** re-deal-type P1: 전세 보기면 금액 라벨을 '실거래 중앙값' 대신 '전세가'로 */
+		jeonse?: boolean;
 	} = $props();
+	let priceLabel = $derived(jeonse ? '전세가' : '실거래 중앙값');
 	const nf = new Intl.NumberFormat('ko-KR');
 	let meta = $derived(
 		[
@@ -65,7 +69,7 @@
 	<div class="gb"><TierGlyph tier={item.tier} size={18} /><span>{TIER_LABEL[item.tier]}</span></div>
 {/snippet}
 {#snippet price()}
-	{#if item.medPrice != null}<Money value={item.medPrice * 1e4} label="실거래 중앙값" />{:else}<span
+	{#if item.medPrice != null}<Money value={item.medPrice * 1e4} label={priceLabel} />{:else}<span
 			class="none">자료 없음</span
 		>{/if}
 {/snippet}
@@ -82,7 +86,7 @@
 		<LazyBlock
 			load={() => sparkChunk.load()}
 			height={sparkCompact ? 28 : 88}
-			props={{ id: item.id, compact: sparkCompact }}
+			props={{ id: item.id, compact: sparkCompact, jeonse }}
 		/>
 	</div>
 {/snippet}
@@ -92,7 +96,7 @@
 {/snippet}
 
 {#snippet historyBlock()}
-	<LazyBlock load={() => historyChunk.load()} height={168} props={{ id: item.id }} />
+	<LazyBlock load={() => historyChunk.load()} height={168} props={{ id: item.id, jeonse }} />
 {/snippet}
 
 {#if part === 'score'}
@@ -104,7 +108,7 @@
 	<div class="sub">
 		{@render chip()}
 		<span class="sp"
-			><span class="k">실거래 중앙값</span> <span class="v">{@render price()}</span></span
+			><span class="k">{priceLabel}</span> <span class="v">{@render price()}</span></span
 		>
 	</div>
 {:else if part === 'body'}
@@ -125,7 +129,7 @@
 		{/if}
 	</div>
 	<dl class="kv">
-		<dt>실거래 중앙값</dt>
+		<dt>{priceLabel}</dt>
 		<dd>{@render price()}</dd>
 	</dl>
 	{@render asof()}

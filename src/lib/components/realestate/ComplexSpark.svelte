@@ -19,7 +19,17 @@
 	} from '$lib/realestate/history';
 
 	/** compact(B10 L-2): 낮은 도킹 시트용 — 선·날짜 줄을 접고 "시세 추이 · 변화" 한 줄만(칸 높이 28px). 자료·조회는 그대로. */
-	let { id, compact = false }: { id: string; compact?: boolean } = $props();
+	let {
+		id,
+		compact = false,
+		jeonse = false
+	}: {
+		id: string;
+		compact?: boolean;
+		/** re-deal-type P1: 전세 보기면 '실거래 중앙값'을 '전세가'로 */
+		jeonse?: boolean;
+	} = $props();
+	let medName = $derived(jeonse ? '전세가' : '실거래 중앙값');
 
 	let status = $state<'loading' | 'ready' | 'error'>('loading');
 	let model = $state<HistoryModel>({ points: [], capped: false });
@@ -92,7 +102,7 @@
 	});
 	const summary = $derived(
 		geo && chg
-			? `실거래 중앙값 ${md(chg.fromDay)} ${won(chg.from)}에서 ${md(chg.toDay)} ${won(chg.to)}까지, ${dirWord[dir]}`
+			? `${medName} ${md(chg.fromDay)} ${won(chg.from)}에서 ${md(chg.toDay)} ${won(chg.to)}까지, ${dirWord[dir]}`
 			: ''
 	);
 </script>
@@ -122,7 +132,7 @@
 		</p>
 	{:else}
 		<div class="row">
-			<span class="k">시세 추이 · 실거래 중앙값</span>
+			<span class="k">시세 추이 · {medName}</span>
 			<span class="c {dir}" data-testid="spark-change"
 				>{#if dir !== 'flat'}<span class="sr-only">{dirWord[dir]} </span>{/if}{chgText}</span
 			>

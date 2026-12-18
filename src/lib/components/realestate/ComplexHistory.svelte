@@ -26,7 +26,15 @@
 		signedPct
 	} from '$lib/realestate/history';
 
-	let { id }: { id: string } = $props();
+	let {
+		id,
+		jeonse = false
+	}: {
+		id: string;
+		/** re-deal-type P1: 전세 보기면 범례·점 설명의 '실거래 중앙값'을 '전세가'로 */
+		jeonse?: boolean;
+	} = $props();
+	let medName = $derived(jeonse ? '전세가' : '실거래 중앙값');
 
 	/**
 	 * B3 리뷰 L-R1-1: 기간 버튼은 기록이 온 뒤에야 생긴다. 그 전에 열린 정확값 팝오버(?c= 딥링크 첫 포커스)가
@@ -145,10 +153,10 @@
 	let dots = $derived(pts.length <= 31);
 	let thin = $derived(all.length < 5);
 
-	const SERIES: { key: HistoryKey; name: string; cls: string }[] = [
-		{ key: 'med', name: '실거래 중앙값', cls: 'med' },
+	let SERIES = $derived<{ key: HistoryKey; name: string; cls: string }[]>([
+		{ key: 'med', name: medName, cls: 'med' },
 		{ key: 'askMin', name: '최저 호가', cls: 'ask' }
-	];
+	]);
 	let rows = $derived(
 		SERIES.map((s) => ({
 			...s,
@@ -240,7 +248,7 @@
 						{/each}
 						{#each geo.med.have as p (p.d)}
 							<circle class="dot med" cx={geo.x(p.d)} cy={geo.y(p.med!)} r="3"
-								><title>{md(p.d)} 실거래 중앙값 {label(p.med!)}</title></circle
+								><title>{md(p.d)} {medName} {label(p.med!)}</title></circle
 							>
 						{/each}
 					{/if}

@@ -56,7 +56,8 @@
 		onsel,
 		watchHref,
 		loadMapChunk,
-		chunkTimeoutMs = LOAD_TIMEOUT_MS
+		chunkTimeoutMs = LOAD_TIMEOUT_MS,
+		jeonse = false
 	}: {
 		items: ComplexItem[];
 		mapKeyId: string | null;
@@ -73,6 +74,8 @@
 		loadMapChunk?: () => Promise<{ default: MapComponent }>;
 		/** 청크 import() 한도(기본 8초). 넘기면 기존 로드 실패 폴백 */
 		chunkTimeoutMs?: number;
+		/** re-deal-type P1: 전세 보기면 시트·목록 읽기 이름의 금액 라벨을 '전세가'로 */
+		jeonse?: boolean;
 	} = $props();
 
 	const sep = ' · ';
@@ -546,6 +549,7 @@
 						stackIds={stack}
 						onstack={onStack}
 						onbackstack={backToStack}
+						{jeonse}
 					/>
 				{:else}
 					<div
@@ -583,6 +587,7 @@
 							onselect={onRow}
 							onhover={fallback ? undefined : (id) => mapApi?.preview(id)}
 							{fallback}
+							{jeonse}
 						/>
 					{:else if located.length}
 						<div class="none">
@@ -624,7 +629,7 @@
 		footer={openSheetItem ? infoFooter : undefined}
 	>
 		{#if openSheetItem}
-			<ComplexInfo item={openSheetItem} spark rationale />
+			<ComplexInfo item={openSheetItem} spark rationale {jeonse} />
 		{:else}
 			<div data-testid="stack-sheet">
 				<ComplexList
@@ -632,6 +637,7 @@
 					selectedId={null}
 					onselect={onStackRow}
 					hint="정보를 열려면 누르세요"
+					{jeonse}
 				/>
 				<p class="sd">같은 자리에 겹쳐 있어요. 한 곳을 고르면 정보를 봐요.</p>
 			</div>

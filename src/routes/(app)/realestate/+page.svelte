@@ -75,10 +75,24 @@
 	const prefetchTab = (id: RealestateTab) => void LAZY[id]?.().catch(() => {});
 	let tab = $derived(data.query.tab);
 	/** t484: 탭을 누르면 활성 표시·패널을 먼저 바꾸고 서버 load 동안 진행 표시(이미 본 탭은 캐시로 바로) */
-	const nav = createTabNav<PageData>({ key: () => data.query.tab, data: () => data, id: 're' });
+	/**
+	 * 리뷰 M1: 캐시 키에 거래유형을 넣는다(관심 단지·지도 탭의 전세만 `<탭>:jeonse`, 나머지는 탭 이름 그대로).
+	 * 예전에는 키 = 탭 이름이라 전세 관심 단지에서 '지도'를 누르면 먼저 받아 둔 매매 지도 캐시에 적중해
+	 * 그 주소(`?tab=map`, deal 없음)로 얕게 옮겨 가며 전세가 빠지고 매매 자료로 돌아갔다.
+	 */
+	const navKeyOf = (t: string, d: string | null | undefined) =>
+		(t === 'watch' || t === 'map') && d === 'jeonse' ? `${t}:jeonse` : t;
+	const tabOfKey = (k: string) => k.split(':')[0] as RealestateTab;
+	const nav = createTabNav<PageData>({
+		key: () => navKeyOf(data.query.tab, data.query.deal),
+		data: () => data,
+		id: 're'
+	});
 	/** 패널이 그릴 자료·탭: 진행 중·얕은 이동(t514: 신선한 캐시 탭은 다시 받지 않음)이면 그 탭의 캐시, 아니면 지금 자료 */
 	let vd = $derived(nav.view);
-	let vt = $derived(nav.viewKey as RealestateTab);
+	let vt = $derived(tabOfKey(nav.viewKey));
+	/** 지금 활성으로 보일 하위 탭(얕은 이동·진행 중 포함) */
+	let activeTab = $derived(tabOfKey(nav.activeKey));
 	/** 이 history 항목에서 화면이 바꾼 상태(없으면 서버가 렌더한 주소 그대로) */
 	let st = $derived(page.state.realestate);
 	let selq = $derived.by(() => {
@@ -103,6 +117,8 @@
 	let deal = $derived(vd.query.deal ?? 'sale');
 	let dealTab = $derived(vt === 'watch' || vt === 'map');
 	const dealOf = (t: RealestateTab) => (t === 'watch' || t === 'map' ? deal : null);
+	/** 하위 탭 링크를 눌렀을 때 갈 곳의 캐시 키(그 링크 주소의 탭·거래유형) */
+	const tabKey = (t: RealestateTab) => navKeyOf(t, dealOf(t));
 	const tabHref = (t: RealestateTab) =>
 		realestateHref(base, t, {
 			sel: t === 'watch' || t === 'map' ? selq.sel : null,
@@ -196,9 +212,9 @@
 			options: RE_TABS.map((t) => ({
 				id: t.id,
 				label: t.label,
-				active: nav.activeKey === t.id,
+				active: activeTab === t.id,
 				href: tabHref(t.id),
-				onpick: () => void nav.go(tabHref(t.id), t.id)
+				onpick: () => void nav.go(tabHref(t.id), tabKey(t.id))
 			}))
 		},
 		...(vt === 'trend' ? trendChips : [])
@@ -242,14 +258,14 @@
 		<!-- eslint-disable svelte/no-navigation-without-resolve -- 주소는 page의 href()가 resolve('/(app)/realestate')에 ?tab을 붙여 만든 것 -->
 		<a
 			href={tabHref(t.id)}
-			aria-current={nav.activeKey === t.id ? 'page' : undefined}
-			data-sveltekit-preload-data={nav.fresh(t.id) ? 'off' : undefined}
+			aria-current={activeTab === t.id ? 'page' : undefined}
+			data-sveltekit-preload-data={nav.fresh(tabKey(t.id)) ? 'off' : undefined}
 			onpointerenter={() => prefetchTab(t.id)}
 			onfocus={() => prefetchTab(t.id)}
 			onclick={(e) => {
 				if (!isPlainClick(e)) return;
 				e.preventDefault();
-				void nav.go(tabHref(t.id), t.id);
+				void nav.go(tabHref(t.id), tabKey(t.id));
 			}}>{t.label}</a
 		>
 		<!-- eslint-enable svelte/no-navigation-without-resolve -->
@@ -398,6 +414,7 @@
 							<TabLoading label="지도 불러오는 중" />
 						{:then { default: MapTab }}
 							<MapTab
+								jeonse={deal === 'jeonse'}
 								items={vd.items}
 								mapKeyId={vd.mapKeyId}
 								asOfText={vd.priceAsOf ? `${vd.priceAsOf} 기준` : ''}
