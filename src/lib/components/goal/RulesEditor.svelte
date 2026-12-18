@@ -215,9 +215,12 @@
 				<small
 					>기본 {krwText(decision.base)}{decision.extra > 0
 						? ' + 추가 ' + krwText(decision.extra)
-						: ''}{decision.drop !== null
-						? ' · 기준가 대비 ' + (decision.drop >= 0 ? '−' : '+') + pct(Math.abs(decision.drop))
-						: ''}</small
+						: ''}{#if decision.drop !== null}&nbsp;· 기준가 대비 <span
+							class="dv"
+							class:mw-down={decision.drop > 0}
+							class:mw-up={decision.drop < 0}
+							>{(decision.drop >= 0 ? '−' : '+') + pct(Math.abs(decision.drop))}</span
+						>{/if}</small
 				>
 			</p>
 			<p class="muted">

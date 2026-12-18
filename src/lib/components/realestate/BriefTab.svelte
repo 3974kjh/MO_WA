@@ -78,7 +78,7 @@
 				</p>
 			{/if}
 			<h3 class="headline">
-				{latestHead?.source === 'headline' ? latestHead.text : latest.title}
+				<UpDownText text={latestHead?.source === 'headline' ? latestHead.text : latest.title} />
 			</h3>
 			{#if latestHead?.source === 'headline'}
 				<p class="sub text-sm">{latest.title}</p>
@@ -117,7 +117,9 @@
 							<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- href()가 resolve()로 만든 주소 -->
 							<a class="row" href={href(it)}>
 								<span class="d num">{shortBriefingDate(it.report_date)}</span>
-								<span class="t">{headlineText(it.headline, it.summary).text}</span>
+								<span class="t"
+									><UpDownText text={headlineText(it.headline, it.summary).text} /></span
+								>
 							</a>
 							{#if it.companion}
 								<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- href()가 resolve()로 만든 주소 -->

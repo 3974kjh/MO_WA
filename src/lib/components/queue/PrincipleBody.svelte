@@ -1,4 +1,5 @@
 <script lang="ts">
+	import UpDownText from '$lib/components/ui/UpDownText.svelte';
 	/**
 	 * 원칙 개정 요청의 새 본문 미리보기. 평문으로만 보인다({@html}·마크다운 렌더 없음).
 	 * 서버가 앞부분만 보내면(body_truncated) 그 사실을 알린다.
@@ -9,7 +10,7 @@
 {#if text && text.trim()}
 	<figure class="pb" data-testid="principle-body">
 		<figcaption>바뀔 원칙 본문</figcaption>
-		<p class="txt">{text}</p>
+		<p class="txt"><UpDownText {text} /></p>
 		{#if truncated}<p class="more">본문이 길어 앞부분만 보여요.</p>{/if}
 	</figure>
 {/if}

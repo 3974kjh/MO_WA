@@ -1,4 +1,5 @@
 <script lang="ts">
+	import UpDownText from '$lib/components/ui/UpDownText.svelte';
 	/**
 	 * 변경 요청 카드 (DS §7-6, §7-6b, handoff §14-4). 왼쪽 색 세로선 없이 상태 배지(아이콘+글자)로만 구분.
 	 * mode=open: 반영 / 고쳐서 반영 / 보류 / 거절(close·원칙 개정은 3칸). mode=attention: 확인했어요. mode=history: 결정 시각.
@@ -122,14 +123,17 @@
 
 	{#if isPrinciple}
 		<PrincipleBody text={item.body_preview} truncated={item.body_truncated} />
-		{#if item.reason}<p class="reason"><b>요청 이유</b> {item.reason}</p>{/if}
+		{#if item.reason}<p class="reason"><b>요청 이유</b> <UpDownText text={item.reason} /></p>{/if}
 		{#if item.status === 'rejected' && item.decision_note}<p class="reason">
 				<b>거절 이유</b>
-				{item.decision_note}
+				<UpDownText text={item.decision_note} />
 			</p>{/if}
 	{:else if modified && item.applied_values}
 		<Diff3 rows={diff3Rows(item, item.applied_values)} />
-		{#if item.decision_note}<p class="hist-mod"><b>고친 이유</b> {item.decision_note}</p>{/if}
+		{#if item.decision_note}<p class="hist-mod">
+				<b>고친 이유</b>
+				<UpDownText text={item.decision_note} />
+			</p>{/if}
 		<p class="mw-sub">
 			{kst(item.decided_at)} · 나 · 봇 요청 값과 다른 값으로 반영
 		</p>
@@ -143,10 +147,10 @@
 			)}
 		/>
 		{#if item.calc_note}<p class="calc"><b>계산식</b> {item.calc_note}</p>{/if}
-		{#if item.reason}<p class="reason"><b>요청 이유</b> {item.reason}</p>{/if}
+		{#if item.reason}<p class="reason"><b>요청 이유</b> <UpDownText text={item.reason} /></p>{/if}
 		{#if item.status === 'rejected' && item.decision_note}<p class="reason">
 				<b>거절 이유</b>
-				{item.decision_note}
+				<UpDownText text={item.decision_note} />
 			</p>{/if}
 	{/if}
 

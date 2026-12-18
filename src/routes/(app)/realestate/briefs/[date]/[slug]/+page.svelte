@@ -70,7 +70,7 @@
 		<a class="back text-sm" href={listHref}>← 부동산 브리핑 목록</a>
 		<h2 class="title">{b.title}</h2>
 		<p class="date num">{formatBriefingDate(b.report_date)}</p>
-		{#if headline}<p class="headline">{headline}</p>{/if}
+		{#if headline}<p class="headline"><UpDownText text={headline} /></p>{/if}
 		{#if b.tags.length}
 			<div class="tags">
 				{#each uniqueValues(b.tags) as t (t)}<Tag title={t}>{t}</Tag>{/each}

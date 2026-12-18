@@ -91,7 +91,7 @@
 			{#if period}<span class="period" data-testid="briefing-period">{period}</span>
 			{:else}<span>{formatBriefingDate(b.report_date)}</span>{/if}
 		</p>
-		{#if headline}<p class="headline">{headline}</p>{/if}
+		{#if headline}<p class="headline"><UpDownText text={headline} /></p>{/if}
 		{#if b.tags.length}
 			<div class="tags">
 				{#each uniqueValues(b.tags) as t (t)}

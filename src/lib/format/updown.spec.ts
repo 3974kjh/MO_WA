@@ -38,4 +38,23 @@ describe('splitUpDown: 글 속 오르내림만 색', () => {
 		expect(upDownClass(0.001)).toBe('mw-flat');
 		expect(upDownClass(null)).toBe('');
 	});
+
+	it('§31-2 판정 표', () => {
+		expect(tint('반도체 비중이 +2.4%p 늘었고')).toEqual(['up:+2.4%p']);
+		expect(tint('▼3.2원 내렸어요. 손절 기준 -5%')).toEqual(['down:▼3.2원', 'down:-5%']);
+		expect(tint('전주 +0.25')).toEqual(['up:+0.25']);
+		expect(tint('전주 -0.23')).toEqual(['down:-0.23']);
+		expect(tint('−10%~+20%')).toEqual(['down:−10%', 'up:+20%']);
+		for (const s of ['2026-12-18', '11/30-12/6', '1-40자', 'R-FMT-14', '- 목록'])
+			expect(tint(s), s).toEqual([]);
+		// 조임 1: 부호와 숫자 사이 공백은 계산 기호
+		expect(tint('3주 - 2주')).toEqual([]);
+		expect(tint('매수 + 3주')).toEqual([]);
+		expect(tint('+0.00%')).toEqual([]);
+		expect(tint('-0.00')).toEqual([]);
+		expect(tint('-3')).toEqual([]);
+		// 앞 글자가 한글 단위
+		expect(tint('1,200원 -300원')).toEqual(['down:-300원']);
+		expect(tint('3개월 -2%')).toEqual(['down:-2%']);
+	});
 });

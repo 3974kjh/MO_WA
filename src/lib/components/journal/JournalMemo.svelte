@@ -1,4 +1,5 @@
 <script lang="ts">
+	import UpDownText from '$lib/components/ui/UpDownText.svelte';
 	/**
 	 * §30 P0-2 일지 메모 — §26(v1.7.10) 시각적 마크다운, D-6(평문 먼저 → 렌더 교체, 실패 시 평문 유지).
 	 * - 평문(줄바꿈 보존)을 바로 보이고, 일지 load가 함께 보낸 서버 sanitize 결과(memo_html)를 ReportView(앱에서 {@html}이 있는 유일한 곳)로 바꿔 보인다.
@@ -63,7 +64,7 @@
 			<View report={{ a: current.html, b: current.html, hasSplit: false }} />
 		</div>
 	{:else}
-		<p class="memo">{memo}</p>
+		<p class="memo"><UpDownText text={memo} /></p>
 	{/if}
 </div>
 

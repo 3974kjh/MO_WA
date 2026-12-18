@@ -125,7 +125,7 @@
 <section class="audit" data-testid="audit-page">
 	<header class="head">
 		<p class="back"><a href={settingsHref}>← 설정</a></p>
-		<h1>활동 기록</h1>
+		<h1 class="sr-only">활동 기록</h1>
 		<p class="mw-sub">봇이 한 일을 최근순으로 보여 줘요. 읽기 전용이에요.</p>
 	</header>
 

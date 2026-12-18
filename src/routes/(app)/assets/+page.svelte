@@ -439,7 +439,7 @@
 			</Card>
 
 			<Card
-				class="c-6"
+				class="c-6 cf"
 				title="이번 달 현금흐름"
 				sub="{monthLabel(month)} · 적은 값 우선, 없으면 예정"
 			>
@@ -832,6 +832,16 @@
 		width: 100%;
 		max-width: 560px;
 	}
+	/* §30-3: PC에서는 내용 폭만큼 왼쪽 정렬 */
+	@media (min-width: 1024px) {
+		.views :global(.seg) {
+			width: max-content;
+		}
+		.views :global(.seg button) {
+			flex: none;
+			padding-inline: 20px;
+		}
+	}
 	.views :global(.seg button) {
 		flex: 1;
 	}
@@ -843,6 +853,12 @@
 	.grid > :global(*) {
 		grid-column: span 12;
 		min-width: 0;
+	}
+	/* §30-R2: 태블릿에서 현금흐름 카드는 옆 카드 높이에 맞춰 늘어나지 않음 */
+	@media (min-width: 640px) and (max-width: 1023px) {
+		.grid > :global(.cf) {
+			align-self: start;
+		}
 	}
 	@media (min-width: 640px) {
 		.grid > :global(.c-6) {

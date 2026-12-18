@@ -210,7 +210,8 @@
 <section class="settings" data-testid="settings-page">
 	<p class="sr-only" aria-live="polite" data-testid="copy-live">{copyMsg}</p>
 	<header class="head">
-		<h1>설정</h1>
+		<!-- §30-3: 상단 바 제목(h1)과 겹치지 않게 본문 제목은 문서 구조용으로만 -->
+		<h1 class="sr-only">설정</h1>
 	</header>
 
 	{#if data.error}
@@ -493,7 +494,7 @@
 			use:enhance
 			data-testid="widget-issue-form"
 		>
-			<Button type="submit" variant="primary" label="위젯 주소 만들기" />
+			<Button type="submit" variant="secondary-pill" label="위젯 주소 만들기" />
 		</form>
 
 		{#if widgetKeys.length > 0}

@@ -34,12 +34,13 @@
 
 	/** 마운트 뒤 한 번 본문을 시각 블록으로 바꾼다. 실패해도 원래 글자는 그대로다 */
 	function visualize(node: HTMLElement, on: boolean) {
-		if (!on) return;
-		try {
-			visualizeReport(node);
-		} catch {
-			// 원래 본문 그대로
-		}
+		if (on)
+			try {
+				visualizeReport(node);
+			} catch {
+				// 원래 본문 그대로
+			}
+		// §31 A-1: 글 속 오르내림 색은 visual과 상관없이(일지 메모·원칙 본문도)
 		try {
 			tintUpDown(node); // t482: 글 속 오르내림 값 빨강·파랑
 		} catch {

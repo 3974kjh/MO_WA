@@ -187,7 +187,10 @@
 					<div class="tile">
 						<div class="tl">{t.region}</div>
 						<div class="tv num {ud(t.value)}">{formatTrendValue(query.metric, t.value)}</div>
-						<div class="tp num">{prevWord} {formatTrendValue(query.metric, t.prev)}</div>
+						<div class="tp num">
+							{prevWord}
+							<span class="pv {ud(t.prev)}">{formatTrendValue(query.metric, t.prev)}</span>
+						</div>
 					</div>
 				{/each}
 			</div>
@@ -316,6 +319,13 @@
 		font-size: var(--text-xs);
 		color: var(--color-subtle);
 		margin-top: 2px;
+	}
+	/* §31 B-1: 전주/전월 글자는 회색, 값만 상승 빨강·하락 파랑(보합·없음·매수우위는 회색 유지) */
+	.pv.mw-up {
+		color: var(--color-up);
+	}
+	.pv.mw-down {
+		color: var(--color-down);
 	}
 	@media (min-width: 640px) {
 		.tile {

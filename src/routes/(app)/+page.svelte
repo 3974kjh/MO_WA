@@ -649,7 +649,7 @@
 									class="r-head"
 									class:excerpt={hl.source === 'summary'}
 									class:missing={hl.source === 'none'}
-									data-source={hl.source}>{hl.text}</span
+									data-source={hl.source}><UpDownText text={hl.text} /></span
 								>
 								{#if b.tags.length}
 									<span class="tags"

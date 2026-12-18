@@ -1,4 +1,5 @@
 <script lang="ts">
+	import UpDownText from '$lib/components/ui/UpDownText.svelte';
 	/**
 	 * G9 가중치 조정 레이어 + 기여도 막대(D4).
 	 * - 미검증 항목은 기본 0(회색)이며 자동 적용되지 않는다. 사용자가 직접 조정하면 "사용자 조정" 표시.
@@ -167,7 +168,9 @@
 											: '미검증 · 기본 0'}</span
 								>
 							</div>
-							<span class="src" data-testid={'goal-weight-data-' + c.id}>{c.dataDisplay}</span>
+							<span class="src" data-testid={'goal-weight-data-' + c.id}
+								><UpDownText text={c.dataDisplay} /></span
+							>
 						</div>
 						<div class="ctrl">
 							<button

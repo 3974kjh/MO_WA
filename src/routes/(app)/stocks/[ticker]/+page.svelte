@@ -198,6 +198,10 @@
 				full.targets.length === 0
 			].filter(Boolean).length >= 3
 	);
+	// §30-R2: 국내 종목도 관련 기록이 있으면 PC·태블릿에서 관련 기록을 왼쪽 열 아래로(모바일 순서는 그대로)
+	let relLeft = $derived(
+		sparse || (data.instrument.market === 'KRX' && relGroups.some((g) => g.items.length > 0))
+	);
 </script>
 
 <svelte:head><title>{data.instrument.name} · MO_WA</title></svelte:head>
@@ -468,7 +472,7 @@
 					</Card>
 				</div>
 			{/if}
-			{#if sparse}
+			{#if relLeft}
 				{@render relCard()}
 			{/if}
 			{#if pp}
@@ -659,7 +663,7 @@
 					{/if}
 				</Card>
 			</div>
-			{#if !sparse}
+			{#if !relLeft}
 				{@render relCard()}
 			{/if}
 		</div>

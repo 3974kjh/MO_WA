@@ -202,10 +202,12 @@
 			type="submit"
 			class="save"
 			disabled={!available || busy || !check.ok || !dirty || blocked || (needReason && !reasonOk)}
-			data-testid="goal-plan-save">{busy ? '저장 중' : base ? '계획 고치기' : '계획 저장'}</button
+			data-testid="goal-plan-save"
+			aria-describedby="goal-plan-status"
+			>{busy ? '저장 중' : base ? '계획 고치기' : '계획 저장'}</button
 		>
 	</div>
-	<p class="status" data-testid="goal-plan-status">
+	<p class="status" id="goal-plan-status" data-testid="goal-plan-status">
 		{#if !available}
 			{planError ?? '계획 저장은 아직 준비 중이에요. 계산 결과는 그대로 볼 수 있어요.'}
 		{:else if !check.ok}

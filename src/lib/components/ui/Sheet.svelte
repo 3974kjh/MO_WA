@@ -731,4 +731,8 @@
 			width: min(980px, calc(100vw - 48px));
 		}
 	}
+	/* §30-R2 I-2: 프로그램으로 포커스를 받은 시트 제목(tabindex=-1)은 테두리 없이, 포커스 이동·읽기는 유지 */
+	.sheet-head .title:focus {
+		outline: none;
+	}
 </style>

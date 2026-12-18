@@ -1,4 +1,5 @@
 <script lang="ts">
+	import UpDownText from '$lib/components/ui/UpDownText.svelte';
 	/**
 	 * B-4 근거(접힘). 평문 문단만(줄바꿈 보존) — 마크다운·HTML 렌더 없음.
 	 * R-3(§28-R1): 요약 줄 전체가 버튼(aria-expanded·aria-controls), 오른쪽 chevron-down(1.8, 열리면 180°,
@@ -33,7 +34,7 @@
 		{/if}
 		{#each rationale as r, i (i)}
 			<h3 class="text-md">{r.heading}</h3>
-			{#each r.paragraphs as p, j (j)}<p class="para">{p}</p>{/each}
+			{#each r.paragraphs as p, j (j)}<p class="para"><UpDownText text={p} /></p>{/each}
 		{/each}
 	</div>
 </div>
