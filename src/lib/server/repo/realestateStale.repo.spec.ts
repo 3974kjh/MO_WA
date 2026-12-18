@@ -58,15 +58,20 @@ const NO_TABLE = {
 
 describe('t520u 마이그레이션 전 폴백', () => {
 	it('단지: last_seen_date 열이 없으면 예전 열만으로 다시 읽는다', async () => {
-		const { repo, requests } = stub((_r, n) =>
-			n === 1 ? NO_COLUMN : { status: 200, body: [{ id: 'c1' }] }
+		// re-deal-type: last_seen_date 가 없는 DB 는 deal_type 도 없다 → 요청한 열에 없는 칸이 있으면 42703
+		const { repo, requests } = stub((r) =>
+			(r.params.get('select') ?? '').includes('last_seen_date')
+				? NO_COLUMN
+				: { status: 200, body: [{ id: 'c1' }] }
 		);
 		const res = await listReComplexesForMap(repo);
 		expect(res.error).toBeNull();
 		expect(res.data).toHaveLength(1);
-		expect(requests).toHaveLength(2);
-		expect(requests[0].params.get('select')).toContain('last_seen_date');
-		expect(requests[1].params.get('select')).not.toContain('last_seen_date');
+		// 첫 읽기는 deal_type 까지 → 없으면 last_seen_date 까지 → 없으면 예전 열
+		expect(requests).toHaveLength(3);
+		expect(requests[0].params.get('select')).toContain('deal_type');
+		expect(requests[1].params.get('select')).toContain('last_seen_date');
+		expect(requests[2].params.get('select')).not.toContain('last_seen_date');
 	});
 
 	it('단지: 다른 오류는 그대로 오류(폴백 안 함)', async () => {

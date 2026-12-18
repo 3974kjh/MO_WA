@@ -55,6 +55,8 @@ export interface ComplexRow {
 	last_seen_date?: string | null;
 	/** B3: 새로 잡힌 단지 판별용(시각, UTC) */
 	created_at?: string | null;
+	/** re-deal-type: 거래유형(칸이 없으면 매매) */
+	deal_type?: 'sale' | 'jeonse' | string | null;
 }
 
 /** `re_complex_snapshots`에서 읽는 열. 호가는 B3 이번 주 변화 카드에서만 쓴다. */

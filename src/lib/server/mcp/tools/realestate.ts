@@ -12,7 +12,10 @@ import { monthDay } from '$lib/realestate/stale';
 import {
 	countReSeen,
 	findExistingRe,
+	probeDealTypeColumn,
 	probeRationaleColumn,
+	runCategoryOf,
+	type ReDealType,
 	latestReSyncRun,
 	recordReSyncRun,
 	upsertReMarketStats,
@@ -79,6 +82,16 @@ function notReadyRationale(): never {
 			R.storage,
 			'rationale storage is not enabled yet (migration 20261218100000_re_rationale pending); nothing was written — resend without rationale or after the migration',
 			'rationale'
+		)
+	);
+}
+function notReadyDealType(): never {
+	return fail(
+		'INTERNAL',
+		issue(
+			R.storage,
+			'jeonse storage is not enabled yet (migration 20261224090000_re_deal_type pending); nothing was read or written',
+			'deal_type'
 		)
 	);
 }
@@ -255,7 +268,9 @@ async function precheck(
 	repo: RepoClient,
 	kind: SyncKind,
 	items: readonly { external_id: string; external_source?: string }[],
-	botId: string | null
+	botId: string | null,
+	deal: ReDealType = 'sale',
+	dealColumn = false
 ) {
 	const dup = new Set<string>();
 	const seen = new Set<string>();
@@ -274,7 +289,9 @@ async function precheck(
 	const ex = await findExistingRe(
 		repo,
 		kind,
-		items.map((i) => i.external_id)
+		items.map((i) => i.external_id),
+		deal,
+		dealColumn
 	);
 	if (ex.missing) notReady();
 	unwrapDb({ data: null, error: ex.error });
@@ -309,9 +326,21 @@ async function precheck(
 	return byKey;
 }
 
+const dealTypeArg = z.enum(['sale', 'jeonse']).optional();
+
+/** re-deal-type: deal_type 칸 존재 여부. 없으면(마이그레이션 전) 전세 요청은 '준비 안 됨' */
+async function dealColumnState(repo: RepoClient, deal: ReDealType): Promise<boolean> {
+	const pr = await probeDealTypeColumn(repo);
+	unwrapDb({ data: null, error: pr.error });
+	if (!pr.present && deal === 'jeonse') notReadyDealType();
+	return pr.present;
+}
+
 const complexTool = z.strictObject({
 	as_of: ymd,
 	items: z.array(complexItem).min(1).max(RE_COMPLEX_BATCH_MAX),
+	/** re-deal-type: 호출 단위 거래유형(기본 sale). 한 호출에는 한 거래유형만 */
+	deal_type: dealTypeArg,
 	dry_run: z.boolean()
 });
 
@@ -322,6 +351,7 @@ export async function upsertReComplexesHandler(
 	const p = complexTool.safeParse(input.args);
 	if (!p.success) invalid(p.error);
 	const { as_of, items, dry_run } = p.data!;
+	const deal: ReDealType = p.data!.deal_type ?? 'sale';
 	checkAsOf(as_of);
 	const crossIssues: McpRuleIssue[] = [];
 	const warnings: string[] = [];
@@ -332,7 +362,15 @@ export async function upsertReComplexesHandler(
 	});
 	if (crossIssues.length) fail('VALIDATION', ...crossIssues.slice(0, 20));
 	const repo = requireRepo(input.repo);
-	const existing = await precheck(repo, 'complexes', items, input.ctx.botClientId ?? null);
+	const dealColumn = await dealColumnState(repo, deal);
+	const existing = await precheck(
+		repo,
+		'complexes',
+		items,
+		input.ctx.botClientId ?? null,
+		deal,
+		dealColumn
+	);
 	// 칸이 아직 없으면(마이그레이션 전) 아무것도 쓰기 전에 알린다 — dry_run 에서도 같은 답
 	if (items.some((i) => i.rationale !== undefined)) {
 		const pr = await probeRationaleColumn(repo);
@@ -346,6 +384,7 @@ export async function upsertReComplexesHandler(
 	const snaps = items.filter((i) => priced(i) || i.total_score != null);
 	const summary = {
 		as_of,
+		...(deal === 'jeonse' ? { deal_type: deal } : {}),
 		items: items.length,
 		created: create,
 		updated: items.length - create,
@@ -378,7 +417,7 @@ export async function upsertReComplexesHandler(
 			last_seen_date: prevSeen && prevSeen > as_of ? prevSeen : as_of
 		};
 	});
-	const w = await upsertReRows(repo, 'complexes', rows);
+	const w = await upsertReRows(repo, 'complexes', rows, { deal, dealColumn });
 	const saved = unwrapDb({ data: w.data, error: w.error });
 	if (snaps.length) {
 		const idOf = new Map(
@@ -493,6 +532,8 @@ const completeTool = z.strictObject({
 	as_of: ymd,
 	expected_count: z.number().int().min(1).max(5000),
 	confirm_shrink: z.boolean().optional(),
+	/** re-deal-type: category=complexes 일 때 거래유형(기본 sale). jeonse 는 'complexes_jeonse' 완료 기록 */
+	deal_type: dealTypeArg,
 	dry_run: z.boolean()
 });
 
@@ -501,11 +542,16 @@ export async function completeReSyncHandler(input: ToolHandlerInput): Promise<To
 	const p = completeTool.safeParse(input.args);
 	if (!p.success) invalid(p.error);
 	const { category, as_of, expected_count, confirm_shrink, dry_run } = p.data!;
+	const deal: ReDealType = p.data!.deal_type ?? 'sale';
+	if (deal === 'jeonse' && category !== 'complexes')
+		invalid2('deal_type jeonse is only for category=complexes', 'deal_type');
 	checkAsOf(as_of);
 	const r = requireRepo(input.repo);
+	const dealColumn = category === 'complexes' ? await dealColumnState(r, deal) : false;
+	const runCat = runCategoryOf(category, deal);
 	const [counts, last] = await Promise.all([
-		countReSeen(r, category, as_of),
-		latestReSyncRun(r, category)
+		countReSeen(r, category, as_of, { deal, dealColumn }),
+		latestReSyncRun(r, runCat)
 	]);
 	if (counts.missing || last.missing) notReady();
 	const c = unwrapDb({ data: counts.data, error: counts.error });
@@ -540,6 +586,7 @@ export async function completeReSyncHandler(input: ToolHandlerInput): Promise<To
 		);
 	const out = {
 		category,
+		...(deal === 'jeonse' ? { deal_type: deal } : {}),
 		as_of,
 		item_count: expected_count,
 		active_total: c.active,
@@ -552,7 +599,7 @@ export async function completeReSyncHandler(input: ToolHandlerInput): Promise<To
 			`pre-write intent: complete sync ${category} as_of=${as_of} n=${expected_count} gone=${c.gone}`
 		)
 	]);
-	const w = await recordReSyncRun(r, category, as_of, expected_count);
+	const w = await recordReSyncRun(r, runCat, as_of, expected_count);
 	unwrapDb({ data: null, error: w.error });
 	return {
 		data: { dry_run: false, ...out },
@@ -561,20 +608,32 @@ export async function completeReSyncHandler(input: ToolHandlerInput): Promise<To
 	};
 }
 
-const statusTool = z.strictObject({});
+const statusTool = z.strictObject({
+	/** re-deal-type: jeonse 면 전세 관심 단지(complexes_jeonse) 상태도 함께 준다 */
+	deal_type: dealTypeArg
+});
+
+function invalid2(message: string, field: string): never {
+	return fail('VALIDATION', issue(R.schema, message, field));
+}
 
 export async function reSyncStatusHandler(input: ToolHandlerInput): Promise<ToolHandlerOutcome> {
 	const p = statusTool.safeParse(input.args);
 	if (!p.success) invalid(p.error);
+	const wantJeonse = p.data!.deal_type === 'jeonse';
 	const r = requireRepo(input.repo);
 	const today = kstToday();
 	const out: Record<string, unknown> = { today_kst: today };
+	// 칸이 없으면 예전처럼 전부 매매. 있으면 매매 행만 센다(전세 행이 매매 수에 섞이지 않게)
+	const probe = await probeDealTypeColumn(r);
+	unwrapDb({ data: null, error: probe.error });
+	const dealColumn = probe.present;
 	for (const cat of ['complexes', 'subscriptions'] as const) {
 		const last = await latestReSyncRun(r, cat);
 		if (last.missing) notReady();
 		const run = unwrapDb({ data: last.data, error: last.error });
 		const asOf = run?.as_of ?? today;
-		const c = await countReSeen(r, cat, asOf);
+		const c = await countReSeen(r, cat, asOf, { deal: 'sale', dealColumn });
 		if (c.missing) notReady();
 		const counts = unwrapDb({ data: c.data, error: c.error });
 		out[cat] = {
@@ -585,6 +644,28 @@ export async function reSyncStatusHandler(input: ToolHandlerInput): Promise<Tool
 			seen_on_latest: counts.seen,
 			gone_now: run ? counts.gone : 0
 		};
+	}
+	if (wantJeonse) {
+		if (!dealColumn) {
+			out.complexes_jeonse = { ready: false };
+		} else {
+			const last = await latestReSyncRun(r, 'complexes_jeonse');
+			if (last.missing) notReady();
+			const run = unwrapDb({ data: last.data, error: last.error });
+			const asOf = run?.as_of ?? today;
+			const c = await countReSeen(r, 'complexes', asOf, { deal: 'jeonse', dealColumn });
+			if (c.missing) notReady();
+			const counts = unwrapDb({ data: c.data, error: c.error });
+			out.complexes_jeonse = {
+				ready: true,
+				latest_completed_as_of: run?.as_of ?? null,
+				latest_completed_label: run ? `${monthDay(run.as_of)} 기준` : null,
+				latest_item_count: run?.item_count ?? null,
+				active_rows: counts.active,
+				seen_on_latest: counts.seen,
+				gone_now: run ? counts.gone : 0
+			};
+		}
 	}
 	return { data: out };
 }
@@ -606,10 +687,12 @@ export function registerRealestateTools(reg: ToolRegistrationContext): void {
 				'scores = 9항목 점수 {transit,job,infra,school,dev,complex,price,opinion,liq} 각 0–100, 9개 모두 필요, 보내면 scores 전체 교체. ' +
 				'rationale = 점수 근거 v1 JSON(≤20,000바이트, as_of = 호출 as_of, 같은 항목에 scores 필수, items 9개 = scores 와 같은 점수, weights 합 100, 한 항목 안 링크 URL 중복 금지, 글에 NUL(\\u0000) 금지) — meta 와 별개라 i7_roles 는 그대로, 보내면 rationale 전체 교체, 총점 검산 차이는 warnings 로만 알림. ' +
 				'보관된 단지·이 키가 만들지 않은 기존 행은 거부(CONFLICT). dry_run 필수. ' +
+				'deal_type = sale(기본, 매매) | jeonse(전세) — 호출 단위, 한 호출에는 한 거래유형만. 보내지 않으면 매매. 같은 단지를 매매·전세로 각각 올릴 수 있다. ' +
 				COMMON,
 			inputSchema: {
 				as_of: ymd,
 				items: z.array(z.strictObject(complexItemShape)).min(1).max(RE_COMPLEX_BATCH_MAX),
+				deal_type: dealTypeArg,
 				dry_run: z.boolean()
 			},
 			strictInput: true,
@@ -657,12 +740,14 @@ export function registerRealestateTools(reg: ToolRegistrationContext): void {
 				'그날 전체 목록을 다 보냈다고 표시한다(category = complexes | subscriptions). expected_count = 그날 전체 목록 개수 — 서버가 last_seen_date=as_of 로 센 개수와 같을 때만 완료로 기록한다(다르면 아무것도 표시하지 않고 오류). ' +
 				"완료일보다 이전에 마지막으로 찾은 항목이 화면에서 '없어진 매물'(회색·취소선·맨 아래)이 된다. 새 목록이 직전 목록의 50% 미만이면 confirm_shrink=true 없이는 거부(수집 실패 방지). " +
 				'같은 날 다시 호출해도 같은 결과. dry_run 필수. ' +
+				'deal_type = jeonse 면 전세 관심 단지 목록의 완료로 따로 기록한다(category=complexes 에서만). 보내지 않으면 매매. ' +
 				COMMON,
 			inputSchema: {
 				category: z.enum(['complexes', 'subscriptions']),
 				as_of: ymd,
 				expected_count: z.number().int().min(1).max(5000),
 				confirm_shrink: z.boolean().optional(),
+				deal_type: dealTypeArg,
 				dry_run: z.boolean()
 			},
 			strictInput: true,
@@ -676,7 +761,7 @@ export function registerRealestateTools(reg: ToolRegistrationContext): void {
 			description:
 				'카테고리(관심 단지·청약)별 가장 최근 완료일·완료 개수·보관 안 된 행 수·그날 찾은 수·지금 없어진 수를 읽는다. ' +
 				COMMON,
-			inputSchema: {},
+			inputSchema: { deal_type: dealTypeArg },
 			strictInput: true,
 			annotations: { readOnlyHint: true },
 			handler: reSyncStatusHandler

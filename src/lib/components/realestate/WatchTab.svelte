@@ -43,8 +43,11 @@
 		arrive = false,
 		onsel,
 		mapHref,
-		onsheetclose
+		onsheetclose,
+		jeonse = false
 	}: {
+		/** re-deal-type: 전세 보기 — 금액 라벨 '전세가', 예산 '지금 가능' 표시 안 함 */
+		jeonse?: boolean;
 		items: ComplexItem[];
 		/** t520u: 봇이 그날 전체 목록을 올린 가장 최근 날(없으면 null) */
 		syncAsOf?: string | null;
@@ -63,6 +66,8 @@
 		/** 점수 시트를 닫음(옛 ?c= 주소 정리) */
 		onsheetclose?: () => void;
 	} = $props();
+
+	let priceLabel = $derived(jeonse ? '전세가' : '실거래 중앙값');
 
 	// B6: 예산 탭이 이 기기에 남긴 '지금 가능' 정보(7일 안). 하이드레이션 뒤에 읽어 서버 화면과 어긋나지 않게 한다.
 	// B10: 예산 탭이 남긴 '입력'(자기자금·대출 조건·부대비용률·가격 기준)으로 카드의 지금 가격에 대해 가능 여부를 여기서 직접 다시 가른다
@@ -262,17 +267,17 @@
 									</dd>
 								</div>
 								<div>
-									<dt>실거래 중앙값</dt>
+									<dt>{priceLabel}</dt>
 									<dd class="num above">
 										{#if it.medPrice != null}<Money
 												value={it.medPrice * 1e4}
-												label="{it.name} 실거래 중앙값"
+												label="{it.name} {priceLabel}"
 											/>{:else}<span class="none">자료 없음</span>{/if}
 									</dd>
 								</div>
 							</dl>
 							{#if it.priceAsOf}<p class="asof">{it.priceAsOf} 기준</p>{/if}
-							{#if canIds.has(it.id)}<p class="asof can" data-testid="budget-can">
+							{#if !jeonse && canIds.has(it.id)}<p class="asof can" data-testid="budget-can">
 									내 예산으로 지금 가능 · 가정 기반 · 예상 {#if canAge}<span
 											class="can-age"
 											data-testid="budget-can-age">· {canAge}</span

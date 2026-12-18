@@ -16,10 +16,12 @@ import {
 } from '$lib/realestate/criteria';
 import {
 	checkReCriteriaExpectation,
+	getReJeonseCriteria,
 	getReCriteria,
 	saveReCriteria,
 	type RepoClient
 } from '$lib/server/repo';
+import { DEFAULT_JEONSE_CRITERIA, summarizeJeonseCriteria } from '$lib/realestate/jeonseCriteria';
 import { McpToolError } from '../errors';
 import { filterToolsByScopes } from '../scopes';
 import type { McpRuleIssue } from '../types';
@@ -52,7 +54,10 @@ const fromIssues = (list: CriteriaIssue[]): McpRuleIssue[] =>
 const zIssues = (err: z.ZodError): McpRuleIssue[] =>
 	err.issues.slice(0, 20).map((i) => issue(RULE.schema, i.message, i.path.map(String).join('.')));
 
-const emptyArgs = z.strictObject({});
+const emptyArgs = z.strictObject({
+	/** re-deal-type: jeonse 면 전세 기준(re_jeonse_criteria)을 읽는다. 보내지 않으면 매수 기준(기존과 같음) */
+	deal_type: z.enum(['sale', 'jeonse']).optional()
+});
 const isoTime = z
 	.string()
 	.refine((s) => /^\d{4}-\d{2}-\d{2}T/.test(s) && Number.isFinite(Date.parse(s)), 'ISO datetime');
@@ -65,6 +70,19 @@ const setArgs = z.strictObject({
 export async function getReCriteriaHandler(input: ToolHandlerInput): Promise<ToolHandlerOutcome> {
 	const p = emptyArgs.safeParse(input.args);
 	if (!p.success) fail('VALIDATION', ...zIssues(p.error));
+	if (p.data!.deal_type === 'jeonse') {
+		const j = unwrapDb(await getReJeonseCriteria(requireRepo(input.repo)));
+		const v = j ?? DEFAULT_JEONSE_CRITERIA;
+		return {
+			data: {
+				deal_type: 'jeonse',
+				criteria: j,
+				is_default: !j,
+				defaults: DEFAULT_JEONSE_CRITERIA,
+				summary: summarizeJeonseCriteria(v)
+			}
+		};
+	}
 	const row = unwrapDb(await getReCriteria(requireRepo(input.repo)));
 	return {
 		data: {
@@ -173,8 +191,8 @@ export function registerReCriteriaTools(reg: ToolRegistrationContext): void {
 			title: 'Read the real-estate buy criteria (매수 기준)',
 			description:
 				'사용자가 부동산 화면에서 정한 매수 기준(최대 가격 만원·최소 세대수·최소 거래 건수·시도/시군구·제외 시군구·평형)을 읽는다. 저장된 적이 없으면 criteria=null, is_default=true 와 defaults 를 준다. updated_at·updated_by(web 또는 bot:이름)는 set_re_criteria 의 expected_updated_at 에 쓴다. ' +
-				'루틴 시작 때 읽어 criteria.json 에 반영하고, 못 읽으면 파일 값을 그대로 쓴다. 읽기 전용, realestate:write 키만.',
-			inputSchema: {},
+				'루틴 시작 때 읽어 criteria.json 에 반영하고, 못 읽으면 파일 값을 그대로 쓴다. 읽기 전용, realestate:write 키만. deal_type=jeonse 면 전세 기준(기본: 서울, 전세 4억 이하, 세대수·평형 제한 없음)을 읽는다.',
+			inputSchema: { deal_type: z.enum(['sale', 'jeonse']).optional() },
 			strictInput: true,
 			annotations: { readOnlyHint: true },
 			handler: getReCriteriaHandler

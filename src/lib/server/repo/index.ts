@@ -61,6 +61,7 @@ export * from './household.repo';
 export * from './widget.repo';
 export * from './realestateSync.repo';
 export * from './reCriteria.repo';
+export * from './reJeonseCriteria.repo';
 export * from './goalPlans.repo';
 export * from './goalPlanChecks.repo';
 export * from './dataStatus.repo';

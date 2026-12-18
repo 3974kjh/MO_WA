@@ -28,10 +28,12 @@
 	import { toast } from '$lib/components/ui/toast.svelte';
 	import BriefTab from '$lib/components/realestate/BriefTab.svelte';
 	import CriteriaSummary from '$lib/components/realestate/CriteriaSummary.svelte';
+	import DealToggle from '$lib/components/realestate/DealToggle.svelte';
 	import TrendTab from '$lib/components/realestate/TrendTab.svelte';
 	import WatchTab from '$lib/components/realestate/WatchTab.svelte';
 	import { createTabNav, isPlainClick } from '$lib/nav/tabNav.svelte';
 	import { slideIndicator } from '$lib/actions/slideIndicator';
+	import { summarizeJeonseCriteria } from '$lib/realestate/jeonseCriteria';
 	import { formatKstShort } from '$lib/format/datetime';
 	import {
 		RE_TABS,
@@ -97,12 +99,22 @@
 
 	const base = resolve('/(app)/realestate');
 	/** 하위 탭 링크: 단지 탭끼리는 지금 선택(sel)을 이어 간다 */
+	/** re-deal-type: 지금 보고 있는 거래유형(관심 단지·지도 탭에서만 뜻이 있다) */
+	let deal = $derived(vd.query.deal ?? 'sale');
+	let dealTab = $derived(vt === 'watch' || vt === 'map');
+	const dealOf = (t: RealestateTab) => (t === 'watch' || t === 'map' ? deal : null);
 	const tabHref = (t: RealestateTab) =>
-		realestateHref(base, t, { sel: t === 'watch' || t === 'map' ? selq.sel : null });
+		realestateHref(base, t, {
+			sel: t === 'watch' || t === 'map' ? selq.sel : null,
+			deal: dealOf(t)
+		});
 	/** 지도 → 관심 단지 카드(도착). id가 비면 그냥 관심 단지 탭 */
-	const watchHref = (id: string) => realestateHref(base, 'watch', { sel: id || null, go: !!id });
+	const watchHref = (id: string) =>
+		realestateHref(base, 'watch', { sel: id || null, go: !!id, deal });
 	/** 카드 → 지도(도착) */
-	const mapHref = (id: string) => realestateHref(base, 'map', { sel: id, go: true });
+	const mapHref = (id: string) => realestateHref(base, 'map', { sel: id, go: true, deal });
+	const dealHref = (d: 'sale' | 'jeonse') =>
+		realestateHref(base, vt === 'map' ? 'map' : 'watch', { deal: d });
 
 	/**
 	 * 화면 상태를 이 history 항목에 싣고 주소창을 그 상태로 맞춘다(다시 불러오지 않음, shallow).
@@ -202,24 +214,27 @@
 />
 
 <!-- R2: 매수 기준 한 줄(모든 탭 맨 위). 값은 page load 의 criteria — 탭 캐시가 아니라 지금 자료를 쓴다 -->
-<CriteriaSummary
-	value={data.criteria.value}
-	isDefault={data.criteria.isDefault}
-	error={data.criteria.error}
-	open={criteriaOpen}
-	onopen={openCriteria}
-	onhover={() => void loadCriteria().catch(() => {})}
-/>
-{#if criteriaOpen}
-	{#await loadCriteria() then { default: CriteriaPanel }}
-		<CriteriaPanel
-			value={data.criteria.value}
-			updatedAt={data.criteria.updatedAt}
-			updatedBy={data.criteria.updatedBy}
-			unavailable={data.criteria.error}
-			onclose={() => (criteriaOpen = false)}
-		/>
-	{/await}
+<!-- re-deal-type: 전세 보기에서는 매수 기준 대신 전세 기준 줄을 보인다 -->
+{#if !(dealTab && deal === 'jeonse')}
+	<CriteriaSummary
+		value={data.criteria.value}
+		isDefault={data.criteria.isDefault}
+		error={data.criteria.error}
+		open={criteriaOpen}
+		onopen={openCriteria}
+		onhover={() => void loadCriteria().catch(() => {})}
+	/>
+	{#if criteriaOpen}
+		{#await loadCriteria() then { default: CriteriaPanel }}
+			<CriteriaPanel
+				value={data.criteria.value}
+				updatedAt={data.criteria.updatedAt}
+				updatedBy={data.criteria.updatedBy}
+				unavailable={data.criteria.error}
+				onclose={() => (criteriaOpen = false)}
+			/>
+		{/await}
+	{/if}
 {/if}
 
 <nav class="subnav" aria-label="부동산 하위 탭" use:slideIndicator={'bar'} bind:this={subnavEl}>
@@ -240,6 +255,20 @@
 		<!-- eslint-enable svelte/no-navigation-without-resolve -->
 	{/each}
 </nav>
+
+{#if dealTab}
+	<div class="deal-row">
+		<DealToggle {deal} saleHref={dealHref('sale')} jeonseHref={dealHref('jeonse')} />
+		{#if deal === 'jeonse' && vd.jeonseCriteria}
+			<p class="deal-crit" data-testid="jeonse-criteria">
+				<span class="k">전세 기준</span>
+				<span class="sum">{summarizeJeonseCriteria(vd.jeonseCriteria.value)}</span>
+				{#if vd.jeonseCriteria.isDefault}<small class="mute">기본값</small>{/if}
+				<span class="note">표시 금액은 전세가</span>
+			</p>
+		{/if}
+	</div>
+{/if}
 
 <div class="re-panel" aria-busy={nav.pending ? 'true' : undefined}>
 	{#if nav.failed}
@@ -327,11 +356,21 @@
 					</Card>
 				{:else if vd.items.length === 0}
 					<Card>
-						<EmptyState
-							icon="🗂"
-							title={vt === 'map' ? '지도에 표시할 단지가 없어요' : '관심 단지가 아직 없어요'}
-							desc="단지에 위치 정보가 들어오면 지도와 목록에 함께 보여요."
-						/>
+						{#if deal === 'jeonse'}
+							<EmptyState
+								icon="🗂"
+								title={vt === 'map'
+									? '지도에 표시할 전세 단지가 없어요'
+									: '전세 관심 단지가 아직 없어요'}
+								desc="전세 기준에 맞는 전세 매물이 들어오면 지도와 목록에 함께 보여요."
+							/>
+						{:else}
+							<EmptyState
+								icon="🗂"
+								title={vt === 'map' ? '지도에 표시할 단지가 없어요' : '관심 단지가 아직 없어요'}
+								desc="단지에 위치 정보가 들어오면 지도와 목록에 함께 보여요."
+							/>
+						{/if}
 					</Card>
 				{:else}
 					{#if vd.priceError}
@@ -341,6 +380,7 @@
 					{/if}
 					{#if vt === 'watch'}
 						<WatchTab
+							jeonse={deal === 'jeonse'}
 							items={vd.items}
 							syncAsOf={vd.syncAsOf}
 							openId={cq}
@@ -386,6 +426,32 @@
 <style>
 	.gap-t {
 		margin-top: 16px;
+	}
+	.deal-row {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 4px 12px;
+	}
+	.deal-crit {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		gap: 2px 8px;
+		margin: 0 0 12px;
+		font-size: var(--text-sm);
+	}
+	.deal-crit .k {
+		font-weight: 700;
+		color: var(--color-text);
+	}
+	.deal-crit .sum {
+		font-weight: 600;
+		color: var(--color-accent);
+	}
+	.deal-crit .mute,
+	.deal-crit .note {
+		color: var(--color-muted);
 	}
 	.subnav {
 		display: flex;

@@ -16,6 +16,7 @@ import {
 import {
 	forUser,
 	getReCriteria,
+	getReJeonseCriteria,
 	getReSyncAsOf,
 	loadDashboardValuation,
 	loadHousehold,
@@ -36,6 +37,7 @@ import {
 	validateCriteria,
 	type Criteria
 } from '$lib/realestate/criteria';
+import { DEFAULT_JEONSE_CRITERIA, type JeonseCriteria } from '$lib/realestate/jeonseCriteria';
 import { INFO_LOAD_ERROR, LIST_LOAD_ERROR, publicListError } from '$lib/server/web/listError';
 import { readNaverMapKeyId } from '$lib/server/web/naverMapKey';
 import { requireUser } from '$lib/server/web/requireUser';
@@ -93,6 +95,25 @@ async function loadCriteria(repo: RepoClient): Promise<CriteriaView> {
 	}
 }
 
+/** re-deal-type: 거래유형으로 단지 행을 고른다(칸이 없으면 전부 매매로 읽혀 온다) */
+const byDeal = <T extends { deal_type?: string | null }>(rows: T[], deal: 'sale' | 'jeonse'): T[] =>
+	rows.filter((r) => (r.deal_type === 'jeonse' ? 'jeonse' : 'sale') === deal);
+
+export interface JeonseCriteriaView {
+	value: JeonseCriteria;
+	isDefault: boolean;
+}
+async function loadJeonseCriteria(repo: RepoClient): Promise<JeonseCriteriaView> {
+	try {
+		const res = await getReJeonseCriteria(repo);
+		if (res.error) publicListError('realestate.jeonseCriteria', res.error, INFO_LOAD_ERROR);
+		return { value: res.data ?? DEFAULT_JEONSE_CRITERIA, isDefault: !res.data };
+	} catch (e) {
+		publicListError('realestate.jeonseCriteria', e, INFO_LOAD_ERROR);
+		return { value: DEFAULT_JEONSE_CRITERIA, isDefault: true };
+	}
+}
+
 /** 예산 탭이 읽는 가계 잔액 기간(가계 화면과 같은 10년) */
 const HH_BALANCE_MONTHS = 120;
 
@@ -120,6 +141,8 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 			loadDashboardValuation(repo)
 		]);
 		const candError = publicListError('realestate.budget.complexes', cx.error, LIST_LOAD_ERROR);
+		// re-deal-type: 예산 후보는 매매 단지만(전세 행의 보증금을 매매가로 보지 않게)
+		cx.data = byDeal(cx.data, 'sale');
 		const snaps = candError
 			? null
 			: await listRecentComplexSnapshots(
@@ -217,10 +240,15 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		};
 	}
 
-	const [cx, run] = await Promise.all([
+	const deal = query.deal;
+	const jeonse = deal === 'jeonse';
+	const [cx, run, jeonseCriteria] = await Promise.all([
 		listReComplexesForMap(repo),
-		getReSyncAsOf(repo, 'complexes')
+		getReSyncAsOf(repo, jeonse ? 'complexes_jeonse' : 'complexes'),
+		jeonse ? loadJeonseCriteria(repo) : Promise.resolve(null)
 	]);
+	// re-deal-type: 고른 거래유형의 단지만(기본 매매)
+	cx.data = byDeal(cx.data, deal);
 	const error = publicListError('realestate.complexes', cx.error, LIST_LOAD_ERROR);
 	const isWatch = query.tab === 'watch';
 	// 가격 스냅샷(날짜 창+이어 읽기)과, 관심 단지 탭의 '이번 주 변화'에 쓰는 청약 읽기는 서로 기다리지 않는다.
@@ -248,7 +276,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 
 	// 이번 주 변화(관심 단지 탭만). 청약 읽기가 실패해도 카드의 나머지는 보이고 그 묶음만 빠진다(원문은 서버 로그만).
 	let weekly: WeeklyModel | null = null;
-	if (isWatch && !error) {
+	if (isWatch && !error && !jeonse) {
 		if (upcoming) publicListError('realestate.weekly.subs', upcoming.error, INFO_LOAD_ERROR);
 		const built = buildWeekly({
 			today: todayKst,
@@ -277,7 +305,9 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		weekly,
 		trendQuery: parseTrendQuery(url.searchParams),
 		budget: null as BudgetPageData | null,
-		criteria: await criteriaP
+		criteria: await criteriaP,
+		deal,
+		jeonseCriteria
 	};
 };
 

@@ -25,6 +25,9 @@ export const RE_COMPLEX_MAP_COLUMNS =
 /** t520u: 없어진 매물 판별용 열(마이그레이션 전에는 없다 → 아래 폴백). */
 export const RE_COMPLEX_SEEN_COLUMNS = `${RE_COMPLEX_MAP_COLUMNS}, last_seen_date`;
 
+/** re-deal-type: 거래유형 열(마이그레이션 20261224090000 전에는 없다 → 아래 폴백, 없으면 전부 매매) */
+export const RE_COMPLEX_DEAL_COLUMNS = `${RE_COMPLEX_SEEN_COLUMNS}, deal_type`;
+
 /**
  * 보관 안 된 단지(지도·관심 단지 탭). `last_seen_date` 열이 아직 없으면(마이그레이션 전) 예전 열만으로 다시 읽는다 —
  * 그때는 없어진 매물 없이 예전처럼 보인다.
@@ -38,9 +41,15 @@ export async function listReComplexesForMap(repo: RepoClient): Res<ComplexRow[]>
 		q = withOwnerFilter(q, requireOwnerId(repo));
 		return (await q) as { data: unknown; error: Error | null };
 	};
-	let { data, error } = await read(RE_COMPLEX_SEEN_COLUMNS);
+	// re-deal-type: deal_type 칸까지 → 없으면 last_seen_date 까지 → 없으면 예전 열만(단계마다 마이그레이션 전 폴백)
+	let { data, error } = await read(RE_COMPLEX_DEAL_COLUMNS);
+	const dealMissing = !!error && isMissingSchemaError(error);
+	if (dealMissing) ({ data, error } = await read(RE_COMPLEX_SEEN_COLUMNS));
 	if (error && isMissingSchemaError(error)) ({ data, error } = await read(RE_COMPLEX_MAP_COLUMNS));
-	return { data: (data ?? []) as unknown as ComplexRow[], error: error as Error | null };
+	const rows = ((data ?? []) as unknown as ComplexRow[]).map((r) =>
+		r.deal_type === 'jeonse' ? r : { ...r, deal_type: 'sale' as const }
+	);
+	return { data: rows, error: error as Error | null };
 }
 
 export type ReSyncCategory = 'complexes' | 'subscriptions';
@@ -51,7 +60,7 @@ export type ReSyncCategory = 'complexes' | 'subscriptions';
  */
 export async function getReSyncAsOf(
 	repo: RepoClient,
-	category: ReSyncCategory
+	category: ReSyncCategory | 'complexes_jeonse'
 ): Res<string | null> {
 	let q = fromRepo(repo, 're_sync_runs').select('as_of').eq('category', category);
 	q = withOwnerFilter(q, requireOwnerId(repo));

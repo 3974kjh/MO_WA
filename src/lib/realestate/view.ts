@@ -18,17 +18,30 @@ export const COMPLEX_TABS: ReadonlySet<RealestateTab> = new Set(['watch', 'map']
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** re-deal-type: 관심 단지·지도 탭의 거래유형. 기본 매매 */
+export type RealestateDeal = 'sale' | 'jeonse';
+
+export function parseRealestateDeal(sp: URLSearchParams): RealestateDeal {
+	return sp.get('deal') === 'jeonse' ? 'jeonse' : 'sale';
+}
+
 export interface RealestateQuery {
 	tab: RealestateTab;
 	/** 처음 고를 단지(형식 밖이면 null) */
 	c: string | null;
+	/** re-deal-type: ?deal=jeonse 면 전세, 그 밖·없음은 매매 */
+	deal: RealestateDeal;
 }
 
 export function parseRealestateQuery(sp: URLSearchParams): RealestateQuery {
 	const raw = sp.get('tab');
 	const t = RE_TABS.find((x) => x.id === raw);
 	const c = sp.get('c');
-	return { tab: t?.id ?? 'brief', c: c && UUID_RE.test(c) ? c.toLowerCase() : null };
+	return {
+		tab: t?.id ?? 'brief',
+		c: c && UUID_RE.test(c) ? c.toLowerCase() : null,
+		deal: parseRealestateDeal(sp)
+	};
 }
 
 /**
@@ -51,9 +64,10 @@ export function parseRealestateSel(sp: URLSearchParams): RealestateSel {
 export function realestateHref(
 	base: string,
 	tab: RealestateTab,
-	o: { sel?: string | null; go?: boolean; c?: string | null } = {}
+	o: { sel?: string | null; go?: boolean; c?: string | null; deal?: RealestateDeal | null } = {}
 ): string {
 	const q = new URLSearchParams({ tab });
+	if (o.deal === 'jeonse') q.set('deal', 'jeonse');
 	if (o.c) q.set('c', o.c);
 	if (o.sel) {
 		q.set('sel', o.sel);

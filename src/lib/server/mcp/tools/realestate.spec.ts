@@ -6,6 +6,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const db = vi.hoisted(() => ({
 	findExistingRe: vi.fn(),
+	probeDealTypeColumn: vi.fn(),
+	runCategoryOf: (cat: string, deal: string) =>
+		cat === 'complexes' && deal === 'jeonse' ? 'complexes_jeonse' : cat,
 	upsertReRows: vi.fn(),
 	upsertReSnapshots: vi.fn(),
 	upsertReMarketStats: vi.fn(),
@@ -60,6 +63,7 @@ async function err(p: Promise<unknown>): Promise<McpToolError> {
 
 beforeEach(() => {
 	vi.clearAllMocks();
+	db.probeDealTypeColumn.mockResolvedValue({ present: false, error: null });
 	reClock.now = () => NOW;
 	db.findExistingRe.mockResolvedValue({ rows: [], missing: false, error: null });
 	db.upsertReRows.mockImplementation(async (_r, _c, rows: Record<string, unknown>[]) => ({

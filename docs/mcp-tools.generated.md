@@ -451,7 +451,7 @@ Registered tools: **51** (must match `ALL_MCP_TOOL_NAMES`).
 - **Required scope:** `realestate:write`
 - **Annotations:** idempotentHint=true, destructiveHint=false
 
-그날 전체 목록을 다 보냈다고 표시한다(category = complexes | subscriptions). expected_count = 그날 전체 목록 개수 — 서버가 last_seen_date=as_of 로 센 개수와 같을 때만 완료로 기록한다(다르면 아무것도 표시하지 않고 오류). 완료일보다 이전에 마지막으로 찾은 항목이 화면에서 '없어진 매물'(회색·취소선·맨 아래)이 된다. 새 목록이 직전 목록의 50% 미만이면 confirm_shrink=true 없이는 거부(수집 실패 방지). 같은 날 다시 호출해도 같은 결과. dry_run 필수. 소유자는 키에서만 정한다(R-PERM-03). 봇은 삭제·보관·복원을 못 한다(지우지 않고 날짜로 '없어짐'을 판별). 
+그날 전체 목록을 다 보냈다고 표시한다(category = complexes | subscriptions). expected_count = 그날 전체 목록 개수 — 서버가 last_seen_date=as_of 로 센 개수와 같을 때만 완료로 기록한다(다르면 아무것도 표시하지 않고 오류). 완료일보다 이전에 마지막으로 찾은 항목이 화면에서 '없어진 매물'(회색·취소선·맨 아래)이 된다. 새 목록이 직전 목록의 50% 미만이면 confirm_shrink=true 없이는 거부(수집 실패 방지). 같은 날 다시 호출해도 같은 결과. dry_run 필수. deal_type = jeonse 면 전세 관심 단지 목록의 완료로 따로 기록한다(category=complexes 에서만). 보내지 않으면 매매. 소유자는 키에서만 정한다(R-PERM-03). 봇은 삭제·보관·복원을 못 한다(지우지 않고 날짜로 '없어짐'을 판별). 
 
 #### Input JSON Schema
 
@@ -477,6 +477,13 @@ Registered tools: **51** (must match `ALL_MCP_TOOL_NAMES`).
     },
     "confirm_shrink": {
       "type": "boolean"
+    },
+    "deal_type": {
+      "type": "string",
+      "enum": [
+        "sale",
+        "jeonse"
+      ]
     },
     "dry_run": {
       "type": "boolean"
@@ -702,14 +709,22 @@ B11 원칙 조항별 지킴(kept)·어김(broken)·해당 없음(na) 수. 사용
 - **Required scope:** `realestate:write`
 - **Annotations:** readOnlyHint=true
 
-사용자가 부동산 화면에서 정한 매수 기준(최대 가격 만원·최소 세대수·최소 거래 건수·시도/시군구·제외 시군구·평형)을 읽는다. 저장된 적이 없으면 criteria=null, is_default=true 와 defaults 를 준다. updated_at·updated_by(web 또는 bot:이름)는 set_re_criteria 의 expected_updated_at 에 쓴다. 루틴 시작 때 읽어 criteria.json 에 반영하고, 못 읽으면 파일 값을 그대로 쓴다. 읽기 전용, realestate:write 키만.
+사용자가 부동산 화면에서 정한 매수 기준(최대 가격 만원·최소 세대수·최소 거래 건수·시도/시군구·제외 시군구·평형)을 읽는다. 저장된 적이 없으면 criteria=null, is_default=true 와 defaults 를 준다. updated_at·updated_by(web 또는 bot:이름)는 set_re_criteria 의 expected_updated_at 에 쓴다. 루틴 시작 때 읽어 criteria.json 에 반영하고, 못 읽으면 파일 값을 그대로 쓴다. 읽기 전용, realestate:write 키만. deal_type=jeonse 면 전세 기준(기본: 서울, 전세 4억 이하, 세대수·평형 제한 없음)을 읽는다.
 
 #### Input JSON Schema
 
 ```json
 {
   "type": "object",
-  "properties": {}
+  "properties": {
+    "deal_type": {
+      "type": "string",
+      "enum": [
+        "sale",
+        "jeonse"
+      ]
+    }
+  }
 }
 ```
 
@@ -731,7 +746,15 @@ B11 원칙 조항별 지킴(kept)·어김(broken)·해당 없음(na) 수. 사용
 ```json
 {
   "type": "object",
-  "properties": {}
+  "properties": {
+    "deal_type": {
+      "type": "string",
+      "enum": [
+        "sale",
+        "jeonse"
+      ]
+    }
+  }
 }
 ```
 
@@ -2889,7 +2912,7 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
 - **Required scope:** `realestate:write`
 - **Annotations:** idempotentHint=true, destructiveHint=false
 
-관심 단지(지도·관심 단지 탭) 항목을 만들거나 덮어쓴다. as_of = 그날(KST, 오늘~14일 전). 한 번에 최대 50개 — 그날 찾은 전체 목록을 나눠서 보내고, 다 보낸 뒤 complete_re_sync(category=complexes)로 완료를 표시한다. 키 = external_source(기본 zigbang)+external_id. 보낸 항목은 last_seen_date=as_of. 보내지 않은 선택 열은 그대로, meta를 보내면 meta 전체가 바뀐다(i7_roles 등 포함해서 보낼 것). med_price·ask_min·ask_max(만원 정수)를 주면 그날 가격 스냅샷도 같이 기록한다. total_score 를 주면 그날 스냅샷 score 에도 기록한다(점수 추이, 가격 없이도). scores = 9항목 점수 {transit,job,infra,school,dev,complex,price,opinion,liq} 각 0–100, 9개 모두 필요, 보내면 scores 전체 교체. rationale = 점수 근거 v1 JSON(≤20,000바이트, as_of = 호출 as_of, 같은 항목에 scores 필수, items 9개 = scores 와 같은 점수, weights 합 100, 한 항목 안 링크 URL 중복 금지, 글에 NUL(\u0000) 금지) — meta 와 별개라 i7_roles 는 그대로, 보내면 rationale 전체 교체, 총점 검산 차이는 warnings 로만 알림. 보관된 단지·이 키가 만들지 않은 기존 행은 거부(CONFLICT). dry_run 필수. 소유자는 키에서만 정한다(R-PERM-03). 봇은 삭제·보관·복원을 못 한다(지우지 않고 날짜로 '없어짐'을 판별). 
+관심 단지(지도·관심 단지 탭) 항목을 만들거나 덮어쓴다. as_of = 그날(KST, 오늘~14일 전). 한 번에 최대 50개 — 그날 찾은 전체 목록을 나눠서 보내고, 다 보낸 뒤 complete_re_sync(category=complexes)로 완료를 표시한다. 키 = external_source(기본 zigbang)+external_id. 보낸 항목은 last_seen_date=as_of. 보내지 않은 선택 열은 그대로, meta를 보내면 meta 전체가 바뀐다(i7_roles 등 포함해서 보낼 것). med_price·ask_min·ask_max(만원 정수)를 주면 그날 가격 스냅샷도 같이 기록한다. total_score 를 주면 그날 스냅샷 score 에도 기록한다(점수 추이, 가격 없이도). scores = 9항목 점수 {transit,job,infra,school,dev,complex,price,opinion,liq} 각 0–100, 9개 모두 필요, 보내면 scores 전체 교체. rationale = 점수 근거 v1 JSON(≤20,000바이트, as_of = 호출 as_of, 같은 항목에 scores 필수, items 9개 = scores 와 같은 점수, weights 합 100, 한 항목 안 링크 URL 중복 금지, 글에 NUL(\u0000) 금지) — meta 와 별개라 i7_roles 는 그대로, 보내면 rationale 전체 교체, 총점 검산 차이는 warnings 로만 알림. 보관된 단지·이 키가 만들지 않은 기존 행은 거부(CONFLICT). dry_run 필수. deal_type = sale(기본, 매매) | jeonse(전세) — 호출 단위, 한 호출에는 한 거래유형만. 보내지 않으면 매매. 같은 단지를 매매·전세로 각각 올릴 수 있다. 소유자는 키에서만 정한다(R-PERM-03). 봇은 삭제·보관·복원을 못 한다(지우지 않고 날짜로 '없어짐'을 판별). 
 
 #### Input JSON Schema
 
@@ -3479,6 +3502,13 @@ id로 리포트 1건을 조회한다. include_body=false면 본문을 제외한�
         ],
         "additionalProperties": false
       }
+    },
+    "deal_type": {
+      "type": "string",
+      "enum": [
+        "sale",
+        "jeonse"
+      ]
     },
     "dry_run": {
       "type": "boolean"

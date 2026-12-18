@@ -1,0 +1,53 @@
+-- 롤백: 20261224090000_re_deal_type.sql (re-deal-type 초안)
+-- PM만, 사용자 승인 뒤 execute_sql. 17:30–18:30 KST 금지.
+-- 순서: (1) 앱을 옛 upsert 키(owner_id,external_source,external_id)를 쓰는 코드로 되돌리거나, 호환 코드(칸 없으면 옛 키)인지 확인한다.
+--       (2) 그다음 이 파일.
+-- 데이터 주의:
+--  - 전세 행(deal_type = 'jeonse')이나 전세 동기화 기록(category = 'complexes_jeonse')이 하나라도 있으면 아무것도 바꾸지 않고 멈춘다.
+--    전세 행을 지우면 손실이고, 두면 옛 unique 를 되살릴 수 없기 때문. 전세 데이터를 정말 지워야 하면 사용자에게 따로 승인받는다.
+--  - 매매 행은 거래유형 칸만 없어지고 나머지 값·행 수 그대로.
+-- 재실행 안전: 이미 롤백된 상태면 아무 것도 바꾸지 않는다.
+-- 잠금: DROP/ADD CONSTRAINT, DROP COLUMN 은 ACCESS EXCLUSIVE 를 짧게. lock_timeout 3s.
+
+begin;
+select set_config('lock_timeout', '3s', true);
+select set_config('statement_timeout', '60s', true);
+
+do $$
+declare
+  v_jeonse bigint := 0;
+  v_runs bigint := 0;
+begin
+  if exists (select 1 from information_schema.columns
+             where table_schema = 'public' and table_name = 're_complexes' and column_name = 'deal_type') then
+    execute 'select count(*) from public.re_complexes where deal_type <> ''sale''' into v_jeonse;
+  end if;
+  select count(*) into v_runs from public.re_sync_runs where category = 'complexes_jeonse';
+  if v_jeonse > 0 or v_runs > 0 then
+    raise exception 'rollback aborted: % jeonse complex row(s), % complexes_jeonse sync run(s) exist; nothing changed', v_jeonse, v_runs;
+  end if;
+end
+$$;
+
+-- 옛 unique 복원 → 새 unique 제거
+do $$
+begin
+  if not exists (select 1 from pg_constraint
+                 where conrelid = 'public.re_complexes'::regclass
+                   and conname = 're_complexes_owner_id_external_source_external_id_key') then
+    alter table public.re_complexes add constraint re_complexes_owner_id_external_source_external_id_key
+      unique (owner_id, external_source, external_id);
+  end if;
+end
+$$;
+alter table public.re_complexes drop constraint if exists re_complexes_owner_source_external_deal_key;
+alter table public.re_complexes drop constraint if exists re_complexes_deal_type_check;
+alter table public.re_complexes drop column if exists deal_type;
+
+alter table public.re_sync_runs drop constraint if exists re_sync_runs_category_check;
+alter table public.re_sync_runs add constraint re_sync_runs_category_check
+  check (category in ('complexes', 'subscriptions'));
+
+commit;
+
+notify pgrst, 'reload schema';
