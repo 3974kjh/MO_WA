@@ -181,3 +181,16 @@ export function shortDay(d: string | null | undefined): string {
 	const m = d ? /^\d{4}-(\d{2})-(\d{2})$/.exec(d) : null;
 	return m ? `${m[1]}/${m[2]}` : (d ?? '');
 }
+
+/**
+ * §30 P0-4 발표일 표기: 날짜 부분(`YYYY-MM-DD`)만 읽어 `MM/DD`. 시각·오프셋이 붙어도(`2026-11-30T09:00:00+09:00`)
+ * Date로 바꾸지 않아 시간대에 따라 날짜가 밀리지 않는다. 해석 못 하면 '—'.
+ */
+export function publishedDay(d: string | null | undefined): string {
+	const m = d ? /^(\d{4})-(\d{2})-(\d{2})(?:$|[T ])/.exec(d.trim()) : null;
+	if (!m) return '—';
+	const mo = Number(m[2]);
+	const da = Number(m[3]);
+	if (mo < 1 || mo > 12 || da < 1 || da > 31) return '—';
+	return `${m[2]}/${m[3]}`;
+}

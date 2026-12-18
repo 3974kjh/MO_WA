@@ -31,6 +31,7 @@ import {
 	type ReportOption
 } from '$lib/journal/view';
 import type { Database } from '$lib/types/database.types';
+import { renderJournalMemo } from '$lib/server/web/journalMemo';
 
 export const JOURNAL_PAGE_SIZE = 30;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -87,8 +88,13 @@ export async function loadJournal(
 		instruments: new Map(instrumentOptions.map((i) => [i.id, i])),
 		botNames: bots.data
 	};
-	const items: JournalItem[] = listRows.map((r) => toJournalItem(r, ctx));
-	const selected = selectedRow ? toJournalItem(selectedRow, ctx) : null;
+	// §30 P0-2: 메모는 리포트와 같은 서버 렌더러·sanitize로 렌더해 함께 보낸다(화면은 평문 먼저 → 렌더 교체, §26 D-6)
+	const withMemo = (it: JournalItem): JournalItem => ({
+		...it,
+		memo_html: renderJournalMemo(it.memo_md)
+	});
+	const items: JournalItem[] = listRows.map((r) => withMemo(toJournalItem(r, ctx)));
+	const selected = selectedRow ? withMemo(toJournalItem(selectedRow, ctx)) : null;
 	const reportOptions: ReportOption[] = reports.data.map((r) => ({
 		id: r.id,
 		kind: r.kind,

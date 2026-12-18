@@ -41,22 +41,22 @@ describe('GoalPage (G1)', () => {
 		expect(main).not.toMatch(/\d\s*%|\d\s*원|\d+~\d+/);
 	});
 
-	it('면책 문구가 확정 문구 그대로, 화면 아래에 붙어 있다(sticky)', async () => {
+	it('면책 문구가 확정 문구 그대로, 떠 있지 않고 문서 흐름 안에 있다(§30 P0-1)', async () => {
 		await page.viewport(390, 844);
 		render(GoalPage);
 		const d = document.querySelector<HTMLElement>('[data-testid="goal-disclaimer"]')!;
 		expect(d.textContent).toBe('투자 권유가 아니에요 · 과거 성과는 미래를 보장하지 않아요');
 		expect(GOAL_DISCLAIMER).toBe(d.textContent);
-		expect(getComputedStyle(d).position).toBe('sticky');
+		expect(getComputedStyle(d).position).toBe('static');
 	});
 
-	it('모바일: 면책 문구 아래 간격 = 하단 탭 높이 52 + 윗선 1 + 안전영역(최소 8) + 8 (탭 윗선과 8px)', async () => {
+	it('면책 문구: bottom 고정 없음, 글자 --text-sm(§30 P0-1)', async () => {
 		await page.viewport(390, 844);
 		render(GoalPage);
 		const d = document.querySelector<HTMLElement>('[data-testid="goal-disclaimer"]')!;
-		const inset =
-			parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--inset-b')) || 8;
-		expect(parseFloat(getComputedStyle(d).bottom)).toBeCloseTo(52 + 1 + inset + 8, 0);
+		const cs = getComputedStyle(d);
+		expect(cs.bottom === 'auto' || cs.bottom === '').toBe(true);
+		expect(cs.zIndex === 'auto' || cs.zIndex === '').toBe(true);
 	});
 
 	it('카드마다 ? 설명(6개), 달성 확률 설명은 확률이 보장이 아님을 말한다', async () => {

@@ -1,8 +1,9 @@
 <script lang="ts">
 	import JournalNav from './JournalNav.svelte';
+	import JournalMemo from './JournalMemo.svelte';
 	/**
 	 * FE-06 일지 상세 본문(PC 우측 패널 · 태블릿 모달 · 모바일 전체 시트가 함께 쓴다).
-	 * 메모는 마크다운으로 렌더하지 않고 글자 그대로 보인다(렌더러·sanitize 경로를 쓰지 않음).
+	 * 메모는 §30 P0-2부터 JournalMemo가 평문을 먼저 보이고 서버 렌더러·sanitize 결과(ReportView)로 바꾼다(§26 D-6).
 	 * 가격·손익분기 가격은 단가라 축약하지 않는다(Money kind=unit, 행 통화).
 	 */
 	import { resolve } from '$app/paths';
@@ -103,7 +104,11 @@
 	</dl>
 	<h3 class="mw-sub" data-toc="메모">메모</h3>
 	{#if item.memo_md && item.memo_md.trim()}
-		<p class="memo">{item.memo_md}</p>
+		{#key item.id}<JournalMemo
+				id={item.id}
+				memo={item.memo_md}
+				html={item.memo_html ?? null}
+			/>{/key}
 	{:else}
 		<p class="memo muted">메모 없음</p>
 	{/if}

@@ -21,7 +21,8 @@
 		items,
 		active,
 		onpick,
-		contained = false
+		contained = false,
+		head = false
 	}: {
 		items: TocItem[];
 		/** 제어 모드(t485 시트 안): 현재 항목을 바깥(스크롤 상자 주인)이 정한다 */
@@ -30,6 +31,8 @@
 		onpick?: (i: number) => void;
 		/** 시트·패널 안(오른쪽 아래, 고정 위치가 아니라 그 상자 기준). 늘 접힌 버튼에서 시작 */
 		contained?: boolean;
+		/** §30 P0-2: contained 목차를 시트 머리 안(닫기 버튼 왼쪽)에 흐름대로 둔다. 펼친 목록은 머리 아래에서 내려온다 */
+		head?: boolean;
 	} = $props();
 	const controlled = $derived(onpick !== undefined);
 
@@ -293,6 +296,7 @@
 		class:open
 		class:wide
 		class:contained
+		class:in-head={contained && head}
 		class:railed={wide && railLeft != null}
 		aria-label="본문 목차"
 		data-testid="report-toc"
@@ -642,6 +646,20 @@
 	}
 	.rtoc.contained .panel {
 		max-height: min(52dvh, 420px);
+	}
+	/* §30 P0-2: 시트 머리 안 — 떠 있지 않고 머리 줄에 놓인다(높이 44px). 펼친 목록은 버튼 오른쪽 끝 기준 머리 아래 */
+	.rtoc.contained.in-head,
+	.rtoc.contained.in-head:is(.open, .wide) {
+		position: relative;
+		top: auto;
+		right: auto;
+		flex: none;
+	}
+	.rtoc.contained.in-head .panel {
+		position: absolute;
+		top: calc(100% + 4px);
+		right: 0;
+		width: var(--toc-w);
 	}
 	.panel,
 	.pill {

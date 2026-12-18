@@ -21,6 +21,7 @@
 		formatTrendValue,
 		metricsFor,
 		normalizeTrendQuery,
+		publishedDay,
 		shortDay,
 		trendHref,
 		type TrendModel,
@@ -174,7 +175,9 @@
 	{:else}
 		<p class="meta text-sm" data-testid="re-trend-meta">
 			<span class="num">기준일 {shortDay(vtrend.asOf)}</span>
-			{#if vtrend.publishedAt}<span class="num"> · 발표 {shortDay(vtrend.publishedAt)}</span>{/if}
+			{#if vtrend.publishedAt}<span class="num">
+					· 발표 {publishedDay(vtrend.publishedAt)}</span
+				>{/if}
 			<span> · {unitNote}</span>
 		</p>
 
@@ -357,6 +360,10 @@
 		z-index: 4;
 	}
 	/* 옆으로 밀렸을 때만 고정 열 오른쪽 경계 그림자 */
+	/* §30 P0-4: 왼쪽 가로 페이드는 고정 첫 열(최소 112px) 오른쪽부터 */
+	.sc-host :global(.mw-sbx) {
+		--sbx-stick-w: 112px;
+	}
 	.sc-host :global(.mw-sbx-in[data-scrolled] th.rg) {
 		box-shadow:
 			inset -1px 0 0 var(--color-line),

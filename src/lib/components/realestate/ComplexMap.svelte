@@ -308,7 +308,11 @@
 		clearTimeout(panTimer);
 		panActive = 0;
 		clearMarkers();
-		if (ns && listeners.length) ns.Event.removeListener(listeners);
+		try {
+			if (ns && listeners.length) ns.Event.removeListener(listeners);
+		} catch {
+			/* SDK가 이미 지도를 정리함(§30 P0-3) */
+		}
 		listeners = [];
 		try {
 			map?.destroy?.();
@@ -422,8 +426,20 @@
 	}
 
 	/* ── 마커 ── */
+	/**
+	 * §30 P0-3: 인증 실패 등으로 SDK 지도가 먼저 무효가 된 뒤 마커를 떼면 SDK 안(setMap)에서 예외가 날 수 있다
+	 * (실제 SDK 390에서 `navermap_authFailure` → 정리 경로로 재현). 정리 중 예외는 삼켜 화면 오류(pageerror)로 번지지 않게 한다.
+	 */
+	function dropMarker(marker: { setMap: (m: unknown) => void } | null | undefined) {
+		try {
+			marker?.setMap(null);
+		} catch {
+			/* SDK가 이미 지도를 정리함 */
+		}
+	}
+
 	function clearMarkers() {
-		for (const e of ents.values()) e.marker.setMap(null);
+		for (const e of ents.values()) dropMarker(e.marker);
 		ents = new Map();
 		markerCount = 0;
 	}
@@ -512,7 +528,7 @@
 				addEnt(key, el, c.lat, c.lng, [24, 24], clusterZIndex(c.items.length), c.order, fresh);
 			}
 		}
-		for (const e of ents.values()) e.marker.setMap(null);
+		for (const e of ents.values()) dropMarker(e.marker);
 		ents = fresh;
 		for (const e of ents.values()) {
 			if (e.el.dataset.id && !e.el.dataset.bound) {

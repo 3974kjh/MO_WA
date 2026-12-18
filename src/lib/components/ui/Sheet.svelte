@@ -104,7 +104,11 @@
 				items.find((n) => !n.matches('.grab, .close, .back, .sheet-body, [role="region"]')) ??
 				items[0] ??
 				el
-			).focus();
+			)
+				// §30 P0-2: 포커스는 옮기되 그 요소를 보이게 스크롤하지 않는다(열 때 본문 맨 위 유지)
+				.focus({ preventScroll: true });
+			// §30 P0-2: 포커스 이동 뒤에도 본문은 맨 위(사용자가 목차를 누르기 전)
+			if (bodyEl && pin == null) bodyEl.scrollTop = 0;
 		};
 		tick().then(focusFirst);
 		// 포커스가 시트 밖에 남아 있어도 Esc로 닫히게. 맨 위 시트만 처리(겹친 시트를 한 번에 닫지 않음).
@@ -342,6 +346,9 @@
 			{/if}
 			<h2 id="{uid}-title" class="title">{title}</h2>
 			{#if headEnd}{@render headEnd()}{/if}
+			{#if tocKind === 'panel' && open && view.names.length >= 2 && PanelToc}
+				<PanelToc items={panelItems} active={view.cur} onpick={goToc} contained head />
+			{/if}
 			<button type="button" class="close btn-icon" aria-label="닫기" onclick={onclose}>
 				<X size={20} strokeWidth={1.8} aria-hidden="true" />
 			</button>
@@ -353,7 +360,6 @@
 				bind:this={bodyEl}
 				class="sheet-body"
 				class:has-toc={tocKind === 'dots' && view.names.length >= 2}
-				class:has-ptoc={tocKind === 'panel' && view.names.length >= 2}
 				tabindex={view.over ? 0 : undefined}
 				role={view.over ? 'region' : undefined}
 				aria-labelledby={view.over ? `${uid}-title` : undefined}
@@ -361,14 +367,7 @@
 				{@render children()}
 			</div>
 			{#if tocKind === 'panel'}
-				{#if open && view.names.length >= 2}
-					{#if PanelToc}<PanelToc
-							items={panelItems}
-							active={view.cur}
-							onpick={goToc}
-							contained
-						/>{/if}
-				{/if}
+				<!-- §30 P0-2: panel 목차는 시트 머리(.sheet-head)에 그린다(본문 위에 떠 있지 않게) -->
 			{:else}
 				<SheetToc
 					names={view.names}
@@ -583,10 +582,6 @@
 	}
 	.sheet-body.has-toc {
 		padding-right: 44px;
-	}
-	/* t509: 접힌 목차 버튼(오른쪽 위, 44px + 위 8px) 자리만큼 본문 첫머리를 비운다 — 첫 글이 버튼에 가리지 않게 */
-	.sheet-body.has-ptoc {
-		padding-top: 60px;
 	}
 	.sheet-body:focus-visible {
 		outline: 2px solid var(--color-focus);

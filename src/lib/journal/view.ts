@@ -1,3 +1,4 @@
+import type { SanitizedHtml } from '$lib/markdown/types';
 /**
  * FE-06 매매일지 화면 모델(서버 load와 화면이 함께 쓴다).
  *
@@ -66,6 +67,8 @@ export type JournalItem = {
 	breakeven: number | null;
 	currency: JournalCurrency | null;
 	memo_md: string | null;
+	/** §30 P0-2: 서버가 렌더·sanitize한 메모 HTML(없거나 실패면 null → 평문) */
+	memo_html?: SanitizedHtml | null;
 	source_url: string | null;
 	report_id: string | null;
 	/** R-CLS-05: 봇이 쓴 행만 값이 있다(사용자 행은 null → 작성자 표시 없음). */

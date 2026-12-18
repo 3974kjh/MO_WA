@@ -54,3 +54,28 @@
 		opacity: 1;
 	}
 }
+
+/* §30 P0-4 가로 넘침 단서: 오른쪽(왼쪽)으로 더 있을 때만 24px 페이드. 첫 열 고정이 있으면 왼쪽 페이드는 고정 열 오른쪽부터(--sbx-stick-w) */
+@layer components {
+	.mw-sbx-f.l,
+	.mw-sbx-f.r {
+		top: 1px;
+		bottom: 1px;
+		width: 24px;
+		height: auto;
+	}
+	.mw-sbx-f.r {
+		left: auto;
+		right: 1px;
+		background: linear-gradient(to left, var(--sbx-bg, var(--color-surface)), transparent);
+	}
+	.mw-sbx-f.l {
+		left: calc(var(--sbx-stick-w, 0px) + 1px);
+		right: auto;
+		background: linear-gradient(to right, var(--sbx-bg, var(--color-surface)), transparent);
+	}
+	.mw-sbx[data-right] > .mw-sbx-f.r,
+	.mw-sbx[data-left] > .mw-sbx-f.l {
+		opacity: 1;
+	}
+}

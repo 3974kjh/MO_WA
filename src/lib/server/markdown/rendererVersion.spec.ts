@@ -54,7 +54,9 @@ describe('렌더러 버전·운영 경로 가드', () => {
 			'src/routes/dev/report/+page.server.ts',
 			// IP-1 /dev/principles: 가짜 픽스처 시안(로컬 개발 전용, dev 레이아웃이 운영 404 + check-prod-no-dev)
 			'src/routes/dev/principles/+page.server.ts',
-			'src/lib/server/web/briefingBody.ts'
+			'src/lib/server/web/briefingBody.ts',
+			// §30 P0-2: 일지 메모 렌더(캐시에 저장하지 않음, 렌더러 파일은 바꾸지 않음)
+			'src/lib/server/web/journalMemo.ts'
 		]);
 		const hits = sourceFiles(join(root, 'src'))
 			.filter((p) =>

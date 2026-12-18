@@ -581,25 +581,17 @@
 		font-weight: 700;
 		color: var(--color-subtle);
 	}
-	/* 면책 문구: 스크롤해도 화면 아래에 붙어 있다(모바일은 하단 탭 위) */
+	/* §30 P0-1: 면책 문구는 떠 있지 않고 문서 흐름 맨 아래에 둔다(스크롤 중 입력·버튼을 덮지 않게) */
 	.disclaimer {
-		position: sticky;
-		bottom: 8px;
-		z-index: 30;
+		position: static;
 		margin-top: 4px;
 		padding: 10px 14px;
 		border-radius: var(--radius-md);
 		border: 1px solid var(--color-line);
 		background: var(--color-surface-2);
-		font-size: var(--text-xs);
+		font-size: var(--text-sm);
 		line-height: 1.5;
 		color: var(--color-muted);
 		text-align: center;
-	}
-	@media (max-width: 639px) {
-		.disclaimer {
-			/* 하단 탭은 위 테두리 1px을 더 차지한다 → 탭 윗선과 면책 문구 사이가 정확히 8px */
-			bottom: calc(var(--size-tabbar) + 1px + var(--inset-b) + 8px);
-		}
 	}
 </style>

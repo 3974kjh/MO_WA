@@ -31,4 +31,7 @@
 	</div>
 	<span class="mw-sbx-f t" aria-hidden="true"></span>
 	<span class="mw-sbx-f b" aria-hidden="true"></span>
+	<!-- §30 P0-4: 가로 넘침 단서(오른쪽·왼쪽 24px 페이드) -->
+	<span class="mw-sbx-f l" aria-hidden="true"></span>
+	<span class="mw-sbx-f r" aria-hidden="true"></span>
 </div>

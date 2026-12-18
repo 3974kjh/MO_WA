@@ -20,6 +20,10 @@ export function vscroll(node: HTMLElement, label: string) {
 		if (host) {
 			host.toggleAttribute('data-top', overY && t > 1);
 			host.toggleAttribute('data-bot', overY && t + ch < sh - 1);
+			// §30 P0-4: 가로로 더 있으면 오른쪽 페이드, 왼쪽으로 밀었으면 왼쪽 페이드(끝에서는 숨김)
+			const l = Math.abs(node.scrollLeft);
+			host.toggleAttribute('data-right', sw - cw > 1 && l + cw < sw - 1);
+			host.toggleAttribute('data-left', sw - cw > 1 && l > 1);
 			const th = node.querySelector('thead');
 			host.style.setProperty(
 				'--sbx-head',
