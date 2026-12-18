@@ -16,10 +16,10 @@ const code = (s: string) =>
 describe('G14b migration 20261223090000_goal_plan_states', () => {
 	it('pins sha256 of migration and rollback files', () => {
 		expect(sha256(file('.sql'))).toBe(
-			'aea0924785d3f8202a445f145856256b707d3c453b6a64c72fc54db8386cfb7e'
+			'2b40e909065f08e508c82474a461848a4d8bd088cbdec08c0189b5d5d8def0b3'
 		);
 		expect(sha256(file('.rollback.sql.txt'))).toBe(
-			'5eb7624f877f0e685440e9ee4b96eb16f44c01387758e600f8caa13f13cc5d58'
+			'36f575698be02e2aa132e15f5aa56c344a99ecf73ff8f0c31d1ff18739bbf8cb'
 		);
 	});
 

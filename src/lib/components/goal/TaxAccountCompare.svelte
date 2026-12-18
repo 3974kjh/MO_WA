@@ -421,7 +421,7 @@
 		padding: 0 12px;
 		border: 1px solid var(--color-line);
 		border-radius: var(--radius-sm);
-		background: var(--color-bg);
+		background: var(--color-surface);
 		color: var(--color-subtle);
 		font-size: var(--text-xs);
 		font-weight: 600;
@@ -453,7 +453,7 @@
 		box-sizing: border-box;
 		border: 1px solid var(--color-line);
 		border-radius: var(--radius-sm);
-		background: var(--color-bg);
+		background: var(--color-surface);
 		color: var(--color-ink);
 		font-size: var(--text-sm);
 		font-variant-numeric: tabular-nums;

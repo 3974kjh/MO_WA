@@ -49,6 +49,11 @@ alter table public.goal_plans drop constraint if exists goal_plans_status;
 drop index if exists public.goal_plans_one_active_idx;
 
 -- 기존 행 이관(재실행 안전: 레거시 active/draft 행만 변환)
+-- M-1: 이관 UPDATE가 구 G10 goal_plans_before_write()를 발화시키면 version이 오르고 change_kind/change_reason이
+-- 지워지며 goal_plan_revisions에 가짜 리비전이 쌓인다. 이관 동안 goal_plans의 사용자 트리거만 끄고 끝나면 다시 켠다
+-- (같은 트랜잭션 안이라 실패 시 함께 되돌아간다). version·change_kind·change_reason·리비전은 그대로 보존된다.
+alter table public.goal_plans disable trigger user;
+
 update public.goal_plans p
    set ai_reviewed_version = greatest(coalesce(p.ai_reviewed_version, 0), c.max_ver)
   from (
@@ -68,6 +73,8 @@ update public.goal_plans
      else status
    end
  where status in ('active', 'draft');
+
+alter table public.goal_plans enable trigger user;
 
 alter table public.goal_plans alter column status set default 'pending_review';
 
@@ -93,7 +100,10 @@ returns trigger language plpgsql set search_path = public, pg_temp as $$
 declare
   v_today date := (now() at time zone 'Asia/Seoul')::date;
   v_next date := (date_trunc('quarter', (now() at time zone 'Asia/Seoul')) + interval '3 months')::date;
-  v_ai_review boolean := current_setting('app.goal_plan_ai_review', true) = 'on';
+  -- L-1: 설정값은 goal_plan_checks AFTER INSERT 트리거 안에서 일어난 UPDATE(트리거 깊이 > 1)일 때만 인정한다.
+  -- 세션이 직접 set_config로 켜고 goal_plans를 고쳐도(깊이 1) 상태 전이·ai_reviewed_version 가드를 우회하지 못한다.
+  v_ai_review boolean := current_setting('app.goal_plan_ai_review', true) = 'on'
+    and pg_trigger_depth() > 1;
   v_status_only boolean;
 begin
   if tg_op = 'INSERT' then

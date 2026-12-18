@@ -105,6 +105,10 @@ revoke execute on function public.goal_plans_before_write() from anon, authentic
 revoke execute on function public.goal_plans_after_write() from anon, authenticated, service_role;
 
 -- 소유자당 1건만 active(우선순위: tracking > reviewed > pending_review), 나머지는 draft
+-- M-1: 위에서 복원한 G10 트리거가 이관 UPDATE마다 version을 올리고 change_kind/change_reason을 지우지 않도록
+-- 이관 동안 goal_plans의 사용자 트리거만 끄고 끝나면 다시 켠다(version·change_kind·change_reason·리비전 보존).
+alter table public.goal_plans disable trigger user;
+
 with ranked as (
   select id,
          row_number() over (
@@ -125,6 +129,8 @@ update public.goal_plans p
  where p.id = r.id;
 
 update public.goal_plans set status = 'draft' where status = 'inactive';
+
+alter table public.goal_plans enable trigger user;
 
 alter table public.goal_plans drop column if exists ai_reviewed_version;
 alter table public.goal_plans alter column status set default 'active';
