@@ -90,8 +90,7 @@
 	// 시세·지수 배열은 data에 없다(직렬화 CPU). 봉 수만 보고 자리를 고르고, 배열은 ProfileChartBlock이 /chart에서 받는다.
 	let chartRows = $derived(prof.status === 'ok' ? prof.profile.chartRows : 0);
 	let chartVersion = $derived(prof.status === 'ok' ? prof.profile.generated_at : '');
-	let memoOpen = $state(false);
-	// R-4: 수급 단위는 리포트 flow_unit 기준. price_snapshots 수급·단위 없는 리포트는 '단위 정보 없음'
+	let memoOpen = $state(false); // R-4: 수급 단위는 리포트 flow_unit 기준. price_snapshots 수급·단위 없는 리포트는 '단위 정보 없음'
 	let flowFromReport = $derived(!!pp && pp.flows.length > 0);
 	let flowUnit = $derived(flowFromReport ? flowUnitLabel(pp?.flow_unit) : null);
 	let flowUnitText = $derived(flowUnit ? `단위 ${flowUnit}` : '단위 정보 없음');
@@ -188,6 +187,17 @@
 			}
 		];
 	});
+	// §30 P1-2: 관련 기록이 있고 보조 카드 대부분(시세·지표·메모·목표가)이 비어 있으면 관련 기록을 위로/아래로 옮긴다
+	let sparse = $derived(
+		data.instrument.market !== 'KRX' &&
+			relGroups.some((g) => g.items.length > 0) &&
+			[
+				!((pp && chartRows >= 5) || full.series.length >= 5),
+				!(pp && pp.metrics.length),
+				!(pp ? pp.memo || pp.stance || full.memo?.reason : full.memo),
+				full.targets.length === 0
+			].filter(Boolean).length >= 3
+	);
 </script>
 
 <svelte:head><title>{data.instrument.name} · MO_WA</title></svelte:head>
@@ -326,11 +336,13 @@
 		{:else}
 			<a href="#c-price">시세</a><a href="#c-hold">{hold ? '내 보유' : '감시 가격'}</a><a
 				href="#c-rel">관련 기록</a
-			><a href="#c-target">목표가</a><a href="#c-flow">수급</a><a href="#c-metric">지표</a>
+			><a href="#c-target">목표가</a>{#if i.market === 'KRX'}<a href="#c-flow">수급</a>{/if}<a
+				href="#c-metric">지표</a
+			>
 		{/if}
 	</nav>
 
-	<div class="grid">
+	<div class="grid" class:sparse>
 		<div class="col">
 			<div id="c-price" class="m2">
 				<Card title="시세">
@@ -356,17 +368,17 @@
 					{:else if full.seriesError}
 						{@render fail()}
 					{:else if full.series.length === 0}
-						<EmptyState
-							icon="📈"
-							title="시세 기록이 아직 없어요"
-							desc="가격이 기록되면 여기에 추이를 그려요."
-						/>
+						{@render none(
+							ChartLine,
+							'시세 기록이 아직 없어요',
+							'가격이 기록되면 여기에 추이를 그려요.'
+						)}
 					{:else if full.series.length < 5}
-						<EmptyState
-							icon="📈"
-							title="시세 기록이 아직 짧아요"
-							desc="종가가 5일 이상 쌓이면 추이를 그려요. 현재가는 위에 표시돼요."
-						/>
+						{@render none(
+							ChartLine,
+							'시세 기록이 아직 짧아요',
+							'종가가 5일 이상 쌓이면 추이를 그려요. 현재가는 위에 표시돼요.'
+						)}
 					{:else}
 						<!-- 기준선 하나: 보유 = 평균 단가, 미보유 = 감시 가격(DS §7-15 v1.7.5) -->
 						{@const ref = hold
@@ -434,26 +446,31 @@
 					{/if}
 				</div>
 			{/if}
-			<div id="c-flow" class="m8">
-				<Card
-					title="수급"
-					sub={i.market === 'KRX' ? `외국인·기관 순매수 · ${flowUnitText}` : '외국인·기관 순매수'}
-				>
-					{#if full.seriesError}
-						{@render fail('수급 자료를 불러오지 못했어요')}
-					{:else if i.market !== 'KRX'}
-						{@render none(
-							ChartColumn,
-							'미국 종목은 수급 자료가 없어요',
-							'외국인·기관 순매수는 국내 종목만 제공돼요.'
-						)}
-					{:else if pp && pp.flows.length}
-						{@render flowCard(profileFlows(pp.flows), true, flowUnit)}
-					{:else}
-						{@render flowCard(seriesFlows(full.series), false, null)}
-					{/if}
-				</Card>
-			</div>
+			{#if i.market === 'KRX'}
+				<div id="c-flow" class="m8">
+					<Card
+						title="수급"
+						sub={i.market === 'KRX' ? `외국인·기관 순매수 · ${flowUnitText}` : '외국인·기관 순매수'}
+					>
+						{#if full.seriesError}
+							{@render fail('수급 자료를 불러오지 못했어요')}
+						{:else if i.market !== 'KRX'}
+							{@render none(
+								ChartColumn,
+								'미국 종목은 수급 자료가 없어요',
+								'외국인·기관 순매수는 국내 종목만 제공돼요.'
+							)}
+						{:else if pp && pp.flows.length}
+							{@render flowCard(profileFlows(pp.flows), true, flowUnit)}
+						{:else}
+							{@render flowCard(seriesFlows(full.series), false, null)}
+						{/if}
+					</Card>
+				</div>
+			{/if}
+			{#if sparse}
+				{@render relCard()}
+			{/if}
 			{#if pp}
 				<div id="c-research" class="m10">
 					<Card title="증권사 리포트" sub="최근 순">
@@ -642,11 +659,9 @@
 					{/if}
 				</Card>
 			</div>
-			<div id="c-rel" class="m12">
-				<Card title="관련 기록" sub="이 종목이 나온 리포트·일지·브리핑">
-					{@render related()}
-				</Card>
-			</div>
+			{#if !sparse}
+				{@render relCard()}
+			{/if}
 		</div>
 	</div>
 	{#if pp && prof.status === 'ok'}
@@ -662,6 +677,14 @@
 		</div>
 	{/if}
 {/if}
+
+{#snippet relCard()}
+	<div id="c-rel" class="m12">
+		<Card title="관련 기록" sub="이 종목이 나온 리포트·일지·브리핑">
+			{@render related()}
+		</Card>
+	</div>
+{/snippet}
 
 <!-- 보조 카드의 작은 빈 상태(DS §7-15 v1.7.5): 아이콘 + 한 줄 제목 + 한 줄 설명 -->
 {#snippet none(icon: typeof ChartLine, title: string, desc: string)}
@@ -1090,10 +1113,17 @@
 		font-size: var(--text-sm);
 		font-weight: 600;
 	}
+	/* §30 P1-2: 빈 보조 카드 높이 ≤ 96px */
+	:global(.card:has(.mini)) {
+		padding-block: 4px;
+	}
+	:global(.card:has(.mini)) > :global(.card-head) {
+		margin-bottom: 4px;
+	}
 	.mini {
 		display: flex;
 		gap: 10px;
-		padding: 16px 0;
+		padding: 0;
 		color: var(--color-muted);
 	}
 	.mini b {
@@ -1130,6 +1160,7 @@
 			grid-template-columns: 1fr 1fr;
 		}
 	}
+	/* §30 P1-2: 자료가 적은 종목은 관련 기록을 두 열 아래 전체 폭으로(PC·태블릿 왼쪽 열 아래 빈 공간 줄임) */
 	@media (max-width: 639px) {
 		.grid {
 			display: flex;
@@ -1180,6 +1211,13 @@
 		}
 		.m12 {
 			order: 12;
+		}
+		/* §30 P1-2: 모바일에서 자료가 적은 종목은 관련 기록을 보유·시세 다음으로 */
+		.sparse .m12 {
+			order: 3;
+		}
+		.sparse :is(.m3, .m4, .m5, .m6, .m7, .m8, .m9, .m10, .m11) {
+			order: 13;
 		}
 		.qhead {
 			align-items: flex-start;

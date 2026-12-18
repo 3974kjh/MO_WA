@@ -24,6 +24,11 @@ export function vscroll(node: HTMLElement, label: string) {
 			const l = Math.abs(node.scrollLeft);
 			host.toggleAttribute('data-right', sw - cw > 1 && l + cw < sw - 1);
 			host.toggleAttribute('data-left', sw - cw > 1 && l > 1);
+			// §30-R1: 고정 첫 열의 실제 너비를 재서 왼쪽 페이드가 그 오른쪽에서 시작하게
+			const st = getComputedStyle(host).getPropertyValue('--sbx-stick-w').trim()
+				? node.querySelector<HTMLElement>('tbody th')
+				: null;
+			if (st) host.style.setProperty('--sbx-stick-w', st.offsetWidth + 'px');
 			const th = node.querySelector('thead');
 			host.style.setProperty(
 				'--sbx-head',

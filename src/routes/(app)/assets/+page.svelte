@@ -812,7 +812,7 @@
 		white-space: nowrap;
 	}
 	.ft {
-		font-size: 11px;
+		font-size: var(--text-sm);
 		color: var(--color-subtle);
 		overflow: hidden;
 		text-overflow: ellipsis;
@@ -844,7 +844,7 @@
 		grid-column: span 12;
 		min-width: 0;
 	}
-	@media (min-width: 1024px) {
+	@media (min-width: 640px) {
 		.grid > :global(.c-6) {
 			grid-column: span 6;
 		}
@@ -957,18 +957,25 @@
 		white-space: nowrap;
 	}
 	.ph {
-		height: 220px;
+		min-height: 0;
 		display: flex;
 		flex-direction: column;
 		align-items: center;
 		justify-content: center;
 		gap: 4px;
 		text-align: center;
-		padding: 0 16px;
+		padding: 6px 12px;
 		background: var(--color-surface-2);
 		border-radius: var(--radius-sm);
 		color: var(--color-muted);
 		font-size: var(--text-sm);
+	}
+	/* §30 P1-1: 0건 차트 카드 높이 ≤ 120px */
+	:global(.card:has(> .ph)) {
+		padding-block: 8px;
+	}
+	:global(.card:has(> .ph)) > :global(.card-head) {
+		margin-bottom: 8px;
 	}
 	.ph b {
 		color: var(--color-text);

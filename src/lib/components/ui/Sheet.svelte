@@ -99,6 +99,13 @@
 			if (!el.isConnected) return;
 			if (el.contains(document.activeElement)) return;
 			const items = focusableIn(el);
+			// §30-R1: 일지 상세 시트(머리 목차)는 아래쪽 내용 버튼 대신 머리의 제목으로 초기 포커스
+			const head = tocKind === 'panel' ? el.querySelector<HTMLElement>('.sheet-head .title') : null;
+			if (head) {
+				head.focus({ preventScroll: true });
+				if (bodyEl && pin == null) bodyEl.scrollTop = 0;
+				return;
+			}
 			// 손잡이·X·뒤로·스크롤 region 다음의 첫 내용 요소로, 없으면 보이는 닫기 컨트롤(<640 손잡이, ≥640 X)
 			(
 				items.find((n) => !n.matches('.grab, .close, .back, .sheet-body, [role="region"]')) ??
@@ -344,7 +351,10 @@
 					<ChevronLeft size={18} strokeWidth={1.8} aria-hidden="true" />{backLabel}
 				</button>
 			{/if}
-			<h2 id="{uid}-title" class="title">{title}</h2>
+			<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+			<h2 id="{uid}-title" class="title" tabindex={tocKind === 'panel' ? -1 : undefined}>
+				{title}
+			</h2>
 			{#if headEnd}{@render headEnd()}{/if}
 			{#if tocKind === 'panel' && open && view.names.length >= 2 && PanelToc}
 				<PanelToc items={panelItems} active={view.cur} onpick={goToc} contained head />

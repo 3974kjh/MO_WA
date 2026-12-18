@@ -119,7 +119,9 @@ describe('FE-07 변경 요청 렌더', () => {
 		const t = text(container);
 		expect(t).toContain('확인할 요청이 없어요');
 		expect(t).toContain('아직 보유 기록이 없어요');
-		expect(t).toContain('비중을 낼 평가금액이 없어요');
+		// §30 P1-1: 보유 0건이면 자산 비중 카드는 그리지 않는다
+		expect(t).not.toContain('비중을 낼 평가금액이 없어요');
+		expect(container.querySelector('#weights')).toBeNull();
 		expect(t).not.toMatch(/P-04\d\d|295\.04|290\.98|SGOV|NAVER|알파벳|예시|충돌/);
 		expect(container.querySelector('#queue')).not.toBeNull();
 	});
@@ -1550,6 +1552,11 @@ describe('FE-07 변경 요청 렌더', () => {
 });
 
 describe('B5 성과 카드(실현손익·코스피 비교)', () => {
+	// §30 P1-1: 보유 0건이면 성과 열기 버튼 대신 한 줄 빈 상태 → 토글 동작은 보유가 있는 데이터로 확인
+	const withPerfRows = {
+		...base,
+		portfolio: { ...base.portfolio, rows: [makeRow({ id: 'pf1', name: '보유종목', qty: 3 })] }
+	};
 	const perfCalls = () =>
 		fetchSpy.mock.calls.filter((c) =>
 			String((c as [string])[0]).startsWith('/portfolio/performance')
@@ -1576,7 +1583,7 @@ describe('B5 성과 카드(실현손익·코스피 비교)', () => {
 					})
 				)
 		);
-		const { container } = render(Page, { data: base as never });
+		const { container } = render(Page, { data: withPerfRows as never });
 		const toggle = container.querySelector('[data-testid="perf-toggle"]') as HTMLButtonElement;
 		expect(toggle.getAttribute('aria-expanded')).toBe('false');
 		expect(container.querySelector('#perf-body .perf-inner')?.hasAttribute('inert')).toBe(true);
@@ -1598,5 +1605,15 @@ describe('B5 성과 카드(실현손익·코스피 비교)', () => {
 		flushSync();
 		await new Promise((r) => setTimeout(r, 30));
 		expect(perfCalls()).toHaveLength(1);
+	});
+});
+
+describe('§30 P1-1 보유 0건 성과 카드', () => {
+	it('기록이 없으면 비교 열기 버튼 대신 한 줄 빈 상태', () => {
+		const { container } = render(Page, { data: base as never });
+		expect(container.querySelector('[data-testid="perf-toggle"]')).toBeNull();
+		expect(container.querySelector('[data-testid="perf-empty"]')?.textContent).toContain(
+			'아직 성과를 낼 기록이 없어요'
+		);
 	});
 });

@@ -708,6 +708,16 @@
 		width: max-content;
 		max-width: none;
 	}
+	/* §30-R1: 머리 목차 버튼 왼쪽 진행 링이 버튼 테두리에 붙어 보이지 않게 안쪽 여백 */
+	.rtoc.contained.in-head .pill {
+		padding-left: 9px;
+	}
+	.rtoc.contained.in-head .toc-prog {
+		width: 24px;
+		height: 24px;
+		-webkit-mask: radial-gradient(circle, transparent 8px, #000 8.5px);
+		mask: radial-gradient(circle, transparent 8px, #000 8.5px);
+	}
 	.rtoc.contained.in-head .panel {
 		position: absolute;
 		top: calc(100% + 6px);

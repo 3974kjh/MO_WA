@@ -544,6 +544,10 @@
 		tbody tr:nth-child(odd) {
 			border-right: 1px solid var(--color-line);
 		}
+		/* §30 P1-3: 768에서 항목이 하나뿐이면 목록 폭 전체 */
+		tbody:has(> tr:only-child) {
+			grid-template-columns: 1fr;
+		}
 		td {
 			grid-column: 1 / -1;
 			display: flex;

@@ -62,13 +62,13 @@
 		flex-direction: column;
 		align-items: center;
 		text-align: center;
-		gap: 8px;
-		padding: 36px 20px;
+		gap: 6px;
+		padding: 8px 16px;
 		color: var(--color-muted);
 	}
 	.ico {
-		width: 44px;
-		height: 44px;
+		width: 32px;
+		height: 32px;
 		border-radius: 50%;
 		background: var(--color-surface-2);
 		display: grid;

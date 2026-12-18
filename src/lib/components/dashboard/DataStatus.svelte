@@ -149,9 +149,10 @@
 		background: var(--color-surface-2);
 	}
 	.ds-bar {
-		align-self: stretch;
-		width: 3px;
-		margin: 8px 0 8px 10px;
+		align-self: center;
+		width: 6px;
+		height: 6px;
+		margin: 0 0 0 14px;
 		border-radius: var(--radius-full);
 		background: var(--color-line-strong);
 		transition: background var(--mw-dur-2, 0.2s) var(--mw-ease-out, ease-out);

@@ -318,8 +318,11 @@
 				</p>
 			{/if}
 		{/if}
-		<a class="btn-primary-m go btn preset-filled-brand" href="{resolve('/portfolio')}#queue"
-			>확인하러 가기</a
+		{#if pendingCount}
+			<a class="btn-primary-m go btn preset-filled-brand" href="{resolve('/portfolio')}#queue"
+				>확인하러 가기</a
+			>
+		{/if}
 		>
 	</Card>
 
@@ -403,54 +406,54 @@
 		{/if}
 	</Card>
 
-	<!-- 보유 요약 타일 -->
-	<div class="c-12 t-6 tiles-wrap wide-4">
-		{#if data.valuationError}
-			<Card><ErrorState desc="잠시 후 다시 시도해 주세요." /></Card>
-		{:else if held.length === 0}
-			<Card><EmptyState icon="💼" title="아직 보유 종목이 없어요" /></Card>
-		{:else}
-			<div class="tiles" data-testid="home-tiles">
-				<MetricTile
-					label="총 평가금액"
-					foot={summary.unpriced > 0
-						? `평가금액 없는 ${summary.unpriced}종목 제외`
-						: '평가금액 기준'}
-					href={resolve('/portfolio')}
-				>
-					{#snippet value()}
-						{#if summary.totalKrw != null}<Money value={summary.totalKrw} />{:else}—{/if}
-					{/snippet}
-				</MetricTile>
-				<MetricTile
-					label="평가손익"
-					delta={summary.pnlPct ?? undefined}
-					deltaDigits={1}
-					foot={summary.pnlCount < held.length
-						? `평균 단가·가격 있는 ${summary.pnlCount}종목 기준`
-						: '수익률'}
-				>
-					{#snippet value()}
-						{#if summary.pnlKrw != null}<Money
-								value={summary.pnlKrw}
-								plus
-								tone="sign"
-							/>{:else}—{/if}
-					{/snippet}
-				</MetricTile>
-				<MetricTile
-					label="달러 자산 비중"
-					value={summary.usdSharePct != null ? pct1(summary.usdSharePct) : '—'}
-					foot={fxFoot(data.valuation?.usdkrw, data.valuation?.usdkrwAsOf)}
-				/>
-				<MetricTile
-					label="보유 종목"
-					value="{held.length}종목"
-					foot={summary.unpriced > 0 ? `가격 없음 ${summary.unpriced}` : '가격 모두 있음'}
-				/>
-			</div>
-		{/if}
-	</div>
+	<!-- 보유 요약 타일 (§30 P1-1: 보유 0건이면 빈 카드 대신 '보유 종목' 카드만) -->
+	{#if data.valuationError || held.length > 0}
+		<div class="c-12 t-6 tiles-wrap wide-4">
+			{#if data.valuationError}
+				<Card><ErrorState desc="잠시 후 다시 시도해 주세요." /></Card>
+			{:else}
+				<div class="tiles" data-testid="home-tiles">
+					<MetricTile
+						label="총 평가금액"
+						foot={summary.unpriced > 0
+							? `평가금액 없는 ${summary.unpriced}종목 제외`
+							: '평가금액 기준'}
+						href={resolve('/portfolio')}
+					>
+						{#snippet value()}
+							{#if summary.totalKrw != null}<Money value={summary.totalKrw} />{:else}—{/if}
+						{/snippet}
+					</MetricTile>
+					<MetricTile
+						label="평가손익"
+						delta={summary.pnlPct ?? undefined}
+						deltaDigits={1}
+						foot={summary.pnlCount < held.length
+							? `평균 단가·가격 있는 ${summary.pnlCount}종목 기준`
+							: '수익률'}
+					>
+						{#snippet value()}
+							{#if summary.pnlKrw != null}<Money
+									value={summary.pnlKrw}
+									plus
+									tone="sign"
+								/>{:else}—{/if}
+						{/snippet}
+					</MetricTile>
+					<MetricTile
+						label="달러 자산 비중"
+						value={summary.usdSharePct != null ? pct1(summary.usdSharePct) : '—'}
+						foot={fxFoot(data.valuation?.usdkrw, data.valuation?.usdkrwAsOf)}
+					/>
+					<MetricTile
+						label="보유 종목"
+						value="{held.length}종목"
+						foot={summary.unpriced > 0 ? `가격 없음 ${summary.unpriced}` : '가격 모두 있음'}
+					/>
+				</div>
+			{/if}
+		</div>
+	{/if}
 
 	<!-- t500 전체 자산 추이: 기록한 날의 총 평가금액만(빈 날 채우지 않음) -->
 	<Card class="c-12 wide-8" title="전체 자산 추이" sub="기록한 날의 총 평가금액">
@@ -545,7 +548,7 @@
 	</Card>
 
 	<Card
-		class="c-7 t-12 wide-4"
+		class="c-7 t-12 wide-4 watch"
 		flush
 		title="관심 종목 감시 가격"
 		sub="감시 가격까지 남은 폭 · 0~20%"
@@ -610,63 +613,64 @@
 		</p>
 	</Card>
 
-	<Card class="c-5 t-12 wide-4" flush title="최근 브리핑">
-		{#snippet aside()}<a class="text-link" href={resolve('/briefings')}>더 보기</a>{/snippet}
-		{#if !bb}
-			<div class="pad stream-slot recent-slot" data-testid="home-recent-pending">
-				<LoadingShimmer lines={5} label="최근 브리핑 불러오는 중" />
-			</div>
-		{:else if bb.briefingsError}
-			<div class="pad stream-slot recent-slot" data-testid="home-recent-failed">
-				<BlockFail message="최근 브리핑을 불러오지 못했어요." onretry={retryBriefings} />
-			</div>
-		{:else if recentBriefings.length === 0}
-			<div class="pad"><EmptyState title="아직 브리핑이 없어요" /></div>
-		{:else}
-			<ul class="list" data-testid="home-recent">
-				{#each recentBriefings as b (b.id)}
-					{@const path = briefingDetailPath(b)}
-					{@const d = dateParts(b.report_date)}
-					{@const hl = headlineText(b.headline, b.summary)}
-					{@const weekly = b.kind === WEEKLY_REPORT_KIND}
-					{@const period = weekly ? formatBriefingPeriod(b.period_start, b.period_end) : null}
-					{#snippet row()}
-						<span class="date-col num">
-							{#if d}<b>{d.day}</b><span>{d.month}월 {d.weekday}</span>{:else}{b.report_date}{/if}
-						</span>
-						<span class="grow">
-							{#if weekly}
-								<span class="kind-row"
-									><Badge>주간</Badge>{#if period}<span class="period num">{period}</span
-										>{/if}</span
+	<!-- §30 P1-1: 브리핑 0건이면 '오늘 요약'의 빈 상태만 두고 이 카드는 그리지 않음 -->
+	{#if !bb || bb.briefingsError || recentBriefings.length > 0}
+		<Card class="c-5 t-12 wide-4" flush title="최근 브리핑">
+			{#snippet aside()}<a class="text-link" href={resolve('/briefings')}>더 보기</a>{/snippet}
+			{#if !bb}
+				<div class="pad stream-slot recent-slot" data-testid="home-recent-pending">
+					<LoadingShimmer lines={5} label="최근 브리핑 불러오는 중" />
+				</div>
+			{:else if bb.briefingsError}
+				<div class="pad stream-slot recent-slot" data-testid="home-recent-failed">
+					<BlockFail message="최근 브리핑을 불러오지 못했어요." onretry={retryBriefings} />
+				</div>
+			{:else}
+				<ul class="list" data-testid="home-recent">
+					{#each recentBriefings as b (b.id)}
+						{@const path = briefingDetailPath(b)}
+						{@const d = dateParts(b.report_date)}
+						{@const hl = headlineText(b.headline, b.summary)}
+						{@const weekly = b.kind === WEEKLY_REPORT_KIND}
+						{@const period = weekly ? formatBriefingPeriod(b.period_start, b.period_end) : null}
+						{#snippet row()}
+							<span class="date-col num">
+								{#if d}<b>{d.day}</b><span>{d.month}월 {d.weekday}</span>{:else}{b.report_date}{/if}
+							</span>
+							<span class="grow">
+								{#if weekly}
+									<span class="kind-row"
+										><Badge>주간</Badge>{#if period}<span class="period num">{period}</span
+											>{/if}</span
+									>
+								{/if}
+								{#if hl.source === 'summary'}<span class="from-summary">요약에서 발췌</span>{/if}
+								<span
+									class="r-head"
+									class:excerpt={hl.source === 'summary'}
+									class:missing={hl.source === 'none'}
+									data-source={hl.source}>{hl.text}</span
 								>
+								{#if b.tags.length}
+									<span class="tags"
+										>{#each uniqueValues(b.tags) as tag (tag)}<Tag>{tag}</Tag>{/each}</span
+									>
+								{/if}
+							</span>
+							{#if b.kospi_change_pct != null}<Delta value={b.kospi_change_pct} />{/if}
+						{/snippet}
+						<li>
+							{#if path}
+								<a class="r-item" href={resolve(path)}>{@render row()}</a>
+							{:else}
+								<div class="r-item">{@render row()}</div>
 							{/if}
-							{#if hl.source === 'summary'}<span class="from-summary">요약에서 발췌</span>{/if}
-							<span
-								class="r-head"
-								class:excerpt={hl.source === 'summary'}
-								class:missing={hl.source === 'none'}
-								data-source={hl.source}>{hl.text}</span
-							>
-							{#if b.tags.length}
-								<span class="tags"
-									>{#each uniqueValues(b.tags) as tag (tag)}<Tag>{tag}</Tag>{/each}</span
-								>
-							{/if}
-						</span>
-						{#if b.kospi_change_pct != null}<Delta value={b.kospi_change_pct} />{/if}
-					{/snippet}
-					<li>
-						{#if path}
-							<a class="r-item" href={resolve(path)}>{@render row()}</a>
-						{:else}
-							<div class="r-item">{@render row()}</div>
-						{/if}
-					</li>
-				{/each}
-			</ul>
-		{/if}
-	</Card>
+						</li>
+					{/each}
+				</ul>
+			{/if}
+		</Card>
+	{/if}
 
 	<Card class="c-12 wide-8" flush title="보유 종목">
 		{#snippet aside()}<a class="text-link" href={resolve('/portfolio')}>포트폴리오 전체</a
@@ -764,7 +768,7 @@
 		justify-content: center;
 		gap: 6px;
 		text-align: center;
-		padding: 24px 16px;
+		padding: 16px;
 		border-radius: var(--radius-sm);
 		background: var(--color-surface-2);
 		font-size: var(--text-sm);
@@ -815,6 +819,12 @@
 		}
 		.dash > :global(.c-12) {
 			grid-column: span 12;
+		}
+	}
+	/* §30 P1-1: PC에서 감시 가격 카드는 옆 카드 높이에 맞춰 늘어나지 않고 내용 높이만 */
+	@media (min-width: 1024px) {
+		.dash > :global(.watch) {
+			align-self: start;
 		}
 	}
 	/* t508 넓은 PC(≥1600): 3열 — 타일 2×2 + 자산 추이, 비중·코스피·감시 가격, 최근 브리핑 + 보유 종목 */
@@ -1254,6 +1264,15 @@
 	}
 	.text-link {
 		font-size: var(--text-sm);
+		/* §30 P1-5: 눌리는 영역 높이 ≥ 40px */
+		position: relative;
+		display: inline-flex;
+		align-items: center;
+	}
+	.text-link::after {
+		content: '';
+		position: absolute;
+		inset: -8px -6px;
 	}
 	.r-item {
 		display: flex;

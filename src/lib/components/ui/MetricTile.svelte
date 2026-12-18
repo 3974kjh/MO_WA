@@ -107,7 +107,7 @@
 	}
 	.tile-foot {
 		margin-top: 8px;
-		font-size: var(--text-xs);
+		font-size: var(--text-sm);
 		color: var(--color-subtle);
 		display: flex;
 		justify-content: space-between;

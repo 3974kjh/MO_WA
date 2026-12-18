@@ -220,8 +220,10 @@ describe('FE-05 포트폴리오 표', () => {
 		const { container } = render(Page, { data: base as never });
 		const t = text(container);
 		expect(t).toContain('아직 보유 기록이 없어요');
-		expect(t).toContain('비중을 낼 평가금액이 없어요');
-		expect(t).toContain('수익률을 낼 보유 종목이 없어요');
+		// §30 P1-1: 보유 0건이면 자산 비중·종목별 수익률 카드는 그리지 않는다
+		expect(t).not.toContain('비중을 낼 평가금액이 없어요');
+		expect(t).not.toContain('수익률을 낼 보유 종목이 없어요');
+		expect(container.querySelector('#weights')).toBeNull();
 	});
 
 	it('기록 수정 버튼은 보유 기록(holdings) 행에만', async () => {

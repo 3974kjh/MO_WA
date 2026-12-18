@@ -746,71 +746,81 @@
 			<p class="foot-note" data-testid="g4-notice">{G4_NOTICE}</p>
 		</Card>
 
-		<Card class="c-5" title="자산 비중" sub="평가금액 기준">
-			<div id="weights" class="mw-anchor"></div>
-			{#if data.positionsError || data.valuationError}
-				<ErrorState desc="잠시 후 다시 시도해 주세요." />
-			{:else if weights.length === 0}
-				<EmptyState icon="◔" title="비중을 낼 평가금액이 없어요" />
-			{:else}
-				<LazyChart
-					kind="treemap"
-					load={loadTm}
-					height={200}
-					props={{
-						items: weights,
-						ariaLabel: '보유 종목 비중',
-						total: summary.totalKrw ?? undefined,
-						sub: '총 평가금액',
-						valueKind: 'KRW'
-					}}
-				/>
-				<dl class="kv">
-					<dt>달러 자산</dt>
-					<dd class="num">{summary.usdSharePct != null ? pct1(summary.usdSharePct) : '—'}</dd>
-				</dl>
-			{/if}
-		</Card>
+		<!-- §30 P1-1: 보유 기록이 0건이면 비중·수익률 카드는 그리지 않음 -->
+		{#if data.positionsError || data.portfolioError || rows.length > 0}
+			<Card class="c-5" title="자산 비중" sub="평가금액 기준">
+				<div id="weights" class="mw-anchor"></div>
+				{#if data.positionsError || data.valuationError}
+					<ErrorState desc="잠시 후 다시 시도해 주세요." />
+				{:else if weights.length === 0}
+					<EmptyState icon="◔" title="비중을 낼 평가금액이 없어요" />
+				{:else}
+					<LazyChart
+						kind="treemap"
+						load={loadTm}
+						height={200}
+						props={{
+							items: weights,
+							ariaLabel: '보유 종목 비중',
+							total: summary.totalKrw ?? undefined,
+							sub: '총 평가금액',
+							valueKind: 'KRW'
+						}}
+					/>
+					<dl class="kv">
+						<dt>달러 자산</dt>
+						<dd class="num">{summary.usdSharePct != null ? pct1(summary.usdSharePct) : '—'}</dd>
+					</dl>
+				{/if}
+			</Card>
 
-		<Card class="c-7" title="종목별 수익률" sub="평균 단가 대비 %">
-			{#if data.positionsError || data.portfolioError}
-				<ErrorState desc="잠시 후 다시 시도해 주세요." />
-			{:else if bars.length === 0}
-				<EmptyState icon="📊" title="수익률을 낼 보유 종목이 없어요" />
-			{:else}
-				<LazyChart
-					load={loadBar}
-					height={200}
-					props={{ items: bars, ariaLabel: '종목별 평균 단가 대비 수익률', digits: 1 }}
-				/>
-			{/if}
-		</Card>
+			<Card class="c-7" title="종목별 수익률" sub="평균 단가 대비 %">
+				{#if data.positionsError || data.portfolioError}
+					<ErrorState desc="잠시 후 다시 시도해 주세요." />
+				{:else if bars.length === 0}
+					<EmptyState icon="📊" title="수익률을 낼 보유 종목이 없어요" />
+				{:else}
+					<LazyChart
+						load={loadBar}
+						height={200}
+						props={{ items: bars, ariaLabel: '종목별 평균 단가 대비 수익률', digits: 1 }}
+					/>
+				{/if}
+			</Card>
+		{/if}
 
 		<Card class="c-12" title="성과" sub="매도 일지 기준 실현손익 · 내 수익률과 코스피 비교">
-			<button
-				type="button"
-				class="perf-toggle"
-				aria-expanded={perfOpen}
-				aria-controls="perf-body"
-				data-testid="perf-toggle"
-				onclick={togglePerf}
-			>
-				<span>{perfOpen ? '접기' : '실현손익·코스피 비교 보기'}</span>
-				<svg
-					class="perf-chev"
-					class:open={perfOpen}
-					viewBox="0 0 16 16"
-					width="14"
-					height="14"
-					aria-hidden="true"
-					><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" /></svg
+			{#if !data.positionsError && !data.portfolioError && rows.length === 0}
+				<!-- §30 P1-1: 기록이 없으면 비교 열기 대신 한 줄 빈 상태 -->
+				<p class="perf-none" data-testid="perf-empty">아직 성과를 낼 기록이 없어요</p>
+			{:else}
+				<button
+					type="button"
+					class="perf-toggle"
+					aria-expanded={perfOpen}
+					aria-controls="perf-body"
+					data-testid="perf-toggle"
+					onclick={togglePerf}
 				>
-			</button>
-			<div id="perf-body" class="perf-body" class:open={perfOpen}>
-				<div class="perf-inner" inert={!perfOpen}>
-					{#if perfSeen}<div class="perf-pad"><LazyChart load={loadPerf} height={260} /></div>{/if}
+					<span>{perfOpen ? '접기' : '실현손익·코스피 비교 보기'}</span>
+					<svg
+						class="perf-chev"
+						class:open={perfOpen}
+						viewBox="0 0 16 16"
+						width="14"
+						height="14"
+						aria-hidden="true"
+						><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" /></svg
+					>
+				</button>
+				<div id="perf-body" class="perf-body" class:open={perfOpen}>
+					<div class="perf-inner" inert={!perfOpen}>
+						{#if perfSeen}<div class="perf-pad">
+								<LazyChart load={loadPerf} height={260} />
+							</div>{/if}
+					</div>
 				</div>
-			</div>
+			{/if}
 		</Card>
 
 		<section class="c-12 queue" id="queue" aria-labelledby="queue-title">
@@ -1356,6 +1366,11 @@
 	.perf-inner {
 		overflow: hidden;
 		min-height: 0;
+	}
+	.perf-none {
+		margin: 0;
+		font-size: var(--text-sm);
+		color: var(--color-muted);
 	}
 	.perf-pad {
 		padding-top: 14px;
