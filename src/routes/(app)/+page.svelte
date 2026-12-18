@@ -140,6 +140,11 @@
 	let queueIncludesHold = $derived(
 		qb != null && pendingCount != null && qb.queue.total > pendingCount
 	);
+	// 사용자 확정(2026-12-18): 확인할 요청이 0건이면 '확인 대기' 카드를 숨긴다.
+	// 목록이 오기 전엔 첫 응답 건수(0건)로 판단하고, 조회 실패(다시 시도)·일부 실패 안내가 있으면 보여 준다.
+	let showQueue = $derived(
+		qb ? Boolean(qb.queueError || qb.queueNote) || qb.queue.items.length > 0 : queueRows > 0
+	);
 	let moreLabel = $derived(
 		qb
 			? `외 ${qb.queue.total - qb.queue.items.length}건${queueIncludesHold ? '(보류 포함)' : ''} · 전체 보기`
@@ -252,79 +257,76 @@
 {/if}
 
 <div class="dash" data-testid="home-dashboard">
-	<!-- 모바일 1순위: 확인 대기 (DOM 순서 먼저) -->
-	<Card class="c-4 queue" title="확인 대기">
-		{#snippet aside()}
-			{#if pendingCount}<Pill count={pendingCount} />{/if}
-		{/snippet}
-		<p class="hint">봇이 보낸 변경 요청은 <b>내가 반영해야</b> 보유 기록에 적용돼요.</p>
-		{#if !qb && queueRows === 0}
-			<EmptyState icon="✓" title="확인할 요청이 없어요" />
-		{:else if !qb}
-			<ul
-				class="list"
-				role="status"
-				aria-label="확인 대기 불러오는 중"
-				data-testid="home-queue-pending"
-				data-rows={queueRows}
-			>
-				{@render queueSkelRows(queueRows)}
-			</ul>
-			{#if queueTotal != null && queueTotal > HOME_QUEUE_SHOWN}
-				<p class="more-note" aria-hidden="true"><span class="more-link">&nbsp;</span></p>
-			{/if}
-		{:else if qb.queueError}
-			<!-- 실패해도 같은 행 수의 스켈레톤 높이를 지킨다(보이지 않는 행 위에 안내를 겹친다) -->
-			<div class="q-fail" data-testid="home-queue-failed">
-				<ul class="list q-sizer" aria-hidden="true">
-					{@render queueSkelRows(Math.max(queueRows, 1))}
+	<!-- 모바일 1순위: 확인 대기 (DOM 순서 먼저) — 요청 0건이면 카드 자체를 숨긴다 -->
+	{#if showQueue}
+		<Card class="c-4 queue" title="확인 대기">
+			{#snippet aside()}
+				{#if pendingCount}<Pill count={pendingCount} />{/if}
+			{/snippet}
+			<p class="hint">봇이 보낸 변경 요청은 <b>내가 반영해야</b> 보유 기록에 적용돼요.</p>
+			{#if !qb}
+				<ul
+					class="list"
+					role="status"
+					aria-label="확인 대기 불러오는 중"
+					data-testid="home-queue-pending"
+					data-rows={queueRows}
+				>
+					{@render queueSkelRows(queueRows)}
 				</ul>
-				<BlockFail message="확인 대기를 불러오지 못했어요." onretry={retryQueue} />
-			</div>
-		{:else if qb.queue.items.length === 0 && !qb.queueNote}
-			<EmptyState icon="✓" title="확인할 요청이 없어요" />
-		{:else}
-			{#if qb.queueNote}
-				<p class="queue-note" role="status" data-testid="home-queue-note">{qb.queueNote}</p>
+				{#if queueTotal != null && queueTotal > HOME_QUEUE_SHOWN}
+					<p class="more-note" aria-hidden="true"><span class="more-link">&nbsp;</span></p>
+				{/if}
+			{:else if qb.queueError}
+				<!-- 실패해도 같은 행 수의 스켈레톤 높이를 지킨다(보이지 않는 행 위에 안내를 겹친다) -->
+				<div class="q-fail" data-testid="home-queue-failed">
+					<ul class="list q-sizer" aria-hidden="true">
+						{@render queueSkelRows(Math.max(queueRows, 1))}
+					</ul>
+					<BlockFail message="확인 대기를 불러오지 못했어요." onretry={retryQueue} />
+				</div>
+			{:else}
+				{#if qb.queueNote}
+					<p class="queue-note" role="status" data-testid="home-queue-note">{qb.queueNote}</p>
+				{/if}
+				{#if qb.queue.items.length}
+					<ul class="list" data-testid="home-queue">
+						{#each qb.queue.items as q (`${q.kind}:${q.id}`)}
+							<li data-kind={q.kind}>
+								<a class="q-item" href="{resolve('/portfolio')}#queue">
+									<span class="grow">
+										<b>{q.kind === 'principle' ? principleLabel(q) : positionLabel(q)}</b>
+										<span class="mw-sub">{changeTypeLabel(q.change_type)}</span>
+										{#if q.changes.length}
+											<span class="mw-sub num"
+												>{q.changes.map((c) => changeText(c, q.currency)).join(' · ')}</span
+											>
+										{:else}
+											<!-- 행 높이를 스켈레톤(제목 + 보조 2줄)과 같게: 보조 줄이 하나뿐이면 빈 줄을 둔다 -->
+											<span class="mw-sub q-filler" aria-hidden="true">가</span>
+										{/if}
+									</span>
+									<StatusBadge status={q.status} />
+								</a>
+							</li>
+						{/each}
+					</ul>
+				{/if}
+				{#if qb.queue.total > qb.queue.items.length}
+					<p class="more-note">
+						<a class="more-link" href="{resolve('/portfolio')}#queue" data-testid="home-queue-more"
+							>{moreLabel}<Icon icon={ArrowRight} size={16} /></a
+						>
+					</p>
+				{/if}
 			{/if}
-			{#if qb.queue.items.length}
-				<ul class="list" data-testid="home-queue">
-					{#each qb.queue.items as q (`${q.kind}:${q.id}`)}
-						<li data-kind={q.kind}>
-							<a class="q-item" href="{resolve('/portfolio')}#queue">
-								<span class="grow">
-									<b>{q.kind === 'principle' ? principleLabel(q) : positionLabel(q)}</b>
-									<span class="mw-sub">{changeTypeLabel(q.change_type)}</span>
-									{#if q.changes.length}
-										<span class="mw-sub num"
-											>{q.changes.map((c) => changeText(c, q.currency)).join(' · ')}</span
-										>
-									{:else}
-										<!-- 행 높이를 스켈레톤(제목 + 보조 2줄)과 같게: 보조 줄이 하나뿐이면 빈 줄을 둔다 -->
-										<span class="mw-sub q-filler" aria-hidden="true">가</span>
-									{/if}
-								</span>
-								<StatusBadge status={q.status} />
-							</a>
-						</li>
-					{/each}
-				</ul>
+			{#if pendingCount}
+				<a class="btn-primary-m go btn preset-filled-brand" href="{resolve('/portfolio')}#queue"
+					>확인하러 가기</a
+				>
 			{/if}
-			{#if qb.queue.total > qb.queue.items.length}
-				<p class="more-note">
-					<a class="more-link" href="{resolve('/portfolio')}#queue" data-testid="home-queue-more"
-						>{moreLabel}<Icon icon={ArrowRight} size={16} /></a
-					>
-				</p>
-			{/if}
-		{/if}
-		{#if pendingCount}
-			<a class="btn-primary-m go btn preset-filled-brand" href="{resolve('/portfolio')}#queue"
-				>확인하러 가기</a
-			>
-		{/if}
-		>
-	</Card>
+		</Card>
+	{/if}
 
 	<!-- 오늘 요약(최근 일간 브리핑 + 지수·환율) -->
 	<Card class="c-8 t-12 summary" title="오늘 요약">
@@ -819,6 +821,12 @@
 		}
 		.dash > :global(.c-12) {
 			grid-column: span 12;
+		}
+	}
+	/* 확인 대기(c-4)가 숨겨지면 오늘 요약(c-8)이 PC·태블릿에서 전체 너비를 쓴다 */
+	@media (min-width: 640px) {
+		.dash:not(:has(> :global(.queue))) > :global(.summary) {
+			grid-column: 1 / -1;
 		}
 	}
 	/* §30 P1-1: PC에서 감시 가격 카드는 옆 카드 높이에 맞춰 늘어나지 않고 내용 높이만 */

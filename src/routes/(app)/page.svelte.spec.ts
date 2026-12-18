@@ -22,6 +22,8 @@ const empty = {
 };
 
 const text = (c: Element) => c.textContent ?? '';
+/** 홈 '확인 대기' 카드(없으면 null) */
+const queueCard = (c: Element) => c.querySelector('[data-testid="home-dashboard"] > .queue');
 
 /**
  * 확인 대기·최근 브리핑·코스피 추이는 서버에서 스트리밍 블록(queueBlock·briefingsBlock·seriesBlock)으로 온다.
@@ -57,8 +59,10 @@ describe('홈 대시보드 렌더 (FE-03)', () => {
 		const t = text(container);
 		expect(container.querySelector('[data-testid="home-dashboard"]')).not.toBeNull();
 		expect(container.querySelector('[data-testid="mo-wa-authenticated-landing"]')).toBeNull();
+		// 사용자 확정(2026-12-18): 확인할 요청이 0건이면 '확인 대기' 카드는 숨긴다
+		expect(queueCard(container)).toBeNull();
+		expect(t).not.toContain('확인할 요청이 없어요');
 		for (const msg of [
-			'확인할 요청이 없어요',
 			'아직 브리핑이 없어요',
 			'아직 보유 종목이 없어요',
 			'비중을 낼 평가금액이 없어요',
@@ -624,11 +628,49 @@ describe('홈 확인 대기: 투자 원칙 개정 요청 + 일부 실패 (FE-07 
 		expect(pill(container)).toBeNull();
 	});
 
-	it('둘 다 0건이면 빈 상태, 건수 pill 없음', async () => {
+	it('둘 다 0건이면 확인 대기 카드를 숨긴다, 건수 pill 없음', async () => {
 		const { container } = renderHome({ data: empty as never });
-		expect(text(container)).toContain('확인할 요청이 없어요');
+		expect(queueCard(container)).toBeNull();
+		expect(text(container)).not.toContain('확인 대기');
+		expect(text(container)).not.toContain('확인할 요청이 없어요');
 		expect(pill(container)).toBeNull();
 		expect(container.querySelector('[data-testid="home-queue-note"]')).toBeNull();
+	});
+
+	it('요청이 1건 이상이거나 일부 실패 안내·조회 실패면 확인 대기 카드를 보이고, 모바일 DOM 순서는 확인 대기 → 오늘 요약', async () => {
+		const item = {
+			kind: 'position',
+			id: 'q1',
+			status: 'pending',
+			change_type: 'set_qty_avg',
+			name: '테스트종목',
+			ticker: '000001',
+			clause_ref: null,
+			currency: 'KRW',
+			changes: [{ field: 'qty', from: 1, to: 2 }],
+			created_at: '2026-11-20T00:00:00Z'
+		};
+		const cases = [
+			{ ...empty, queue: { items: [item], total: 1, pendingCount: 1 } },
+			{ ...empty, queueNote: '보유 기록 변경 요청을 불러오지 못했어요.' },
+			{ ...empty, queueError: '정보를 불러오지 못했어요.' }
+		];
+		for (const data of cases) {
+			const { container, unmount } = renderHome({ data: data as never });
+			const card = queueCard(container);
+			expect(card).not.toBeNull();
+			expect(text(card!)).toContain('확인 대기');
+			// 카드 바로 뒤 텍스트 노드에 홀로 남은 '>'가 없다
+			const dash = container.querySelector('[data-testid="home-dashboard"]')!;
+			for (const n of [...dash.childNodes]) {
+				if (n.nodeType === Node.TEXT_NODE) expect(n.textContent?.trim()).not.toBe('>');
+			}
+			const summary = dash.querySelector('.summary')!;
+			expect(
+				card!.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING
+			).toBeTruthy();
+			unmount();
+		}
 	});
 	it('같은 태그가 두 번 든 브리핑도 화면이 멈추지 않고 태그는 한 번씩(값-키 each)', () => {
 		const { container } = renderHome({
@@ -710,7 +752,9 @@ describe('홈 스트리밍 블록: 도착 전 스켈레톤 → 채움, 실패는
 		await tick();
 		await tick();
 		expect(container.querySelector('[data-testid$="-pending"]')).toBeNull();
-		expect(text(container)).toContain('확인할 요청이 없어요');
+		// 도착한 목록이 0건이면 확인 대기 카드는 사라진다
+		expect(queueCard(container)).toBeNull();
+		expect(text(container)).not.toContain('확인할 요청이 없어요');
 		expect(text(container)).toContain('아직 브리핑이 없어요');
 		expect(text(container)).toContain('추이를 그릴 기록이 아직 부족해요');
 	});
@@ -763,7 +807,7 @@ describe('홈 확인 대기 스켈레톤 = 첫 응답 건수, 카드별 [다시 
 		vi.unstubAllGlobals();
 	});
 
-	it('스켈레톤 행 수 = min(건수, 3), 건수 모르면 3행, 0건이면 처음부터 빈 상태', async () => {
+	it('스켈레톤 행 수 = min(건수, 3), 건수 모르면 3행, 0건이면 처음부터 카드 숨김', async () => {
 		for (const [total, rows] of [
 			[1, 1],
 			[2, 2],
@@ -783,7 +827,8 @@ describe('홈 확인 대기 스켈레톤 = 첫 응답 건수, 카드별 [다시 
 		});
 		await tick();
 		expect(container.querySelector('[data-testid="home-queue-pending"]')).toBeNull();
-		expect(text(container)).toContain('확인할 요청이 없어요');
+		expect(queueCard(container)).toBeNull();
+		expect(text(container)).not.toContain('확인할 요청이 없어요');
 	});
 
 	it('스켈레톤 한 행 높이 = 실제 행(제목 + 보조 2줄), 3건 넘으면 외 n건 줄도 미리 잡는다', async () => {
