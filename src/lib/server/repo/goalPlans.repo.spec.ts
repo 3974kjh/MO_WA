@@ -47,8 +47,8 @@ describe('getActiveGoalPlan', () => {
 		expect(q.method).toBe('GET');
 		expect(q.path).toBe('/rest/v1/goal_plans');
 		expect(q.params.get('owner_id')).toBe('eq.' + OWNER);
-		expect(q.params.get('status')).toBe('eq.active');
-		expect(q.params.get('limit')).toBe('1');
+		expect(q.params.get('status')).toBe('neq.archived');
+		expect(q.params.get('limit')).toBe('50');
 		expect(q.params.get('select')).not.toContain('last_result');
 	});
 	it('없으면 null, 표가 없으면 missing(오류 아님), 다른 오류는 error', async () => {
@@ -89,7 +89,7 @@ describe('saveGoalPlan', () => {
 		expect(q.method).toBe('PATCH');
 		expect(q.params.get('id')).toBe('eq.' + PID);
 		expect(q.params.get('version')).toBe('eq.3');
-		expect(q.params.get('status')).toBe('eq.active');
+		expect(q.params.get('status')).toBe('neq.archived');
 		expect(q.params.get('owner_id')).toBe('eq.' + OWNER);
 	});
 	it('고치기 성공은 새 버전', async () => {

@@ -25,7 +25,7 @@ export function sanitizeSearchQuery(raw: string): string {
 
 /** PostgREST ilike 필터용 와일드카드·구분자 이스케이프 */
 export function escapeIlike(raw: string): string {
-	return raw.replace(/[\\%_,()]/g, '');
+	return raw.replace(/[\\%_,()"*]/g, '');
 }
 
 /** 사용자가 직접 입력한 종목코드(국내 6자리 또는 미국 티커)를 후보로 변환 */

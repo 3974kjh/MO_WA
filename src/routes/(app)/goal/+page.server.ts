@@ -6,16 +6,18 @@ import {
 	listReturnSeries,
 	listReturnSeriesKeys,
 	loadDashboardValuation,
-	getActiveGoalPlan,
 	getGoalPlanHead,
 	insertThesisCheck,
+	listGoalPlansForPage,
+	listRecentGoalPlanChecks,
 	listThesisChecks,
-	saveGoalPlan
+	saveGoalPlan,
+	setGoalPlanStatus
 } from '$lib/server/repo';
 import { ACTION_FAILED_MESSAGE } from '$lib/server/web/actionErrors';
 import { lastResultSchema, parseDraft } from '$lib/server/goal/planSchema';
 import { rowToSaved } from '$lib/server/goal/planRow';
-import { checkPlanDraft, type SavedPlanState } from '$lib/goal/savedPlan';
+import { checkPlanDraft, type SavedPlan, type SavedPlanState } from '$lib/goal/savedPlan';
 import { toGoalSeries } from '$lib/server/goal/goalSeries';
 import { INFO_LOAD_ERROR, publicListError } from '$lib/server/web/listError';
 import { requireUser } from '$lib/server/web/requireUser';
@@ -74,16 +76,17 @@ export const load: PageServerLoad = async ({ locals }) => {
 		holdingKeys
 	);
 
-	const plan = await loadSavedPlan(repo);
-	const thesis = await loadThesis(repo, plan.state);
+	const plans = await loadSavedPlans(repo);
+	const thesis = await loadThesis(repo, plans.state);
 
 	return {
 		title: GOAL_TITLE,
 		holdings,
 		holdingsError,
 		returnSeries,
-		savedPlan: plan.state,
-		planError: plan.error,
+		savedPlan: plans.state,
+		savedPlans: plans.list,
+		planError: plans.error,
 		thesis,
 		// 잠금 판정·표시 기준일(서버 시계, KST) — 화면 시계를 믿지 않는다
 		today: kstToday(Date.now())
@@ -94,23 +97,48 @@ export const load: PageServerLoad = async ({ locals }) => {
  * G5: 활성 계획 하나. 표가 없으면(마이그레이션 전) 'unavailable'로 조용히 → 계산 화면은 그대로, 저장만 '준비 중'.
  * 못 읽으면 'unavailable' + 안내 한 줄(저장 버튼을 막아 남의 버전을 덮지 않게).
  */
-async function loadSavedPlan(
+async function loadSavedPlans(
 	repo: ReturnType<typeof forUser>
-): Promise<{ state: SavedPlanState; error: string | null }> {
+): Promise<{ state: SavedPlanState; list: SavedPlan[]; error: string | null }> {
 	try {
-		const r = await getActiveGoalPlan(repo);
-		if (r.missing) return { state: { status: 'unavailable' }, error: null };
+		const r = await listGoalPlansForPage(repo);
+		if (r.missing) return { state: { status: 'unavailable' }, list: [], error: null };
 		if (r.error)
 			return {
 				state: { status: 'unavailable' },
+				list: [],
 				error: publicListError('goal.plans', r.error, INFO_LOAD_ERROR)
 			};
-		if (!r.data) return { state: { status: 'none' }, error: null };
-		return { state: { status: 'ready', plan: rowToSaved(r.data) }, error: null };
+		if (r.data.length === 0) return { state: { status: 'none' }, list: [], error: null };
+		const list = r.data.map(rowToSaved);
+		try {
+			const chk = await listRecentGoalPlanChecks(
+				repo,
+				list.map((p) => p.id),
+				1
+			);
+			if (!chk.missing && !chk.error) {
+				const latest = new Map<string, string>();
+				for (const row of chk.data) {
+					if (!latest.has(row.plan_id)) latest.set(row.plan_id, row.as_of);
+				}
+				for (const p of list) p.latestCheckAt = latest.get(p.id) ?? null;
+			}
+		} catch {
+			// optional latest check dates
+		}
+		return { state: { status: 'ready', plan: list[0] }, list, error: null };
 	} catch (e) {
 		console.error('[goal.plans] load threw', e instanceof Error ? e.message : String(e));
-		return { state: { status: 'unavailable' }, error: INFO_LOAD_ERROR };
+		return { state: { status: 'unavailable' }, list: [], error: INFO_LOAD_ERROR };
 	}
+}
+
+async function loadSavedPlan(
+	repo: ReturnType<typeof forUser>
+): Promise<{ state: SavedPlanState; error: string | null }> {
+	const r = await loadSavedPlans(repo);
+	return { state: r.state, error: r.error };
 }
 
 /** G10: 활성 계획의 최근 논지 점검 4건. 표·권한이 없거나 못 읽으면 unavailable(화면은 '준비 중', 오류 아님) */
@@ -183,17 +211,18 @@ export const actions: Actions = {
 		// G10 분기 잠금(D7): 지금 저장된 계획과 비교해 서버 시계(KST)로 판정한다. 화면이 보낸 판정·날짜는 쓰지 않는다
 		let prev: ReturnType<typeof rowToSaved> | null = null;
 		if (id !== null) {
-			const cur = await getActiveGoalPlan(repo);
-			if (cur.missing) return fail(503, { message: PLAN_NOT_READY });
-			if (cur.error) {
-				publicListError('goal.plans.save', cur.error, ACTION_FAILED_MESSAGE);
+			const curList = await listGoalPlansForPage(repo);
+			if (curList.missing) return fail(503, { message: PLAN_NOT_READY });
+			if (curList.error) {
+				publicListError('goal.plans.save', curList.error, ACTION_FAILED_MESSAGE);
 				return fail(500, { message: ACTION_FAILED_MESSAGE });
 			}
-			if (!cur.data || cur.data.id !== id || cur.data.version !== version) {
+			const found = curList.data.find((x) => x.id === id) ?? null;
+			if (!found || found.version !== version) {
 				const fresh = await loadSavedPlan(repo);
 				return fail(409, { code: 'CONFLICT', message: PLAN_CONFLICT, savedPlan: fresh.state });
 			}
-			prev = rowToSaved(cur.data);
+			prev = rowToSaved(found);
 		}
 		const decision = decidePlanSave({
 			prev,
@@ -239,7 +268,70 @@ export const actions: Actions = {
 			version: r.version,
 			updatedAt: r.updatedAt,
 			lockedUntil: r.lockedUntil,
+			status: prev?.status ?? 'pending_review',
 			changeKind: decision.kind
+		};
+	},
+
+	/** G14b: 목표 카드 상태 전환(비활성화 · 추적 시작 · 추적 해제 · 다시 켜기) */
+	setPlanStatus: async ({ request, locals }) => {
+		const user = requireUser(locals.user);
+		const repo = forUser(locals.supabase, user.id);
+		const fd = await request.formData();
+		const planId = fd.get('planId');
+		const action = fd.get('action');
+		if (
+			typeof planId !== 'string' ||
+			!UUID_RE.test(planId) ||
+			(action !== 'deactivate' &&
+				action !== 'track' &&
+				action !== 'untrack' &&
+				action !== 'reactivate')
+		) {
+			return fail(400, { message: '상태 변경 요청을 읽지 못했어요.' });
+		}
+
+		const head = await getGoalPlanHead(repo, planId);
+		if (head.missing) return fail(503, { message: PLAN_NOT_READY });
+		if (head.error) {
+			publicListError('goal.plans.status', head.error, ACTION_FAILED_MESSAGE);
+			return fail(500, { message: ACTION_FAILED_MESSAGE });
+		}
+		if (!head.data || head.data.status === 'archived') {
+			return fail(404, { message: '대상 목표 카드를 찾지 못했어요.' });
+		}
+
+		let targetStatus: 'inactive' | 'pending_review' | 'reviewed' | 'tracking';
+		if (action === 'deactivate') {
+			targetStatus = 'inactive';
+		} else if (action === 'track') {
+			if (head.data.status !== 'reviewed' && head.data.status !== 'tracking') {
+				return fail(400, { message: 'AI 점검이 완료된 목표만 추적중으로 전환할 수 있어요.' });
+			}
+			targetStatus = 'tracking';
+		} else if (action === 'untrack') {
+			targetStatus = 'reviewed';
+		} else {
+			const rev = head.data.ai_reviewed_version ?? 0;
+			targetStatus = rev >= head.data.version ? 'reviewed' : 'pending_review';
+		}
+
+		const res = await setGoalPlanStatus(repo, { id: planId, targetStatus });
+		if (res.status === 'not_ready')
+			return fail(503, { message: '목표 상태 전환 기능이 아직 준비되지 않았어요.' });
+		if (res.status === 'not_found')
+			return fail(404, { message: '대상 목표 카드를 찾지 못했어요.' });
+		if (res.status === 'invalid_transition') return fail(400, { message: res.message });
+		if (res.status === 'error') {
+			publicListError('goal.plans.status', res.error, ACTION_FAILED_MESSAGE);
+			return fail(500, { message: ACTION_FAILED_MESSAGE });
+		}
+		const fresh = await loadSavedPlans(repo);
+		return {
+			ok: true,
+			id: res.id,
+			status: res.planStatus,
+			savedPlans: fresh.list
 		};
 	},
 
@@ -276,7 +368,7 @@ export const actions: Actions = {
 			publicListError('goal.thesis.save', head.error, ACTION_FAILED_MESSAGE);
 			return fail(500, { message: ACTION_FAILED_MESSAGE });
 		}
-		if (!head.data || head.data.status !== 'active')
+		if (!head.data || head.data.status === 'archived' || head.data.status === 'inactive')
 			return fail(409, { message: '점검할 활성 계획이 없어요. 새로고침해 주세요.' });
 		const asOf = kstToday(Date.now());
 		const r = await insertThesisCheck(repo, {

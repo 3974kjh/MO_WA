@@ -131,13 +131,13 @@ describe('goal_plans 읽기(봇 경로)', () => {
 		}));
 		const f = fake((_m, p) => {
 			const s = p.get('status');
-			if (s === 'eq.active')
-				return { status: 200, body: [{ id: P1, status: 'active', updated_at: '2026-01-01' }] };
+			if (s === 'neq.archived')
+				return { status: 200, body: [{ id: P1, status: 'tracking', updated_at: '2026-01-01' }] };
 			return { status: 200, body: archivedRows.slice(0, Number(p.get('limit'))) };
 		});
 		const r = await listGoalPlansForRead(f.repo, { includeArchived: true });
 		expect(r.data.map((x) => x.id)).toEqual([P1, 'a0', 'a1', 'a2', 'a3']);
-		expect(f.requests.map((q) => q.params.get('status'))).toEqual(['eq.active', 'eq.archived']);
+		expect(f.requests.map((q) => q.params.get('status'))).toEqual(['neq.archived', 'eq.archived']);
 		expect(f.requests[0].params.get('limit')).toBe('5');
 		expect(f.requests[1].params.get('limit')).toBe('4');
 		for (const q of f.requests) {
@@ -147,10 +147,10 @@ describe('goal_plans 읽기(봇 경로)', () => {
 		const g = fake(() => ({ status: 200, body: [] }));
 		await listGoalPlansForRead(g.repo);
 		expect(g.requests).toHaveLength(1);
-		expect(g.requests[0].params.get('status')).toBe('eq.active');
+		expect(g.requests[0].params.get('status')).toBe('neq.archived');
 		expect((await listGoalPlansForRead(fake(() => MISSING).repo)).missing).toBe(true);
 		const half = fake((_m, p) =>
-			p.get('status') === 'eq.active' ? { status: 200, body: [] } : MISSING
+			p.get('status') === 'neq.archived' ? { status: 200, body: [] } : MISSING
 		);
 		expect((await listGoalPlansForRead(half.repo, { includeArchived: true })).missing).toBe(true);
 	});

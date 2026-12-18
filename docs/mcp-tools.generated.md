@@ -607,7 +607,7 @@ Registered tools: **51** (must match `ALL_MCP_TOOL_NAMES`).
 - **Required scope:** `read`
 - **Annotations:** readOnlyHint=true, idempotentHint=true
 
-/goal에서 사용자가 저장한 목표 전략 계획을 읽는다(활성 계획, include_archived=true면 보관 계획도, 최대 5개). 계획마다 목표(target{date,kind amount|annual_return|total_return,value}), 시작 금액·월 적립·손실 한도, 종목(instruments[{holding_id,name,ticker,currency,ai_exposed}]), 적립 규칙(rules: 입력 글자 그대로 — refPrice·tiers[{drop,extra}]·extraCap·bufferTarget·buffer·maxWeight·maxAi, 빈 글자는 규칙 없음), 비용(cost_profile), 나머지 입력(form), 마지막 계산 요약(last_result), 잠금(locked_until·locked: 오늘 KST 기준), 최근 점검(recent_checks, checks_limit 0~20, 기본 5)을 돌려준다. 빈 칸을 숫자로 바꾸지 말 것. 표가 아직 없으면 available=false·plans=[](오류 아님).
+/goal에서 사용자가 저장한 목표 전략 계획을 읽는다(활성 계획, include_archived=true면 보관 계획도, 최대 20개). 계획마다 목표(target{date,kind amount|annual_return|total_return,value}), 시작 금액·월 적립·손실 한도, 종목(instruments[{holding_id,name,ticker,currency,ai_exposed}]), 적립 규칙(rules: 입력 글자 그대로 — refPrice·tiers[{drop,extra}]·extraCap·bufferTarget·buffer·maxWeight·maxAi, 빈 글자는 규칙 없음), 비용(cost_profile), 나머지 입력(form), 마지막 계산 요약(last_result), 잠금(locked_until·locked: 오늘 KST 기준), 최근 점검(recent_checks, checks_limit 0~20, 기본 5)을 돌려준다. 빈 칸을 숫자로 바꾸지 말 것. 표가 아직 없으면 available=false·plans=[](오류 아님).
 
 #### Input JSON Schema
 

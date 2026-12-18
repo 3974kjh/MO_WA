@@ -63,6 +63,7 @@
 		series = { status: 'unavailable' },
 		today = kstDateOf(new Date()),
 		savedPlan = { status: 'unavailable' },
+		savedPlans = [],
 		planError = null,
 		thesis = { status: 'unavailable' },
 		factorInputs,
@@ -74,6 +75,8 @@
 		today?: string;
 		/** G5 저장된 활성 계획(표가 없으면 unavailable) */
 		savedPlan?: SavedPlanState;
+		/** G14b 저장된 목표 카드 목록 */
+		savedPlans?: readonly SavedPlan[];
 		planError?: string | null;
 		/** G10 논지 점검 기록 */
 		thesis?: ThesisState;
@@ -83,8 +86,24 @@
 		useDefaults?: boolean;
 	} = $props();
 
-	// G5·G14a: 저장된 계획이 있으면 그대로, 없고 useDefaults면 수정 가능한 기본 추천 초안으로 시작
-	const initial = untrack(() => (savedPlan.status === 'ready' ? savedPlan.plan : null));
+	// G5·G14a·G14b: 저장된 계획 목록(없으면 savedPlan 단일 폴백) + 현재 편집 중인 카드
+	let plans = $state<SavedPlan[]>(
+		untrack(() =>
+			savedPlans.length > 0 ? [...savedPlans] : savedPlan.status === 'ready' ? [savedPlan.plan] : []
+		)
+	);
+	const initial = untrack(() => plans[0] ?? (savedPlan.status === 'ready' ? savedPlan.plan : null));
+	let selectedPlanId = $state<string | null>(untrack(() => initial?.id ?? null));
+	const activeSavedPlan = $derived<SavedPlanState>(
+		savedPlan.status === 'unavailable'
+			? { status: 'unavailable' }
+			: selectedPlanId
+				? (() => {
+						const found = plans.find((x) => x.id === selectedPlanId);
+						return found ? { status: 'ready', plan: found } : { status: 'none' };
+					})()
+				: { status: 'none' }
+	);
 	const startForm = untrack(() =>
 		initial ? { ...initial.form } : useDefaults ? defaultGoalForm(today) : { ...EMPTY_FORM }
 	);
@@ -119,12 +138,16 @@
 	let protection = $state<ProtectionConfig>(normalizeProtectionConfig(initial?.protection));
 	/** 하단 확장 카드(G11 스트레스·G10 급락 비교·G9 가중치·G10 논지 점검)를 단일 지연 청크로 로드 */
 	let ExtrasComp = $state.raw<Component<Record<string, unknown>> | null>(null);
+	let CardsComp = $state.raw<Component<Record<string, unknown>> | null>(null);
 	let extrasFailed = $state(false);
 	let extrasStarted = false;
 	function loadExtras() {
 		extrasFailed = false;
-		import('./GoalExtras.svelte')
-			.then((m) => (ExtrasComp = m.default as Component<Record<string, unknown>>))
+		import('./goalExtrasBundle')
+			.then((m) => {
+				ExtrasComp = m.GoalExtras as Component<Record<string, unknown>>;
+				CardsComp = m.GoalPlanCards as Component<Record<string, unknown>>;
+			})
 			.catch(() => (extrasFailed = true));
 	}
 	$effect(() => {
@@ -171,6 +194,28 @@
 		isDefaultDraft = false;
 		form = { ...EMPTY_FORM };
 		committed = { ...EMPTY_FORM };
+	}
+	function selectCard(p: SavedPlan) {
+		selectedPlanId = p.id;
+		refill(p);
+	}
+	function startNewCard() {
+		selectedPlanId = null;
+		const next = useDefaults ? defaultGoalForm(today) : { ...EMPTY_FORM };
+		form = next;
+		committed = { ...next };
+		planTitle = useDefaults ? '새 목표 계획' : '';
+		rules = copyRules(EMPTY_RULES);
+		aiIds = [];
+		weights = normalizeWeightConfig(undefined);
+		protection = normalizeProtectionConfig(undefined);
+		isDefaultDraft = useDefaults;
+	}
+	function handleSavedCard(p: SavedPlan) {
+		selectedPlanId = p.id;
+		isDefaultDraft = false;
+		const idx = plans.findIndex((x) => x.id === p.id);
+		plans = idx >= 0 ? plans.map((x, i) => (i === idx ? { ...x, ...p } : x)) : [p, ...plans];
 	}
 	function handleAddHolding(c: TickerCandidate) {
 		if (allHoldings.some((h) => h.id === c.id)) return;
@@ -299,16 +344,32 @@
 	{#if holdingsError}<Banner tone="info">{holdingsError} 보유 종목 채움 제안은 쓸 수 없어요.</Banner
 		>{/if}
 
+	{#if plans.length > 0 && CardsComp}
+		<Card title="내 목표 카드">
+			<CardsComp
+				{plans}
+				selectedId={selectedPlanId}
+				available={savedPlan.status !== 'unavailable'}
+				onselect={selectCard}
+				onnew={startNewCard}
+				onplans={(next: SavedPlan[]) => (plans = next)}
+			/>
+		</Card>
+	{/if}
+
 	<Card title="내 계획">
-		<PlanBar
-			bind:title={planTitle}
-			saved={savedPlan}
-			{planError}
-			{draft}
-			{lastResult}
-			onrefill={refill}
-			{today}
-		/>
+		{#key selectedPlanId ?? 'new'}
+			<PlanBar
+				bind:title={planTitle}
+				saved={activeSavedPlan}
+				{planError}
+				{draft}
+				{lastResult}
+				onrefill={refill}
+				onsaved={handleSavedCard}
+				{today}
+			/>
+		{/key}
 	</Card>
 
 	<GoalForm

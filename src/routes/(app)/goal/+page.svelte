@@ -13,6 +13,7 @@
 	holdingsError={data.holdingsError}
 	series={data.returnSeries}
 	savedPlan={data.savedPlan}
+	savedPlans={data.savedPlans}
 	planError={data.planError}
 	thesis={data.thesis}
 	today={data.today}

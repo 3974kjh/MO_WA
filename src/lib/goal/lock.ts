@@ -34,7 +34,7 @@ export interface LockPlan {
 	rules: RulesRaw;
 	instruments: readonly PlanInstrument[];
 	title: string;
-	status?: 'active' | 'archived';
+	status?: 'active' | 'archived' | 'inactive' | 'pending_review' | 'reviewed' | 'tracking';
 	protection?: ProtectionConfig;
 }
 
@@ -131,11 +131,10 @@ export function listPlanChanges(prev: LockPlan, next: LockPlan): ChangeItem[] {
 	const add = (label: string, dir: ChangeDir | null) => {
 		if (dir) out.push({ label, dir });
 	};
-	if ((prev.status ?? 'active') !== (next.status ?? 'active'))
-		add(
-			next.status === 'archived' ? '계획 보관' : '보관 해제',
-			next.status === 'archived' ? 'safer' : 'riskier'
-		);
+	const prevArchived = prev.status === 'archived';
+	const nextArchived = next.status === 'archived';
+	if (prevArchived !== nextArchived)
+		add(nextArchived ? '계획 보관' : '보관 해제', nextArchived ? 'safer' : 'riskier');
 
 	const pa = parseGoalForm(prev.form).parsed;
 	const pb = parseGoalForm(next.form).parsed;

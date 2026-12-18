@@ -1,0 +1,143 @@
+-- G14b 롤백: 20261223090000_goal_plan_states.sql을 G10 상태로 원복(표·행 삭제 없음, 재실행 안전)
+
+do $$
+begin
+  perform set_config('lock_timeout', '3s', true);
+  perform set_config('statement_timeout', '60s', true);
+end
+$$;
+
+drop trigger if exists a_goal_plan_checks_before_insert on public.goal_plan_checks;
+drop trigger if exists z_goal_plan_checks_after_insert on public.goal_plan_checks;
+drop function if exists public.goal_plan_checks_before_insert();
+drop function if exists public.goal_plan_checks_after_insert();
+drop function if exists public.activate_goal_plan_tracking(uuid);
+
+drop index if exists public.goal_plans_one_tracking_idx;
+drop index if exists public.goal_plans_owner_status_updated_idx;
+alter table public.goal_plans drop constraint if exists goal_plans_status;
+alter table public.goal_plans drop constraint if exists goal_plans_ai_reviewed_version;
+
+-- G10 함수 원복(상태 전환 제약 제거 후 데이터 매핑)
+create or replace function public.goal_plans_before_write()
+returns trigger language plpgsql set search_path = public, pg_temp as $$
+declare
+  v_today date := (now() at time zone 'Asia/Seoul')::date;
+  v_next date := (date_trunc('quarter', (now() at time zone 'Asia/Seoul')) + interval '3 months')::date;
+begin
+  if tg_op = 'INSERT' then
+    new.version := 1;
+    new.created_at := now();
+    new.updated_at := now();
+    if new.change_version is distinct from 1 then
+      new.change_kind := null;
+      new.change_reason := null;
+    end if;
+    if new.locked_until is not null and new.locked_until <> v_next then
+      raise exception '[R-GOAL-LOCK] locked_until must be the next KST quarter start (%)', v_next using errcode = '22023';
+    end if;
+    return new;
+  end if;
+  if new.id is distinct from old.id or new.owner_id is distinct from old.owner_id then
+    raise exception '[R-PERM-02] goal_plans id/owner_id cannot change' using errcode = '42501';
+  end if;
+  new.version := old.version + 1;
+  new.created_at := old.created_at;
+  new.updated_at := now();
+  if new.change_version is distinct from new.version then
+    new.change_kind := null;
+    new.change_reason := null;
+  end if;
+  if old.locked_until is not null and old.locked_until > v_today then
+    if new.locked_until is null or new.locked_until < old.locked_until then
+      raise exception '[R-GOAL-LOCK] plan is locked until % (KST); the lock cannot be shortened', old.locked_until using errcode = '42501';
+    end if;
+    if new.change_kind = 'strategy_change' then
+      raise exception '[R-GOAL-LOCK] strategy changes are locked until % (KST)', old.locked_until using errcode = '42501';
+    end if;
+  end if;
+  if new.locked_until is distinct from old.locked_until and new.locked_until is not null and new.locked_until <> v_next then
+    raise exception '[R-GOAL-LOCK] locked_until must be the next KST quarter start (%)', v_next using errcode = '22023';
+  end if;
+  return new;
+end
+$$;
+
+create or replace function public.goal_plans_after_write()
+returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_reason text;
+  v_journal uuid := null;
+  v_ref text;
+begin
+  v_reason := case when new.change_version = new.version then new.change_reason else null end;
+  if new.change_version = new.version and new.change_kind in ('conservative', 'strategy_change') then
+    v_ref := 'goal-plan:' || new.id::text || ':v' || new.version::text;
+    insert into public.journal_entries (owner_id, entry_date, kind, status, title, body, client_ref, meta)
+    values (
+      new.owner_id,
+      (now() at time zone 'Asia/Seoul')::date,
+      'plan',
+      'done',
+      left(case when new.change_kind = 'strategy_change' then '목표 계획 전략 변경: ' else '목표 계획 위험 줄이기: ' end
+           || btrim(new.title), 200),
+      v_reason,
+      v_ref,
+      jsonb_build_object('goal_plan_id', new.id, 'version', new.version, 'change_kind', new.change_kind,
+                         'locked_until', new.locked_until)
+    )
+    on conflict (owner_id, client_ref) do nothing
+    returning id into v_journal;
+    if v_journal is null then
+      select j.id into v_journal from public.journal_entries j
+       where j.owner_id = new.owner_id and j.client_ref = v_ref;
+    end if;
+  end if;
+  insert into public.goal_plan_revisions (owner_id, plan_id, version, snapshot, reason, journal_entry_id)
+  values (new.owner_id, new.id, new.version, to_jsonb(new) - 'last_result', v_reason, v_journal);
+  return null;
+end
+$$;
+
+revoke all on function public.goal_plans_before_write() from public;
+revoke all on function public.goal_plans_after_write() from public;
+revoke execute on function public.goal_plans_before_write() from anon, authenticated, service_role;
+revoke execute on function public.goal_plans_after_write() from anon, authenticated, service_role;
+
+-- 소유자당 1건만 active(우선순위: tracking > reviewed > pending_review), 나머지는 draft
+with ranked as (
+  select id,
+         row_number() over (
+           partition by owner_id
+           order by case status
+             when 'tracking' then 0
+             when 'reviewed' then 1
+             when 'pending_review' then 2
+             else 3
+           end, updated_at desc
+         ) as rn
+    from public.goal_plans
+   where status in ('tracking', 'reviewed', 'pending_review')
+)
+update public.goal_plans p
+   set status = case when r.rn = 1 then 'active' else 'draft' end
+  from ranked r
+ where p.id = r.id;
+
+update public.goal_plans set status = 'draft' where status = 'inactive';
+
+alter table public.goal_plans drop column if exists ai_reviewed_version;
+alter table public.goal_plans alter column status set default 'active';
+
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conrelid = 'public.goal_plans'::regclass
+                 and conname = 'goal_plans_status') then
+    alter table public.goal_plans add constraint goal_plans_status
+      check (status in ('draft', 'active', 'archived'));
+  end if;
+end
+$$;
+
+create unique index if not exists goal_plans_one_active_idx
+  on public.goal_plans (owner_id) where status = 'active';

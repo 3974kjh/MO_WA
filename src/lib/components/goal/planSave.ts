@@ -13,3 +13,18 @@ export async function postPlan(form: HTMLFormElement): Promise<ActionResult> {
 	});
 	return deserialize(await res.text());
 }
+
+export async function postPlanStatus(
+	planId: string,
+	action: 'deactivate' | 'track' | 'untrack' | 'reactivate'
+): Promise<ActionResult> {
+	const fd = new FormData();
+	fd.set('planId', planId);
+	fd.set('action', action);
+	const res = await fetch('?/setPlanStatus', {
+		method: 'POST',
+		body: fd,
+		headers: { accept: 'application/json', 'x-sveltekit-action': 'true' }
+	});
+	return deserialize(await res.text());
+}

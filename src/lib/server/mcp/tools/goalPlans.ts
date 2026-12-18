@@ -55,7 +55,7 @@ export const GOAL_CHECK_NOTE_MAX = 1_000;
 /** 설계(366일)와 같다(G6 리뷰 I-2). 계획 생성일(KST) 이전 날짜도 거절한다 */
 export const GOAL_CHECK_MAX_AGE_DAYS = 366;
 export const GOAL_CHECKS_LIMIT_MAX = 20;
-export const GOAL_PLANS_LIMIT = 5;
+export const GOAL_PLANS_LIMIT = 20;
 /** 시계(시험에서 바꾼다) */
 export const goalPlansClock = { now: () => Date.now() };
 
@@ -113,6 +113,10 @@ function planOut(p: GoalPlanReadRow, today: string, checks: GoalPlanCheckRow[] |
 		title: p.title,
 		status: p.status,
 		version: p.version,
+		ai_reviewed_version: p.ai_reviewed_version ?? null,
+		is_tracking_target: p.status === 'tracking',
+		needs_ai_review: p.status === 'pending_review',
+		excluded_from_ai: p.status === 'inactive' || p.status === 'archived',
 		updated_at: p.updated_at,
 		created_at: p.created_at,
 		archived_at: p.archived_at,
@@ -328,12 +332,12 @@ export async function recordGoalPlanCheckHandler(
 	if (!plan)
 		fail('NOT_FOUND', issue(GOAL_RULES.plan, 'plan not found for this key owner', 'plan_id'));
 	const p = plan as { status: string; version: number; created_at: string };
-	if (p.status !== 'active')
+	if (p.status === 'inactive' || p.status === 'archived' || p.status === 'draft')
 		fail(
 			'VALIDATION',
 			issue(
 				GOAL_RULES.plan,
-				`plan is ${p.status}; checks are recorded for active plans only`,
+				`plan is ${p.status}; AI checks are skipped for inactive or archived plans`,
 				'plan_id'
 			)
 		);
@@ -383,6 +387,11 @@ export async function recordGoalPlanCheckHandler(
 		}
 		if (code === '23503')
 			fail('NOT_FOUND', issue(GOAL_RULES.plan, 'plan not found for this key owner', 'plan_id'));
+		if (code === '22023')
+			fail(
+				'VALIDATION',
+				issue(GOAL_RULES.plan, 'plan is inactive or archived; AI checks are skipped', 'plan_id')
+			);
 		if (code === '23514')
 			fail(
 				'VALIDATION',
@@ -396,13 +405,15 @@ export async function recordGoalPlanCheckHandler(
 	const id = (ins.data as { id: number } | null)?.id;
 	if (id === undefined)
 		fail('INTERNAL', issue(GOAL_RULES.storage, 'storage returned no row; resend (idempotent)'));
+	const nextPlanStatus = p.status === 'pending_review' ? 'reviewed' : p.status;
 	return {
 		data: {
 			dry_run: false,
 			status: 'inserted',
 			id,
 			plan_id: a.plan_id,
-			plan_version: a.plan_version
+			plan_version: a.plan_version,
+			plan_status: nextPlanStatus
 		},
 		affectedIds: [{ table: 'goal_plan_checks', id: String(id) }],
 		auditNotes: [issue('R-GOAL-00', `inserted kind=${a.kind} as_of=${a.as_of}`)],

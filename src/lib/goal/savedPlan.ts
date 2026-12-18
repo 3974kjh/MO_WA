@@ -56,12 +56,50 @@ export interface PlanDraft {
 	protection?: ProtectionConfig;
 }
 
+export type GoalPlanStatus = 'inactive' | 'pending_review' | 'reviewed' | 'tracking' | 'archived';
+
+export const GOAL_STATUS_LABEL: Record<GoalPlanStatus, string> = {
+	tracking: '추적중',
+	reviewed: 'AI 점검 완료',
+	pending_review: 'AI 점검 대기중',
+	inactive: '비활성화',
+	archived: '보관됨'
+};
+
+export const GOAL_STATUS_ORDER: Record<GoalPlanStatus, number> = {
+	tracking: 0,
+	reviewed: 1,
+	pending_review: 2,
+	inactive: 3,
+	archived: 4
+};
+
+export function normalizePlanStatus(raw: string | null | undefined): GoalPlanStatus {
+	if (
+		raw === 'inactive' ||
+		raw === 'pending_review' ||
+		raw === 'reviewed' ||
+		raw === 'tracking' ||
+		raw === 'archived'
+	) {
+		return raw;
+	}
+	if (raw === 'draft') return 'inactive';
+	return 'pending_review';
+}
+
 export interface SavedPlan extends PlanDraft {
 	id: string;
 	version: number;
 	updatedAt: string;
 	/** 다음 변경 가능일(G10 분기 잠금). G5는 읽기만 */
 	lockedUntil: string | null;
+	/** G14b 4가지 목표 상태 */
+	status?: GoalPlanStatus;
+	/** G14b AI 점검 완료된 최고 버전 */
+	aiReviewedVersion?: number | null;
+	/** G14b 최근 점검 기준일(YYYY-MM-DD) */
+	latestCheckAt?: string | null;
 }
 
 /** 표가 없으면(마이그레이션 전) unavailable → 저장 버튼 대신 '준비 중' */
@@ -79,7 +117,7 @@ const KIND_DB: Record<GoalFormRaw['targetKind'], TargetKindDb> = {
 
 export interface PlanColumns {
 	title: string;
-	status: 'active';
+	status: 'pending_review' | 'active';
 	target_date: string;
 	target_kind: TargetKindDb;
 	target_value: number;
@@ -190,7 +228,7 @@ export function checkPlanDraft(d: PlanDraft, lastResult: Record<string, string> 
 	const t = p.target;
 	const columns: PlanColumns = {
 		title,
-		status: 'active',
+		status: 'pending_review',
 		target_date: p.targetDate,
 		target_kind: KIND_DB[d.form.targetKind],
 		// 비율은 % 칸(DB numeric 자리수에 맞춰 반올림: 0.07×100 = 7.000000000000001 방지)

@@ -3,7 +3,12 @@
  * 모르는 칸·타입이 틀린 칸은 빈 값으로(저장된 다른 칸은 살린다). 숫자를 만들어 넣지 않는다.
  */
 import type { GoalPlanRow } from '$lib/server/repo';
-import { draftFromColumns, type PlanColumns, type SavedPlan } from '$lib/goal/savedPlan';
+import {
+	draftFromColumns,
+	normalizePlanStatus,
+	type PlanColumns,
+	type SavedPlan
+} from '$lib/goal/savedPlan';
 import type { RulesRaw } from '$lib/goal/rules';
 import { instrumentDbSchema } from './planSchema';
 
@@ -43,6 +48,8 @@ export function rowToSaved(row: GoalPlanRow): SavedPlan {
 		id: row.id,
 		version: row.version,
 		updatedAt: row.updated_at,
-		lockedUntil: row.locked_until
+		lockedUntil: row.locked_until,
+		status: normalizePlanStatus(row.status),
+		aiReviewedVersion: row.ai_reviewed_version ?? null
 	};
 }

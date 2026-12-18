@@ -8,6 +8,7 @@
 	import { tick, untrack } from 'svelte';
 	import {
 		checkPlanDraft,
+		normalizePlanStatus,
 		PLAN_TITLE_MAX,
 		type PlanDraft,
 		type SavedPlan,
@@ -29,6 +30,7 @@
 		draft,
 		lastResult,
 		onrefill,
+		onsaved,
 		today
 	}: {
 		title: string;
@@ -38,6 +40,8 @@
 		lastResult: Record<string, string>;
 		/** 409 뒤 최신 계획으로 화면을 다시 채운다(없어졌으면 null) */
 		onrefill: (plan: SavedPlan | null) => void;
+		/** G14b: 저장 완료 후 카드 목록 동기화 */
+		onsaved?: (plan: SavedPlan) => void;
 		/** 서버가 준 오늘(KST). 잠금 표시용 — 판정은 서버가 다시 한다 */
 		today: string;
 	} = $props();
@@ -121,6 +125,7 @@
 					version: number;
 					updatedAt: string;
 					lockedUntil?: string | null;
+					status?: string;
 					changeKind?: string;
 				};
 				base = {
@@ -131,6 +136,14 @@
 				};
 				savedJson = sent;
 				reason = '';
+				onsaved?.({
+					...draft,
+					id: d.id,
+					version: d.version,
+					updatedAt: d.updatedAt,
+					lockedUntil: d.lockedUntil ?? null,
+					status: normalizePlanStatus(d.status)
+				});
 				msg = {
 					text:
 						d.changeKind === 'strategy_change' && d.lockedUntil

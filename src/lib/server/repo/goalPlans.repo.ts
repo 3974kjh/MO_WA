@@ -5,9 +5,14 @@
  * - 표가 아직 없으면(마이그레이션 20261220090000 적용 전) missing=true → 화면은 '계획 저장 준비 중'.
  * - positions·journal_entries는 읽지도 쓰지도 않는다.
  */
-import type { PlanColumns } from '$lib/goal/savedPlan';
+import {
+	GOAL_STATUS_ORDER,
+	normalizePlanStatus,
+	type GoalPlanStatus,
+	type PlanColumns
+} from '$lib/goal/savedPlan';
 import type { RepoClient } from './client';
-import { fromRepo } from './db';
+import { fromRepo, rpcFromRepo } from './db';
 import { requireOwnerId, withOwnerFilter } from './owner';
 import { isMissingRelationError } from './stockProfiles.repo';
 
@@ -16,6 +21,7 @@ export interface GoalPlanRow {
 	title: string;
 	status: string;
 	version: number;
+	ai_reviewed_version?: number | null;
 	updated_at: string;
 	locked_until: string | null;
 	instruments: unknown;
@@ -26,19 +32,143 @@ export interface GoalPlanRow {
 
 const COLS =
 	'id, title, status, version, updated_at, locked_until, instruments, cost_profile, rules, assumptions';
+const COLS_V2 =
+	'id, title, status, version, ai_reviewed_version, updated_at, locked_until, instruments, cost_profile, rules, assumptions';
 
-/** 지금 활성 계획 하나(없으면 null) */
+function sortGoalRows<T extends { status: string; updated_at: string }>(rows: T[]): T[] {
+	return [...rows].sort((a, b) => {
+		const oa = GOAL_STATUS_ORDER[normalizePlanStatus(a.status)];
+		const ob = GOAL_STATUS_ORDER[normalizePlanStatus(b.status)];
+		if (oa !== ob) return oa - ob;
+		return b.updated_at.localeCompare(a.updated_at);
+	});
+}
+
+/** G14b: 사용자의 보관 제외 목표 카드 전체(추적중 → 점검 완료 → 점검 대기중 → 비활성화 순) */
+export async function listGoalPlansForPage(
+	repo: RepoClient
+): Promise<{ data: GoalPlanRow[]; error: Error | null; missing: boolean }> {
+	const owner = requireOwnerId(repo);
+	const query = async (cols: string) =>
+		withOwnerFilter(fromRepo(repo, 'goal_plans').select(cols).neq('status', 'archived'), owner)
+			.order('updated_at', { ascending: false })
+			.limit(50);
+	let { data, error } = await query(COLS_V2);
+	if (error && isMissingColumnError(error)) {
+		({ data, error } = await query(COLS));
+	}
+	if (error) {
+		const missing = isMissingRelationError(error);
+		return { data: [], error: missing ? null : (error as Error), missing };
+	}
+	return {
+		data: sortGoalRows((data ?? []) as unknown as GoalPlanRow[]),
+		error: null,
+		missing: false
+	};
+}
+
+/** 지금 대표 계획 하나(추적중 우선, 없으면 null) */
 export async function getActiveGoalPlan(
 	repo: RepoClient
 ): Promise<{ data: GoalPlanRow | null; error: Error | null; missing: boolean }> {
-	let q = fromRepo(repo, 'goal_plans').select(COLS).eq('status', 'active');
-	q = withOwnerFilter(q, requireOwnerId(repo));
-	const { data, error } = await q.order('updated_at', { ascending: false }).limit(1);
-	if (error) {
-		const missing = isMissingRelationError(error);
-		return { data: null, error: missing ? null : (error as Error), missing };
+	const res = await listGoalPlansForPage(repo);
+	if (res.missing || res.error) return { data: null, error: res.error, missing: res.missing };
+	return { data: res.data[0] ?? null, error: null, missing: false };
+}
+
+export type SetGoalPlanStatusResult =
+	| {
+			status: 'updated';
+			id: string;
+			planStatus: GoalPlanStatus;
+			version: number;
+			aiReviewedVersion: number | null;
+			updatedAt: string;
+	  }
+	| { status: 'not_found' }
+	| { status: 'invalid_transition'; message: string }
+	| { status: 'not_ready' }
+	| { status: 'error'; error: Error };
+
+/** G14b: 목표 카드 상태 전환(tracking은 원자 RPC, 나머지는 소유자 범위 update) */
+export async function setGoalPlanStatus(
+	repo: RepoClient,
+	input: { id: string; targetStatus: 'inactive' | 'pending_review' | 'reviewed' | 'tracking' }
+): Promise<SetGoalPlanStatusResult> {
+	const owner = requireOwnerId(repo);
+	if (input.targetStatus === 'tracking') {
+		const { data, error } = (await rpcFromRepo(repo, 'activate_goal_plan_tracking', {
+			p_plan_id: input.id
+		})) as { data: unknown; error: unknown };
+		if (error) {
+			const e = error as { code?: string; message?: string };
+			if (e.code === 'PGRST202' || e.code === '42883') return { status: 'not_ready' };
+			if (e.code === 'P0002') return { status: 'not_found' };
+			if (e.code === '22023')
+				return {
+					status: 'invalid_transition',
+					message: 'AI 점검이 완료된 목표만 추적중으로 전환할 수 있어요.'
+				};
+			return { status: 'error', error: error as Error };
+		}
+		const row = (Array.isArray(data) ? data[0] : data) as
+			| {
+					id: string;
+					status: string;
+					version: number;
+					ai_reviewed_version: number | null;
+					updated_at: string;
+			  }
+			| undefined;
+		if (!row) return { status: 'not_found' };
+		return {
+			status: 'updated',
+			id: row.id,
+			planStatus: normalizePlanStatus(row.status),
+			version: row.version,
+			aiReviewedVersion: row.ai_reviewed_version ?? null,
+			updatedAt: row.updated_at
+		};
 	}
-	return { data: ((data ?? []) as GoalPlanRow[])[0] ?? null, error: null, missing: false };
+
+	let q = fromRepo(repo, 'goal_plans')
+		.update({ status: input.targetStatus } as never)
+		.eq('id', input.id)
+		.neq('status', 'archived');
+	q = withOwnerFilter(q, owner);
+	const { data, error } = await q.select('id, status, version, ai_reviewed_version, updated_at');
+	if (error && isMissingColumnError(error)) {
+		return { status: 'not_ready' };
+	}
+	if (error) {
+		const e = error as { code?: string; message?: string };
+		if (e.code === '23514' || isMissingRelationError(error)) return { status: 'not_ready' };
+		if (e.code === '22023')
+			return {
+				status: 'invalid_transition',
+				message: '현재 상태에서는 요청한 상태로 바꿀 수 없어요.'
+			};
+		return { status: 'error', error: error as Error };
+	}
+	const row = (
+		(data ?? []) as Array<{
+			id: string;
+			status: string;
+			version: number;
+			ai_reviewed_version?: number | null;
+			updated_at: string;
+		}>
+	)[0];
+	if (!row) return { status: 'not_found' };
+	return {
+		status: 'updated',
+		id: row.id,
+		planStatus: normalizePlanStatus(row.status),
+		version: row.version,
+		aiReviewedVersion: row.ai_reviewed_version ?? null,
+		updatedAt: row.updated_at
+	};
 }
 
 export type SaveGoalPlanResult =
@@ -121,15 +251,22 @@ export async function saveGoalPlan(
 			return fromRepo(repo, 'goal_plans')
 				.insert(payload as never)
 				.select('id, version, updated_at, locked_until');
+		const updatePayload = { ...payload };
+		// 내용 수정 시 기존 상태(pending_review/reviewed/tracking/inactive)를 덮어쓰지 않는다
+		delete updatePayload.status;
 		let q = fromRepo(repo, 'goal_plans')
-			.update(payload as never)
+			.update(updatePayload as never)
 			.eq('id', input.id)
 			.eq('version', input.expectedVersion)
-			.eq('status', 'active');
+			.neq('status', 'archived');
 		q = withOwnerFilter(q, owner);
 		return q.select('id, version, updated_at, locked_until');
 	};
 	let { data, error } = await run({ ...input.columns, ...changeCols });
+	// G14b 마이그레이션 적용 전 DB(status check가 active만 허용)에 대한 안전한 폴백
+	if (error && input.id === null && (error as { code?: string }).code === '23514') {
+		({ data, error } = await run({ ...input.columns, status: 'active', ...changeCols }));
+	}
 	if (error && input.change && isMissingColumnError(error)) {
 		// G10 칸이 아직 없다: 사유를 남길 필요 없는 저장만 G5처럼 다시 보낸다(첫 요청은 통째로 실패했으므로 안전)
 		if (input.change.kind === 'conservative' || input.change.kind === 'strategy_change')
@@ -170,14 +307,17 @@ export async function listGoalPlansForRead(
 		const missing = isMissingRelationError(error);
 		return { data: [], error: missing ? null : (error as Error), missing };
 	};
-	const active = await withOwnerFilter(
-		fromRepo(repo, 'goal_plans').select(READ_COLS).eq('status', 'active'),
-		owner
-	)
-		.order('updated_at', { ascending: false })
-		.limit(limit);
+	const readColsV2 = READ_COLS.replace('version,', 'version, ai_reviewed_version,');
+	const loadNonArchived = async (cols: string) =>
+		withOwnerFilter(fromRepo(repo, 'goal_plans').select(cols).neq('status', 'archived'), owner)
+			.order('updated_at', { ascending: false })
+			.limit(limit);
+	let active = await loadNonArchived(readColsV2);
+	if (active.error && isMissingColumnError(active.error)) {
+		active = await loadNonArchived(READ_COLS);
+	}
 	if (active.error) return fail(active.error);
-	const rows = (active.data ?? []) as GoalPlanReadRow[];
+	const rows = sortGoalRows((active.data ?? []) as unknown as GoalPlanReadRow[]);
 	if (opts.includeArchived && rows.length < limit) {
 		const archived = await withOwnerFilter(
 			fromRepo(repo, 'goal_plans').select(READ_COLS).eq('status', 'archived'),
@@ -196,19 +336,35 @@ export async function getGoalPlanHead(
 	repo: RepoClient,
 	id: string
 ): Promise<{
-	data: { id: string; status: string; version: number; created_at: string } | null;
+	data: {
+		id: string;
+		status: string;
+		version: number;
+		ai_reviewed_version?: number | null;
+		created_at: string;
+	} | null;
 	error: Error | null;
 	missing: boolean;
 }> {
-	let q = fromRepo(repo, 'goal_plans').select('id, status, version, created_at').eq('id', id);
-	q = withOwnerFilter(q, requireOwnerId(repo));
-	const { data, error } = await q.limit(1);
+	const owner = requireOwnerId(repo);
+	const run = async (cols: string) =>
+		withOwnerFilter(fromRepo(repo, 'goal_plans').select(cols).eq('id', id), owner).limit(1);
+	let { data, error } = await run('id, status, version, ai_reviewed_version, created_at');
+	if (error && isMissingColumnError(error)) {
+		({ data, error } = await run('id, status, version, created_at'));
+	}
 	if (error) {
 		const missing = isMissingRelationError(error);
 		return { data: null, error: missing ? null : (error as Error), missing };
 	}
 	const row = (
-		(data ?? []) as Array<{ id: string; status: string; version: number; created_at: string }>
+		(data ?? []) as unknown as Array<{
+			id: string;
+			status: string;
+			version: number;
+			ai_reviewed_version?: number | null;
+			created_at: string;
+		}>
 	)[0];
 	return { data: row ?? null, error: null, missing: false };
 }

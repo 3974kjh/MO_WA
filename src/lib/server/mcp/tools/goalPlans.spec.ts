@@ -34,7 +34,7 @@ vi.mock('$lib/server/repo', async (importOriginal) => {
 			db.listArgs = opts;
 			if (db.plansMissing) return { data: [], error: null, missing: true };
 			return {
-				data: db.plans.filter((p) => opts.includeArchived || p.status === 'active'),
+				data: db.plans.filter((p) => opts.includeArchived || p.status !== 'archived'),
 				error: null,
 				missing: false
 			};
@@ -202,7 +202,7 @@ describe('get_goal_plans', () => {
 		expect((plans[0].rules as Row).refPrice).toBe('');
 		expect(plans[0].form).toEqual({ years: '15' });
 		expect((plans[0].recent_checks as Row[])[0].client_ref).toBe('fm:daily:2026-12-18');
-		expect(db.listArgs).toEqual({ includeArchived: false, limit: 5 });
+		expect(db.listArgs).toEqual({ includeArchived: false, limit: 20 });
 	});
 	it('locked_until이 오늘이면 잠금 아님(오늘 KST 기준 초과만)', async () => {
 		db.plans = [plan({ locked_until: '2026-12-18' })];
@@ -236,6 +236,23 @@ describe('get_goal_plans', () => {
 });
 
 describe('record_goal_plan_check', () => {
+	it('pending_review 계획 점검 시 plan_status=reviewed 반환 + inactive 계획은 거부(G14b)', async () => {
+		const h = await harness();
+		db.plans = [plan({ id: PLAN, status: 'pending_review', version: 3 })];
+		const res = ok(
+			await h.call('record_goal_plan_check', check({ client_ref: 'fm:g14b:pending:1' }))
+		);
+		expect(res).toMatchObject({ status: 'inserted', plan_status: 'reviewed' });
+
+		db.plans = [plan({ id: PLAN2, status: 'inactive', version: 3 })];
+		const rej = err(
+			await h.call(
+				'record_goal_plan_check',
+				check({ plan_id: PLAN2, client_ref: 'fm:g14b:inactive:1' })
+			)
+		);
+		expect(rej.code).toBe('VALIDATION');
+	});
 	it('기록하고 감사 행(사전+결과)을 남긴다', async () => {
 		const h = await harness();
 		const r = ok(await h.call('record_goal_plan_check', check()));

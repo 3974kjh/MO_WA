@@ -12,6 +12,9 @@ const repo = vi.hoisted(() => ({
 	listReturnSeries: vi.fn(),
 	listReturnSeriesKeys: vi.fn(),
 	getActiveGoalPlan: vi.fn(),
+	listGoalPlansForPage: vi.fn(),
+	listRecentGoalPlanChecks: vi.fn(),
+	setGoalPlanStatus: vi.fn(),
 	saveGoalPlan: vi.fn(),
 	getGoalPlanHead: vi.fn(),
 	insertThesisCheck: vi.fn(),
@@ -70,6 +73,12 @@ type Fail = { status: number; data: Record<string, unknown> };
 
 beforeEach(() => {
 	for (const f of Object.values(repo)) f.mockReset();
+	repo.listRecentGoalPlanChecks.mockResolvedValue({ data: [], error: null, missing: false });
+	repo.listGoalPlansForPage.mockImplementation(async () => {
+		const r = await repo.getActiveGoalPlan();
+		if (!r) return { data: [], error: null, missing: false };
+		return { data: r.data ? [r.data] : [], error: r.error ?? null, missing: Boolean(r.missing) };
+	});
 	repo.forUser.mockReturnValue({});
 	repo.getActiveGoalPlan.mockResolvedValue({ data: row(), error: null, missing: false });
 	repo.saveGoalPlan.mockResolvedValue({

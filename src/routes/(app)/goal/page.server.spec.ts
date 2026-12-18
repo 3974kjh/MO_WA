@@ -7,6 +7,9 @@ const repo = vi.hoisted(() => ({
 	listReturnSeries: vi.fn(),
 	listReturnSeriesKeys: vi.fn(),
 	getActiveGoalPlan: vi.fn(),
+	listGoalPlansForPage: vi.fn(),
+	listRecentGoalPlanChecks: vi.fn(),
+	setGoalPlanStatus: vi.fn(),
 	saveGoalPlan: vi.fn(),
 	getGoalPlanHead: vi.fn(),
 	insertThesisCheck: vi.fn(),
@@ -49,6 +52,12 @@ const run = (user: unknown) =>
 	}>;
 
 beforeEach(() => {
+	repo.listRecentGoalPlanChecks.mockResolvedValue({ data: [], error: null, missing: false });
+	repo.listGoalPlansForPage.mockImplementation(async () => {
+		const r = await repo.getActiveGoalPlan();
+		if (!r) return { data: [], error: null, missing: false };
+		return { data: r.data ? [r.data] : [], error: r.error ?? null, missing: Boolean(r.missing) };
+	});
 	repo.listPositionCards.mockReset();
 	repo.loadDashboardValuation.mockReset();
 	repo.listReturnSeries.mockReset();
@@ -490,6 +499,7 @@ describe('/goal ?/savePlan (G5)', () => {
 			version: 1,
 			updatedAt: '2026-12-18T01:00:00+00:00',
 			lockedUntil: null,
+			status: 'pending_review',
 			changeKind: 'initial'
 		});
 		const arg = repo.saveGoalPlan.mock.calls[0][1] as {
@@ -501,7 +511,7 @@ describe('/goal ?/savePlan (G5)', () => {
 		expect(arg.expectedVersion).toBeNull();
 		expect(arg.columns).toMatchObject({
 			title: '노후 계획',
-			status: 'active',
+			status: 'pending_review',
 			target_date: '2036-12-31',
 			target_kind: 'amount',
 			target_value: 500000000,
