@@ -8,7 +8,14 @@
 	import Banner from '$lib/components/ui/Banner.svelte';
 	import Card from '$lib/components/ui/Card.svelte';
 	import ExplainOverlay from '$lib/components/ui/ExplainOverlay.svelte';
-	import { EMPTY_FORM, parseGoalForm, type GoalFormRaw } from '$lib/goal/form';
+	import {
+		defaultGoalForm,
+		EMPTY_FORM,
+		parseGoalForm,
+		type GoalFormRaw,
+		type GoalPreset
+	} from '$lib/goal/form';
+	import type { TickerCandidate } from '$lib/goal/tickerSearch';
 	import {
 		isDefaultProtectionConfig,
 		normalizeProtectionConfig,
@@ -58,7 +65,8 @@
 		savedPlan = { status: 'unavailable' },
 		planError = null,
 		thesis = { status: 'unavailable' },
-		factorInputs
+		factorInputs,
+		useDefaults = false
 	}: {
 		holdings?: readonly HoldingChoice[];
 		holdingsError?: string | null;
@@ -71,14 +79,37 @@
 		thesis?: ThesisState;
 		/** G9 지표 입력(선택, 테스트·실데이터 주입용) */
 		factorInputs?: FactorInputs;
+		/** G14a: 미저장 신규 진입 시 기본 추천 초안으로 시작(운영 /goal true, 빈 폼 테스트는 false) */
+		useDefaults?: boolean;
 	} = $props();
 
-	// G5: 저장된 계획이 있으면 그 입력 그대로(빈 칸은 빈 칸) 시작한다. 처음 한 번만 — 이후 입력은 사용자 것
+	// G5·G14a: 저장된 계획이 있으면 그대로, 없고 useDefaults면 수정 가능한 기본 추천 초안으로 시작
 	const initial = untrack(() => (savedPlan.status === 'ready' ? savedPlan.plan : null));
-	let form = $state<GoalFormRaw>({ ...(initial?.form ?? EMPTY_FORM) });
+	const startForm = untrack(() =>
+		initial ? { ...initial.form } : useDefaults ? defaultGoalForm(today) : { ...EMPTY_FORM }
+	);
+	let isDefaultDraft = $state(untrack(() => !initial && useDefaults));
+	let form = $state<GoalFormRaw>({ ...startForm });
 	/** 입력이 멈춘 뒤에 계산한다(칸마다 계산하면 폰에서 입력이 끊긴다) */
-	let committed = $state<GoalFormRaw>({ ...(initial?.form ?? EMPTY_FORM) });
-	let planTitle = $state(initial?.title ?? '');
+	let committed = $state<GoalFormRaw>({ ...startForm });
+	let planTitle = $state(untrack(() => initial?.title ?? (useDefaults ? '내 목표 계획' : '')));
+	/** G14a: 비보유 종목 검색·저장 복원으로 추가된 후보 */
+	let customHoldings = $state<HoldingChoice[]>(
+		untrack(() => {
+			if (!initial) return [];
+			const heldIds = new Set(holdings.map((h) => h.id));
+			return initial.instruments
+				.filter((i) => !heldIds.has(i.holdingId))
+				.map((i) => ({
+					id: i.holdingId,
+					name: i.name,
+					ticker: i.ticker,
+					currency: i.currency,
+					valueKrw: null
+				}));
+		})
+	);
+	const allHoldings = $derived<HoldingChoice[]>([...holdings, ...customHoldings]);
 	let rules = $state<RulesRaw>(copyRules(initial?.rules ?? EMPTY_RULES));
 	let aiIds = $state<string[]>(
 		initial?.instruments.filter((i) => i.aiExposed).map((i) => i.holdingId) ?? []
@@ -108,6 +139,7 @@
 	}
 	/** 409 뒤 최신 계획으로 다시 채움(R2 M-1: 내 버전으로 덮어쓰지 않는다) */
 	function refill(p: SavedPlan | null) {
+		isDefaultDraft = false;
 		form = { ...(p?.form ?? EMPTY_FORM) };
 		committed = { ...form };
 		planTitle = p?.title ?? '';
@@ -115,6 +147,37 @@
 		aiIds = p?.instruments.filter((i) => i.aiExposed).map((i) => i.holdingId) ?? [];
 		weights = normalizeWeightConfig(p?.weights);
 		protection = normalizeProtectionConfig(p?.protection);
+		if (p) {
+			const heldIds = new Set(holdings.map((h) => h.id));
+			customHoldings = p.instruments
+				.filter((i) => !heldIds.has(i.holdingId))
+				.map((i) => ({
+					id: i.holdingId,
+					name: i.name,
+					ticker: i.ticker,
+					currency: i.currency,
+					valueKrw: null
+				}));
+		}
+	}
+	function handlePreset(preset: GoalPreset) {
+		const next = defaultGoalForm(today, preset);
+		form = next;
+		committed = { ...next };
+		if (!planTitle.trim()) planTitle = `${preset.label} 목표`;
+		isDefaultDraft = true;
+	}
+	function handleClear() {
+		isDefaultDraft = false;
+		form = { ...EMPTY_FORM };
+		committed = { ...EMPTY_FORM };
+	}
+	function handleAddHolding(c: TickerCandidate) {
+		if (allHoldings.some((h) => h.id === c.id)) return;
+		customHoldings = [
+			...customHoldings,
+			{ id: c.id, name: c.name, ticker: c.ticker, currency: c.currency, valueKrw: null }
+		];
 	}
 	$effect(() => {
 		// 값만 얕게 복사한다(칸은 모두 문자열·불리언). $state.snapshot은 홈까지 나눠 쓰는 런타임 묶음을 키운다.
@@ -135,9 +198,15 @@
 			: series
 	);
 	const wantKey = $derived.by(() => {
-		const h = holdings.find((x) => x.id === committed.holdingId);
+		const h = allHoldings.find((x) => x.id === committed.holdingId);
 		return h ? seriesKeyForHolding(h) : null;
 	});
+	const selectedHasSeries = $derived(
+		merged.status === 'ready' &&
+			wantKey !== null &&
+			(merged.series.some((s) => s.series_key === wantKey) ||
+				(merged.onRequest?.includes(wantKey) ?? false))
+	);
 	$effect(() => {
 		const k = wantKey;
 		if (!k || series.status !== 'ready' || !series.onRequest?.includes(k)) return;
@@ -153,7 +222,7 @@
 		buildGoalView({
 			raw: committed,
 			today,
-			holdings,
+			holdings: allHoldings,
 			series: merged,
 			run,
 			seriesLoading: loadingKey,
@@ -171,7 +240,7 @@
 		title: planTitle,
 		form,
 		rules,
-		instruments: [...holdings]
+		instruments: [...allHoldings]
 			.sort(
 				(a, b) =>
 					Number(b.id === form.holdingId) - Number(a.id === form.holdingId) ||
@@ -242,7 +311,17 @@
 		/>
 	</Card>
 
-	<GoalForm bind:form {holdings} {today} {view} />
+	<GoalForm
+		bind:form
+		holdings={allHoldings}
+		{today}
+		{view}
+		{isDefaultDraft}
+		{selectedHasSeries}
+		onpreset={handlePreset}
+		onclear={handleClear}
+		onaddholding={handleAddHolding}
+	/>
 
 	<Card title="적립 규칙">
 		<RulesEditor bind:rules bind:aiIds {holdings} holdingId={committed.holdingId} {monthly} />

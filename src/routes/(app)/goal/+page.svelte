@@ -16,4 +16,5 @@
 	planError={data.planError}
 	thesis={data.thesis}
 	today={data.today}
+	useDefaults={true}
 />

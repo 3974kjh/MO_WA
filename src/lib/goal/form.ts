@@ -51,6 +51,74 @@ export interface GoalFormRaw {
 export type FieldKey = keyof GoalFormRaw;
 export type FieldErrors = Partial<Record<FieldKey, string>>;
 
+export interface GoalPreset {
+	id: string;
+	label: string;
+	years: number;
+	targetValue: string;
+	start: string;
+	monthly: string;
+}
+
+export const GOAL_PRESETS: readonly GoalPreset[] = [
+	{
+		id: '50m-3y',
+		label: '5천만 · 3년',
+		years: 3,
+		targetValue: '50000000',
+		start: '10000000',
+		monthly: '1000000'
+	},
+	{
+		id: '100m-5y',
+		label: '1억 · 5년',
+		years: 5,
+		targetValue: '100000000',
+		start: '10000000',
+		monthly: '1000000'
+	},
+	{
+		id: '300m-10y',
+		label: '3억 · 10년',
+		years: 10,
+		targetValue: '300000000',
+		start: '30000000',
+		monthly: '1500000'
+	}
+];
+
+/** YYYY-MM-DD에 년수를 더한 날짜(윤년 2/29는 2/28로 보정) */
+export function addYearsIso(iso: string, years: number): string {
+	const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.trim());
+	if (!m) return '';
+	const y = Number(m[1]) + years;
+	const mo = Number(m[2]);
+	let d = Number(m[3]);
+	if (mo === 2 && d === 29 && !((y % 4 === 0 && y % 100 !== 0) || y % 400 === 0)) d = 28;
+	return `${String(y).padStart(4, '0')}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
+/**
+ * G14a: 미저장 신규 목표 시작용 기본 추천 초안(수정·비우기 가능).
+ * 수수료·세금·개인 재무 칸은 비워 두어 가짜 숫자를 만들지 않는다.
+ */
+export function defaultGoalForm(today: string, preset: GoalPreset = GOAL_PRESETS[1]): GoalFormRaw {
+	return {
+		...EMPTY_FORM,
+		targetDate: addYearsIso(today, preset.years),
+		targetKind: 'amount',
+		targetValue: preset.targetValue,
+		start: preset.start,
+		monthly: preset.monthly,
+		assetClass: 'overseas_stock',
+		lossLimitPct: '25',
+		expectedRatePct: '8',
+		volatilityPct: '16',
+		fxChangePct: '0',
+		inflationPct: '2.5'
+	};
+}
+
 export const EMPTY_FORM: GoalFormRaw = {
 	targetDate: '',
 	targetKind: 'amount',
