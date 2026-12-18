@@ -15,7 +15,7 @@ describe('AssetTrendChart', () => {
 		await expect.poll(() => root.querySelector('svg path')).not.toBeNull();
 		expect(root.querySelector('.big')?.textContent).toContain('1억');
 		expect(root.querySelector('.chg .amt')?.classList.contains('mw-up')).toBe(true);
-		expect(root.querySelectorAll('table.sr-only tbody tr').length).toBe(30);
+		expect(root.querySelectorAll('.sr-only table tbody tr').length).toBe(30);
 	});
 	it('하락이면 파랑', async () => {
 		const { container } = render(AssetTrendChart, { points: days(10, 100_000_000, -500_000) });
@@ -30,10 +30,10 @@ describe('AssetTrendChart', () => {
 			[...root.querySelectorAll('button')].find((b) => b.textContent?.trim() === t)!;
 		(btn('1달') as HTMLButtonElement).click();
 		await expect
-			.poll(() => root.querySelectorAll('table.sr-only tbody tr').length)
+			.poll(() => root.querySelectorAll('.sr-only table tbody tr').length)
 			.toBeLessThanOrEqual(31);
 		(btn('전체') as HTMLButtonElement).click();
-		await expect.poll(() => root.querySelectorAll('table.sr-only tbody tr').length).toBe(200);
+		await expect.poll(() => root.querySelectorAll('.sr-only table tbody tr').length).toBe(200);
 	});
 	it('키보드로 날짜별 값 읽기: 날짜·금액·직전 대비', async () => {
 		const { container } = render(AssetTrendChart, { points: days(5) });

@@ -202,18 +202,20 @@
 			onclose={() => (selected = null)}
 		/>
 	{/if}
-	<table class="sr-only">
-		<caption>{ariaLabel}</caption>
-		<thead><tr><th scope="col">구간</th><th scope="col">값</th></tr></thead>
-		<tbody>
-			{#each items as it, i (i)}
-				<tr>
-					<th scope="row">{it.label}</th>
-					<td>{Number.isFinite(it.value) ? fmtUnit(it.value) : '—'}</td>
-				</tr>
-			{/each}
-		</tbody>
-	</table>
+	<div class="sr-only">
+		<table>
+			<caption>{ariaLabel}</caption>
+			<thead><tr><th scope="col">구간</th><th scope="col">값</th></tr></thead>
+			<tbody>
+				{#each items as it, i (i)}
+					<tr>
+						<th scope="row">{it.label}</th>
+						<td>{Number.isFinite(it.value) ? fmtUnit(it.value) : '—'}</td>
+					</tr>
+				{/each}
+			</tbody>
+		</table>
+	</div>
 </div>
 
 <style>

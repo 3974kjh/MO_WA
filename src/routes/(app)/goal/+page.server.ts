@@ -8,6 +8,7 @@ import {
 	loadDashboardValuation,
 	getGoalPlanHead,
 	insertThesisCheck,
+	listGoalPlanCheckStats,
 	listGoalPlansForPage,
 	listRecentGoalPlanChecks,
 	listThesisChecks,
@@ -41,7 +42,7 @@ export type { GoalSeriesState };
  * 평가금액은 홈·포트폴리오와 같은 valuation(최신가 × 수량, 달러는 오늘 환율). 가격이나 환율이 없으면 null(합계에서 뺀다).
  * 계산(필요 수익률·경로·전략 비교)은 모두 브라우저에서 한다(Workers CPU 10ms).
  */
-export const load: PageServerLoad = async ({ locals }) => {
+export const load: PageServerLoad = async ({ locals, url }) => {
 	const user = requireUser(locals.user);
 	const repo = forUser(locals.supabase, user.id);
 
@@ -77,7 +78,20 @@ export const load: PageServerLoad = async ({ locals }) => {
 	);
 
 	const plans = await loadSavedPlans(repo);
-	const thesis = await loadThesis(repo, plans.state);
+	const requestedId = url?.searchParams?.get('id') ?? null;
+	const thesisTarget = requestedId
+		? (plans.list.find((p) => p.id === requestedId) ?? null)
+		: plans.state.status === 'ready'
+			? plans.state.plan
+			: null;
+	const thesis = await loadThesis(
+		repo,
+		plans.state.status === 'unavailable'
+			? { status: 'unavailable' }
+			: thesisTarget
+				? { status: 'ready', plan: thesisTarget }
+				: { status: 'none' }
+	);
 
 	return {
 		title: GOAL_TITLE,
@@ -112,20 +126,30 @@ async function loadSavedPlans(
 		if (r.data.length === 0) return { state: { status: 'none' }, list: [], error: null };
 		const list = r.data.map(rowToSaved);
 		try {
-			const chk = await listRecentGoalPlanChecks(
-				repo,
-				list.map((p) => p.id),
-				1
-			);
-			if (!chk.missing && !chk.error) {
-				const latest = new Map<string, string>();
-				for (const row of chk.data) {
-					if (!latest.has(row.plan_id)) latest.set(row.plan_id, row.as_of);
+			const ids = list.map((p) => p.id);
+			const stats =
+				typeof listGoalPlanCheckStats === 'function'
+					? await listGoalPlanCheckStats(repo, ids)
+					: undefined;
+			if (stats && !stats.missing && !stats.error) {
+				const byId = new Map(stats.data.map((s) => [s.planId, s]));
+				for (const p of list) {
+					const st = byId.get(p.id);
+					p.latestCheckAt = st?.latestCheckAt ?? null;
+					p.checkCount = st ? st.count : null;
 				}
-				for (const p of list) p.latestCheckAt = latest.get(p.id) ?? null;
+			} else {
+				const chk = await listRecentGoalPlanChecks(repo, ids, 1);
+				if (chk && !chk.missing && !chk.error) {
+					const latest = new Map<string, string>();
+					for (const row of chk.data) {
+						if (!latest.has(row.plan_id)) latest.set(row.plan_id, row.as_of);
+					}
+					for (const p of list) p.latestCheckAt = latest.get(p.id) ?? null;
+				}
 			}
 		} catch {
-			// optional latest check dates
+			// optional latest check dates & counts
 		}
 		return { state: { status: 'ready', plan: list[0] }, list, error: null };
 	} catch (e) {

@@ -233,25 +233,27 @@
 			onclose={() => (selected = null)}
 		/>
 	{/if}
-	<table class="sr-only">
-		<caption>{ariaLabel}</caption>
-		<thead>
-			<tr>
-				<th scope="col">구간</th>
-				{#each series as s, si (si)}<th scope="col">{s.name}</th>{/each}
-			</tr>
-		</thead>
-		<tbody>
-			{#each labels as lb, i (i)}
+	<div class="sr-only">
+		<table>
+			<caption>{ariaLabel}</caption>
+			<thead>
 				<tr>
-					<th scope="row">{lb}</th>
-					{#each series as s, si (si)}<td
-							>{Number.isFinite(s.values[i]) ? fmt(s.values[i]) : '—'}</td
-						>{/each}
+					<th scope="col">구간</th>
+					{#each series as s, si (si)}<th scope="col">{s.name}</th>{/each}
 				</tr>
-			{/each}
-		</tbody>
-	</table>
+			</thead>
+			<tbody>
+				{#each labels as lb, i (i)}
+					<tr>
+						<th scope="row">{lb}</th>
+						{#each series as s, si (si)}<td
+								>{Number.isFinite(s.values[i]) ? fmt(s.values[i]) : '—'}</td
+							>{/each}
+					</tr>
+				{/each}
+			</tbody>
+		</table>
+	</div>
 </div>
 
 <style>

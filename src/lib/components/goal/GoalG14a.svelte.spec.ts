@@ -12,7 +12,16 @@ afterEach(() => {
 describe('G14a: 기본값 · 프리셋 · 종목 검색 · 하단 공백 스크롤 수정', () => {
 	it('useDefaults=true 미저장 진입 시 기본 추천 초안이 채워지고, 비우기 클릭 시 입력 필요로 돌아간다', async () => {
 		await page.viewport(390, 844);
-		render(GoalPage, { today: '2026-12-18', savedPlan: { status: 'none' }, useDefaults: true });
+		render(GoalPage, {
+			today: '2026-12-18',
+			savedPlan: { status: 'none' },
+			useDefaults: true,
+			initialView: 'new',
+			initialOpenAdvanced: true
+		});
+		await vi.waitFor(() =>
+			expect(document.querySelector('[data-testid="goal-advanced-inner"]')).not.toBeNull()
+		);
 
 		expect(document.querySelector('[data-testid="goal-default-badge"]')).not.toBeNull();
 		await vi.waitFor(() => {
@@ -27,7 +36,7 @@ describe('G14a: 기본값 · 프리셋 · 종목 검색 · 하단 공백 스크�
 		await page.getByTestId('goal-clear-btn').click();
 		await vi.waitFor(() => {
 			const req = document.querySelector('[data-testid="goal-kpi-required"]')?.textContent ?? '';
-			expect(req).toContain('입력 필요');
+			expect(req).toContain('—');
 		});
 	});
 
@@ -52,7 +61,16 @@ describe('G14a: 기본값 · 프리셋 · 종목 검색 · 하단 공백 스크�
 			)
 		);
 
-		render(GoalPage, { today: '2026-12-18', savedPlan: { status: 'none' }, useDefaults: true });
+		render(GoalPage, {
+			today: '2026-12-18',
+			savedPlan: { status: 'none' },
+			useDefaults: true,
+			initialView: 'new',
+			initialOpenAdvanced: true
+		});
+		await vi.waitFor(() =>
+			expect(document.querySelector('[data-testid="ticker-search-input"]')).not.toBeNull()
+		);
 		await page.getByTestId('ticker-search-input').fill('NVDA');
 		await page.getByTestId('ticker-search-btn').click();
 
@@ -74,6 +92,8 @@ describe('G14a: 기본값 · 프리셋 · 종목 검색 · 하단 공백 스크�
 		for (const width of [360, 390]) {
 			await page.viewport(width, 844);
 			const { unmount } = render(GoalPage, {
+				initialView: 'new',
+				initialOpenAdvanced: true,
 				today: '2026-12-18',
 				savedPlan: { status: 'none' },
 				useDefaults: true
@@ -81,8 +101,10 @@ describe('G14a: 기본값 · 프리셋 · 종목 검색 · 하단 공백 스크�
 
 			expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width + 1);
 
-			const groups = [...document.querySelectorAll<HTMLDetailsElement>('.group')];
-			expect(groups.length).toBeGreaterThanOrEqual(3);
+			await vi.waitFor(() =>
+				expect(document.querySelectorAll('details.group').length).toBeGreaterThanOrEqual(3)
+			);
+			const groups = [...document.querySelectorAll<HTMLDetailsElement>('details.group')];
 			for (const g of groups) {
 				expect(getComputedStyle(g).display).toBe('block');
 				if (!g.open) {

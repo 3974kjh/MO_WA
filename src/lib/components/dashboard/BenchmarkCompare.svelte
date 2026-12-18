@@ -200,15 +200,17 @@
 				{/if}
 			</span>
 		</div>
-		<table class="sr-only">
-			<caption>내 수익률과 코스피 누적 수익률(첫 비교일 0%)</caption>
-			<thead><tr><th>날짜</th><th>내 수익률</th><th>코스피</th></tr></thead>
-			<tbody>
-				{#each ready.points as p (p.as_of)}
-					<tr><td>{p.as_of}</td><td>{pct(p.mine)}</td><td>{pct(p.kospi)}</td></tr>
-				{/each}
-			</tbody>
-		</table>
+		<div class="sr-only">
+			<table>
+				<caption>내 수익률과 코스피 누적 수익률(첫 비교일 0%)</caption>
+				<thead><tr><th>날짜</th><th>내 수익률</th><th>코스피</th></tr></thead>
+				<tbody>
+					{#each ready.points as p (p.as_of)}
+						<tr><td>{p.as_of}</td><td>{pct(p.mine)}</td><td>{pct(p.kospi)}</td></tr>
+					{/each}
+				</tbody>
+			</table>
+		</div>
 		<p class="note">
 			{#if ready.skipped.length}보유 종목이 바뀌었거나 기록이 일주일 넘게 끊긴 구간 {ready.skipped
 					.length}곳은 두 선 모두 건너뛰었어요.{/if}

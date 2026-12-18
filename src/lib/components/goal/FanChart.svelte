@@ -132,19 +132,21 @@
 		<li><i class="sw principal"></i>낸 돈</li>
 		<li><i class="sw target"></i>목표</li>
 	</ul>
-	<table class="sr-only">
-		<caption>{ariaLabel} 값</caption>
-		<thead><tr><th>시점</th><th>하위 10%</th><th>중간</th><th>상위 10%</th></tr></thead>
-		<tbody>
-			{#each model.points as p (p.month)}
-				<tr
-					><td>{monthLabel(p.month)}</td><td>{krwText(p.p10)}</td><td>{krwText(p.p50)}</td><td
-						>{krwText(p.p90)}</td
-					></tr
-				>
-			{/each}
-		</tbody>
-	</table>
+	<div class="sr-only">
+		<table>
+			<caption>{ariaLabel} 값</caption>
+			<thead><tr><th>시점</th><th>하위 10%</th><th>중간</th><th>상위 10%</th></tr></thead>
+			<tbody>
+				{#each model.points as p (p.month)}
+					<tr
+						><td>{monthLabel(p.month)}</td><td>{krwText(p.p10)}</td><td>{krwText(p.p50)}</td><td
+							>{krwText(p.p90)}</td
+						></tr
+					>
+				{/each}
+			</tbody>
+		</table>
+	</div>
 </div>
 
 <style>

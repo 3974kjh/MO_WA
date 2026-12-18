@@ -57,7 +57,7 @@ describe('BenchmarkCompare', () => {
 		expect(container.querySelector('.note')?.textContent).toContain(
 			'1곳은 두 선 모두 건너뛰었어요'
 		);
-		expect(container.querySelectorAll('table.sr-only tbody tr')).toHaveLength(12);
+		expect(container.querySelectorAll('.sr-only table tbody tr')).toHaveLength(12);
 	});
 
 	it('뒤처지면 차이는 파랑', async () => {

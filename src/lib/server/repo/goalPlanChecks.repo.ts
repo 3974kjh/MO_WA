@@ -165,3 +165,70 @@ export async function listThesisChecks(
 	if (error) return wrap([] as GoalPlanCheckRow[], error);
 	return { data: (data ?? []) as GoalPlanCheckRow[], error: null, missing: false };
 }
+
+export interface GoalPlanCheckStat {
+	planId: string;
+	latestCheckAt: string | null;
+	count: number;
+}
+
+/** §35 목록 카드용: 목표별 최근 점검일(as_of)과 전체 점검 건수(모든 kind) */
+export async function listGoalPlanCheckStats(
+	repo: RepoClient,
+	planIds: readonly string[]
+): Res<GoalPlanCheckStat[]> {
+	if (planIds.length === 0) return { data: [], error: null, missing: false };
+	const owner = requireOwnerId(repo);
+	const replies = await Promise.all(
+		planIds.map((id) =>
+			withOwnerFilter(
+				fromRepo(repo, 'goal_plan_checks').select('as_of', { count: 'exact' }).eq('plan_id', id),
+				owner
+			)
+				.order('as_of', { ascending: false })
+				.order('id', { ascending: false })
+				.limit(1)
+		)
+	);
+	const stats: GoalPlanCheckStat[] = [];
+	for (let i = 0; i < replies.length; i++) {
+		const { data, count, error } = replies[i];
+		if (error) return wrap([] as GoalPlanCheckStat[], error);
+		const row = ((data ?? []) as Array<{ as_of?: string }>)[0];
+		stats.push({
+			planId: planIds[i],
+			latestCheckAt: row?.as_of ?? null,
+			count: typeof count === 'number' ? count : row ? 1 : 0
+		});
+	}
+	return { data: stats, error: null, missing: false };
+}
+
+/** §35 상세 쌓인 기록: 특정 목표의 전체 점검 기록(daily·thesis·drop_compare, 최신순) + 총 건수 */
+export async function listGoalPlanChecksForPlan(
+	repo: RepoClient,
+	planId: string,
+	limit: number,
+	offset = 0
+): Promise<{ data: GoalPlanCheckRow[]; total: number; error: Error | null; missing: boolean }> {
+	const safeLimit = Math.max(1, Math.min(50, Math.trunc(limit)));
+	const safeOffset = Math.max(0, Math.trunc(offset));
+	const { data, count, error } = await withOwnerFilter(
+		fromRepo(repo, 'goal_plan_checks').select(COLS, { count: 'exact' }).eq('plan_id', planId),
+		requireOwnerId(repo)
+	)
+		.order('as_of', { ascending: false })
+		.order('id', { ascending: false })
+		.range(safeOffset, safeOffset + safeLimit - 1);
+	if (error) {
+		const w = wrap([] as GoalPlanCheckRow[], error);
+		return { ...w, total: 0 };
+	}
+	const rows = (data ?? []) as GoalPlanCheckRow[];
+	return {
+		data: rows,
+		total: typeof count === 'number' ? count : safeOffset + rows.length,
+		error: null,
+		missing: false
+	};
+}

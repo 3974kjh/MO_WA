@@ -1,5 +1,5 @@
 import { page } from 'vitest/browser';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { EMPTY_FORM } from '$lib/goal/form';
 import { EMPTY_RULES } from '$lib/goal/rules';
@@ -54,12 +54,16 @@ const FOUR: SavedPlan[] = [
 	mkPlan(P_INACT, '단기 여행 자금', 'inactive')
 ];
 
+beforeEach(() => {
+	window.history.replaceState({}, '', '/goal');
+});
+
 afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-describe('G14b 목표 카드 목록 및 4가지 상태 UI', () => {
-	it('4가지 상태 라벨·버튼·안내 문구가 정확히 표시된다', async () => {
+describe('G14b · §35 목표 카드 허브 및 4가지 상태 UI', () => {
+	it('4가지 상태 라벨이 허브 카드에 표시되고, 상세 상태 줄에 상태별 동작 버튼이 표시된다', async () => {
 		render(GoalPage, {
 			savedPlan: { status: 'ready', plan: FOUR[0] },
 			savedPlans: FOUR,
@@ -67,37 +71,30 @@ describe('G14b 목표 카드 목록 및 4가지 상태 UI', () => {
 			useDefaults: true
 		});
 
-		await expect.element(page.getByTestId('goal-plan-cards')).toBeVisible();
-		await expect.element(page.getByTestId('card-status-' + P_TRACK)).toHaveTextContent('추적중');
-		await expect
-			.element(page.getByTestId('card-status-' + P_REV))
-			.toHaveTextContent('AI 점검 완료');
-		await expect
-			.element(page.getByTestId('card-status-' + P_PEND))
-			.toHaveTextContent('AI 점검 대기중');
-		await expect.element(page.getByTestId('card-status-' + P_INACT)).toHaveTextContent('비활성화');
-
-		// tracking: 추적 해제 + 비활성화
-		await expect.element(page.getByTestId('card-untrack-' + P_TRACK)).toBeVisible();
-		await expect.element(page.getByTestId('card-deactivate-' + P_TRACK)).toBeVisible();
-		// reviewed: 추적 시작 + 비활성화
-		await expect.element(page.getByTestId('card-track-' + P_REV)).toBeVisible();
-		// pending_review: 추적 시작 버튼 없음 + 안내 문구
-		expect(document.querySelector('[data-testid="card-track-' + P_PEND + '"]')).toBeNull();
+		await expect.element(page.getByTestId('goal-hub')).toBeVisible();
+		await expect.element(page.getByTestId('goal-card-' + P_TRACK)).toHaveTextContent('추적중');
+		await expect.element(page.getByTestId('goal-card-' + P_REV)).toHaveTextContent('AI 점검 완료');
 		await expect
 			.element(page.getByTestId('goal-card-' + P_PEND))
-			.toHaveTextContent('AI 점검 완료 후 추적 가능');
-		// inactive: 다시 켜기
-		await expect.element(page.getByTestId('card-reactivate-' + P_INACT)).toBeVisible();
+			.toHaveTextContent('AI 점검 대기중');
+		await expect.element(page.getByTestId('goal-card-' + P_INACT)).toHaveTextContent('비활성화');
 		expect(
 			document.querySelector('[data-testid="goal-card-' + P_INACT + '"]')?.getAttribute('data-st')
 		).toBe('inactive');
+
+		// pending_review 카드 열기 → 추적 시작 버튼 없음 + 안내 문구
+		await page.getByTestId('goal-card-open-' + P_PEND).click();
+		await expect.element(page.getByTestId('goal-status-bar')).toBeVisible();
+		await expect
+			.element(page.getByTestId('goal-status-bar'))
+			.toHaveTextContent('AI 점검 완료 후 추적 가능');
+		expect(document.querySelector('[data-testid="goal-status-track"]')).toBeNull();
+		await expect.element(page.getByTestId('goal-status-deactivate')).toBeVisible();
 	});
 
-	it('AI 점검 완료 카드에서 추적 시작 클릭 시 기존 추적중은 AI 점검 완료로 전환된다', async () => {
-		const origFetch = globalThis.fetch.bind(globalThis);
+	it('AI 점검 완료 카드 상세에서 추적 시작 클릭 시 기존 추적중은 AI 점검 완료로 전환된다', async () => {
 		const calls: string[] = [];
-		vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+		vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
 			const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
 			if (url.includes('setPlanStatus')) {
 				calls.push(url);
@@ -112,7 +109,18 @@ describe('G14b 목표 카드 목록 및 4가지 상태 UI', () => {
 					)
 				);
 			}
-			return origFetch(input, init);
+			return Promise.resolve(
+				new Response(
+					JSON.stringify({
+						status: 'ready',
+						planId: P_REV,
+						checks: { items: [], total: 0, hasMore: false },
+						revisions: { items: [], total: 0, hasMore: false },
+						thesisItems: []
+					}),
+					{ status: 200, headers: { 'content-type': 'application/json' } }
+				)
+			);
 		});
 
 		render(GoalPage, {
@@ -122,17 +130,22 @@ describe('G14b 목표 카드 목록 및 4가지 상태 UI', () => {
 			useDefaults: true
 		});
 
-		await expect.element(page.getByTestId('card-track-' + P_REV)).toBeVisible();
-		await page.getByTestId('card-track-' + P_REV).click();
+		await page.getByTestId('goal-card-open-' + P_REV).click();
+		await expect.element(page.getByTestId('goal-status-track')).toBeVisible();
+		await page.getByTestId('goal-status-track').click();
 
-		await expect.element(page.getByTestId('card-status-' + P_REV)).toHaveTextContent('추적중');
-		await expect
-			.element(page.getByTestId('card-status-' + P_TRACK))
-			.toHaveTextContent('AI 점검 완료');
+		await expect.element(page.getByTestId('goal-detail-status')).toHaveTextContent('추적중');
 		expect(calls).toHaveLength(1);
+
+		// 목록으로 돌아오면 기존 추적중은 AI 점검 완료로 변경됨
+		await page.getByTestId('goal-back-btn').click();
+		await expect.element(page.getByTestId('goal-card-' + P_REV)).toHaveTextContent('추적중');
+		await expect
+			.element(page.getByTestId('goal-card-' + P_TRACK))
+			.toHaveTextContent('AI 점검 완료');
 	});
 
-	it('카드 선택 시 편집기에 반영되고 + 새 목표 추가 클릭 시 미저장 초안으로 전환된다', async () => {
+	it('카드 선택 시 상세 편집기로 전환되고 + 새 목표 클릭 시 신규 초안으로 전환된다', async () => {
 		render(GoalPage, {
 			savedPlan: { status: 'ready', plan: FOUR[0] },
 			savedPlans: FOUR,
@@ -140,14 +153,15 @@ describe('G14b 목표 카드 목록 및 4가지 상태 UI', () => {
 			useDefaults: true
 		});
 
-		await expect.element(page.getByTestId('card-select-' + P_REV)).toBeVisible();
-		await page.getByTestId('card-select-' + P_REV).click();
-		const titleInput = document.querySelector<HTMLInputElement>('#gp-title');
+		await page.getByTestId('goal-card-open-' + P_REV).click();
+		const titleInput = document.querySelector<HTMLInputElement>('#gb-title');
 		expect(titleInput?.value).toBe('내집마련 3억');
 
-		await page.getByTestId('goal-new-card-btn').click();
-		expect(document.querySelector<HTMLInputElement>('#gp-title')?.value).toBe('새 목표 계획');
-		await expect.element(page.getByTestId('goal-plan-save')).toHaveTextContent('계획 저장');
+		await page.getByTestId('goal-back-btn').click();
+		await expect.element(page.getByTestId('goal-new-btn')).toBeVisible();
+		await page.getByTestId('goal-new-btn').click();
+		expect(document.querySelector<HTMLInputElement>('#gb-title')?.value).toBe('');
+		await expect.element(page.getByTestId('goal-save-btn')).toHaveTextContent('목표 저장');
 	});
 
 	it('360px 모바일 뷰포트에서 가로 넘침 없고 버튼 터치 영역 >= 44px', async () => {
@@ -159,15 +173,11 @@ describe('G14b 목표 카드 목록 및 4가지 상태 UI', () => {
 			useDefaults: true
 		});
 
-		await expect.element(page.getByTestId('goal-plan-cards')).toBeVisible();
+		await expect.element(page.getByTestId('goal-hub')).toBeVisible();
 		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(360);
-		const btns = [
-			...document.querySelectorAll<HTMLButtonElement>('[data-testid="goal-plan-cards"] button')
-		];
-		expect(btns.length).toBeGreaterThanOrEqual(6);
-		for (const b of btns) {
-			const rect = b.getBoundingClientRect();
-			expect(rect.height).toBeGreaterThanOrEqual(44);
-		}
+		const newBtn = document.querySelector<HTMLButtonElement>('[data-testid="goal-new-btn"]')!;
+		expect(newBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+		const cards = [...document.querySelectorAll<HTMLElement>('[data-testid^="goal-card-open-"]')];
+		expect(cards.length).toBe(4);
 	});
 });

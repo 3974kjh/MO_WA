@@ -66,6 +66,6 @@ describe('BarChart 렌더', () => {
 			expect(boxes[i].x).toBeGreaterThanOrEqual(boxes[i - 1].x + boxes[i - 1].width);
 		const svgW = Number(root.querySelector('svg.chart')!.getAttribute('width'));
 		for (const b of boxes) expect(b.x + b.width).toBeLessThanOrEqual(svgW);
-		expect(root.querySelector('table.sr-only td')!.textContent).toBe('+123,456,789,012');
+		expect(root.querySelector('.sr-only table td')!.textContent).toBe('+123,456,789,012');
 	});
 });

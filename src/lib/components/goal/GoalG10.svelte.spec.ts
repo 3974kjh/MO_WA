@@ -59,7 +59,7 @@ const settle = async () => {
 		await tick();
 	}
 };
-const save = () => q<HTMLButtonElement>('[data-testid="goal-plan-save"]');
+const save = () => q<HTMLButtonElement>('[data-testid="goal-save-btn"]');
 
 let fetchSpy: ReturnType<typeof vi.spyOn>;
 beforeEach(async () => {
@@ -71,109 +71,134 @@ afterEach(() => {
 	document.body.innerHTML = '';
 });
 
-describe('분기 잠금(G10)', () => {
-	it('잠금 중: 배너 "다음 전략 변경 가능: 날짜 (KST)", 전략 변경(월 적립 늘리기)은 저장 꺼짐·사유 칸 없음', () => {
+describe('분기 잠금(G10 · §35)', () => {
+	it('잠금 중: 전략 변경(월 적립 늘리기)은 저장 비활성·잠금 안내·사유 칸 없음', () => {
 		render(GoalPage, {
+			initialView: 'edit',
 			holdings: HOLD,
 			savedPlan: ready_(plan({ lockedUntil: '2027-01-01' })),
 			today: '2026-12-18'
 		});
-		expect(q('[data-testid="goal-plan-lock"]').textContent).toContain(
-			'다음 전략 변경 가능: 2027-01-01 (KST)'
-		);
-		typeIn(q<HTMLInputElement>('#gf-monthly'), '1500000');
-		expect(q('[data-testid="goal-plan-kind"]').textContent).toContain(
-			'잠금 중이라 지금은 저장할 수 없어요'
-		);
-		expect(q('[data-testid="goal-plan-changes"]').textContent).toContain('전략 변경');
-		expect(document.querySelector('[data-testid="goal-plan-reason"]')).toBeNull();
-		expect(save().disabled).toBe(true);
+		typeIn(q<HTMLInputElement>('#gb-monthly'), '150');
+		expect(q('[data-testid="goal-save-disabled-reason"]').textContent).toContain('2027-01-01');
+		expect(document.querySelector('[data-testid="goal-change-reason"]')).toBeNull();
+		expect(save().getAttribute('aria-disabled')).toBe('true');
 	});
 	it('잠금 중 위험 줄이기(월 적립 줄이기): 사유를 적어야 저장, 사유가 본문에 실리고 잠금은 그대로', async () => {
-		fetchSpy.mockResolvedValue(
-			actionRes('success', 200, {
+		fetchSpy.mockImplementation(async (input: unknown) => {
+			if (String(input).includes('/goal/history/')) {
+				return new Response(
+					JSON.stringify({
+						status: 'unavailable',
+						planId: PID,
+						checks: { items: [], total: 0, hasMore: false },
+						revisions: { items: [], total: 0, hasMore: false },
+						thesisItems: []
+					}),
+					{ status: 200 }
+				);
+			}
+			return actionRes('success', 200, {
 				ok: true,
 				id: PID,
 				version: 4,
 				updatedAt: '2026-12-18T02:00:00Z',
 				lockedUntil: '2027-01-01',
 				changeKind: 'conservative'
-			})
-		);
+			});
+		});
 		render(GoalPage, {
+			initialView: 'edit',
 			holdings: HOLD,
 			savedPlan: ready_(plan({ lockedUntil: '2027-01-01' })),
 			today: '2026-12-18'
 		});
-		typeIn(q<HTMLInputElement>('#gf-monthly'), '500000');
-		expect(q('[data-testid="goal-plan-kind"]').textContent).toContain('위험 줄이기');
-		expect(save().disabled).toBe(true);
-		typeIn(q<HTMLTextAreaElement>('[data-testid="goal-plan-reason"]'), '   ');
-		expect(save().disabled).toBe(true);
-		typeIn(q<HTMLTextAreaElement>('[data-testid="goal-plan-reason"]'), '지출 증가');
-		expect(save().disabled).toBe(false);
+		typeIn(q<HTMLInputElement>('#gb-monthly'), '50');
+		expect(save().getAttribute('aria-disabled')).toBe('true');
+		typeIn(q<HTMLInputElement>('[data-testid="goal-change-reason"]'), '   ');
+		expect(save().getAttribute('aria-disabled')).toBe('true');
+		typeIn(q<HTMLInputElement>('[data-testid="goal-change-reason"]'), '지출 증가');
+		expect(save().getAttribute('aria-disabled')).toBe('false');
 		save().click();
-		await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1), { timeout: 10_000 });
-		await vi.waitFor(() => expect(document.body.textContent).toContain('계획을 저장했어요'), {
+		await vi.waitFor(() => expect(document.body.textContent).toContain('저장 완료 (v4)'), {
 			timeout: 10_000
 		});
-		const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
-		const body = JSON.parse(String((init.body as FormData).get('plan')));
+		const saveCall = fetchSpy.mock.calls.find((c: unknown[]) =>
+			String(c[0]).includes('savePlan')
+		) as [string, RequestInit];
+		const body = JSON.parse(String((saveCall[1].body as FormData).get('plan')));
 		expect(body).toMatchObject({ id: PID, version: 3, reason: '지출 증가' });
-		expect(q('[data-testid="goal-plan-lock"]').textContent).toContain('2027-01-01');
-		expect(document.querySelector('[data-testid="goal-plan-reason"]')).toBeNull();
+		expect(document.querySelector('[data-testid="goal-change-reason"]')).toBeNull();
 	});
-	it('잠금 아님 + 전략 변경: 저장하면 잠긴다는 안내, 성공 후 잠금 배너가 생긴다', async () => {
-		fetchSpy.mockResolvedValue(
-			actionRes('success', 200, {
+	it('잠금 아님 + 전략 변경: 사유 입력 후 저장 성공 및 인라인 피드백 표시', async () => {
+		fetchSpy.mockImplementation(async (input: unknown) => {
+			if (String(input).includes('/goal/history/')) {
+				return new Response(
+					JSON.stringify({
+						status: 'unavailable',
+						planId: PID,
+						checks: { items: [], total: 0, hasMore: false },
+						revisions: { items: [], total: 0, hasMore: false },
+						thesisItems: []
+					}),
+					{ status: 200 }
+				);
+			}
+			return actionRes('success', 200, {
 				ok: true,
 				id: PID,
 				version: 4,
 				updatedAt: '2026-12-18T02:00:00Z',
 				lockedUntil: '2027-01-01',
 				changeKind: 'strategy_change'
-			})
-		);
-		render(GoalPage, { holdings: HOLD, savedPlan: ready_(plan()), today: '2026-12-18' });
-		expect(document.querySelector('[data-testid="goal-plan-lock"]')).toBeNull();
-		typeIn(q<HTMLInputElement>('#gf-monthly'), '1500000');
-		expect(q('[data-testid="goal-plan-kind"]').textContent).toContain(
-			'2027-01-01(KST)까지 전략이 잠겨요'
-		);
-		typeIn(q<HTMLTextAreaElement>('[data-testid="goal-plan-reason"]'), '연봉 인상');
+			});
+		});
+		render(GoalPage, {
+			initialView: 'edit',
+			holdings: HOLD,
+			savedPlan: ready_(plan()),
+			today: '2026-12-18'
+		});
+		typeIn(q<HTMLInputElement>('#gb-monthly'), '150');
+		typeIn(q<HTMLInputElement>('[data-testid="goal-change-reason"]'), '연봉 인상');
 		save().click();
-		await vi.waitFor(
-			() =>
-				expect(q('[data-testid="goal-plan-lock"]')?.textContent).toContain(
-					'다음 전략 변경 가능: 2027-01-01 (KST)'
-				),
-			{ timeout: 10_000 }
-		);
-		expect(document.body.textContent).toContain('다음 전략 변경은 2027-01-01(KST)부터');
+		await vi.waitFor(() => expect(document.body.textContent).toContain('저장 완료 (v4)'), {
+			timeout: 10_000
+		});
 	});
 	it('잠금 중 이름만 바꾸면 기록 수정: 사유 없이 저장 가능, 423이 오면 서버 메시지를 보여 준다', async () => {
-		fetchSpy.mockResolvedValue(
-			actionRes('failure', 423, {
+		fetchSpy.mockImplementation(async (input: unknown) => {
+			if (String(input).includes('/goal/history/')) {
+				return new Response(
+					JSON.stringify({
+						status: 'unavailable',
+						planId: PID,
+						checks: { items: [], total: 0, hasMore: false },
+						revisions: { items: [], total: 0, hasMore: false },
+						thesisItems: []
+					}),
+					{ status: 200 }
+				);
+			}
+			return actionRes('failure', 423, {
 				code: 'LOCKED',
 				message: '전략은 2027-01-01(KST)부터 바꿀 수 있어요.',
 				lockedUntil: '2027-01-01'
-			})
-		);
+			});
+		});
 		render(GoalPage, {
+			initialView: 'edit',
 			holdings: HOLD,
 			savedPlan: ready_(plan({ lockedUntil: '2027-01-01' })),
 			today: '2026-12-18'
 		});
-		typeIn(q<HTMLInputElement>('#gp-title'), '새 이름');
-		expect(q('[data-testid="goal-plan-kind"]').textContent).toContain('기록 수정');
-		expect(document.querySelector('[data-testid="goal-plan-reason"]')).toBeNull();
-		expect(save().disabled).toBe(false);
+		typeIn(q<HTMLInputElement>('#gb-title'), '새 이름');
+		expect(document.querySelector('[data-testid="goal-change-reason"]')).toBeNull();
+		expect(save().getAttribute('aria-disabled')).toBe('false');
 		save().click();
 		await vi.waitFor(
 			() => expect(document.body.textContent).toContain('2027-01-01(KST)부터 바꿀 수'),
-			{
-				timeout: 10_000
-			}
+			{ timeout: 10_000 }
 		);
 	});
 });
@@ -302,17 +327,22 @@ describe('모바일 360/390px', () => {
 			await page.viewport(w, 800);
 			const R = [-0.1, -0.1, -0.15, 0.2, 0.2, 0.2];
 			render(GoalPage, {
+				initialView: 'edit',
+				initialOpenAdvanced: true,
 				holdings: HOLD,
 				savedPlan: ready_(plan({ lockedUntil: '2027-01-01' })),
 				today: '2026-12-18',
 				series: ready([synthSeries({ key: 'US:GOOGL', n: 6, ret: (i) => R[i], last: '2026-06' })]),
 				thesis: { status: 'ready', planId: PID, items: [] }
 			});
-			typeIn(q<HTMLInputElement>('#gf-monthly'), '500000');
+			await vi.waitFor(() =>
+				expect(document.querySelector('[data-testid="goal-thesis-save"]')).not.toBeNull()
+			);
+			typeIn(q<HTMLInputElement>('#gb-monthly'), '50');
 			await settle();
 			expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(w);
 			const targets = [
-				...qa('[data-testid="goal-plan-reason"]'),
+				...qa('[data-testid="goal-change-reason"]'),
 				...qa('.opt'),
 				q('[data-testid="goal-thesis-save"]'),
 				...qa('[data-testid="goal-drop"] .chip')

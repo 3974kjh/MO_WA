@@ -9,6 +9,7 @@ const repo = vi.hoisted(() => ({
 	listReturnSeries: vi.fn(),
 	listReturnSeriesKeys: vi.fn(),
 	listGoalPlansForPage: vi.fn(),
+	listGoalPlanCheckStats: vi.fn(),
 	listRecentGoalPlanChecks: vi.fn(),
 	saveGoalPlan: vi.fn(),
 	getGoalPlanHead: vi.fn(),
@@ -52,6 +53,7 @@ beforeEach(() => {
 	repo.listReturnSeries.mockResolvedValue({ data: [], error: null, missing: true });
 	repo.listReturnSeriesKeys.mockResolvedValue({ data: [], error: null, missing: true });
 	repo.listThesisChecks.mockResolvedValue({ data: [], error: null, missing: false });
+	repo.listGoalPlanCheckStats.mockResolvedValue({ data: [], error: null, missing: false });
 	repo.listRecentGoalPlanChecks.mockResolvedValue({ data: [], error: null, missing: false });
 });
 
@@ -62,8 +64,8 @@ describe('G14b /goal load & setPlanStatus', () => {
 			error: null,
 			missing: false
 		});
-		repo.listRecentGoalPlanChecks.mockResolvedValue({
-			data: [{ plan_id: P1, as_of: '2026-12-18' }],
+		repo.listGoalPlanCheckStats.mockResolvedValue({
+			data: [{ planId: P1, latestCheckAt: '2026-12-18', count: 3 }],
 			error: null,
 			missing: false
 		});

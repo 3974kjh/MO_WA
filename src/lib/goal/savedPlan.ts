@@ -100,6 +100,8 @@ export interface SavedPlan extends PlanDraft {
 	aiReviewedVersion?: number | null;
 	/** G14b 최근 점검 기준일(YYYY-MM-DD) */
 	latestCheckAt?: string | null;
+	/** §35 목표별 점검 기록 총 건수(모든 kind) */
+	checkCount?: number | null;
 }
 
 /** 표가 없으면(마이그레이션 전) unavailable → 저장 버튼 대신 '준비 중' */

@@ -164,7 +164,7 @@ afterEach(() => {
 
 describe('G11 스트레스 테스트 UI', () => {
 	it('빈 폼에서는 숫자 없이 "입력 필요"만 보인다', async () => {
-		render(GoalPage);
+		render(GoalPage, { initialView: 'new', initialOpenAdvanced: true });
 		await vi.waitFor(() =>
 			expect(document.querySelector('[data-testid="goal-stress-empty"]')).not.toBeNull()
 		);
@@ -243,6 +243,8 @@ describe('G11 스트레스 테스트 UI', () => {
 				} satisfies SavedPlan
 			};
 			render(GoalPage, {
+				initialView: 'edit',
+				initialOpenAdvanced: true,
 				savedPlan,
 				series: ready([sp, fx]),
 				today: '2026-12-18'

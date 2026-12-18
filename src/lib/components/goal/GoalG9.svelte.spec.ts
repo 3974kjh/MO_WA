@@ -50,7 +50,12 @@ afterEach(() => {
 
 describe('G9 가중치 조정 · 기여도 막대', () => {
 	it('기본 상태: 모든 항목이 "미검증 · 기본 0", 데이터 없으면 "데이터 없음"이고 합계 0.00%p', async () => {
-		render(GoalPage, { savedPlan: readyPlan(plan()), today: '2026-12-18' });
+		render(GoalPage, {
+			savedPlan: readyPlan(plan()),
+			today: '2026-12-18',
+			initialView: 'edit',
+			initialOpenAdvanced: true
+		});
 		await vi.waitFor(() =>
 			expect(document.querySelector('[data-testid="goal-weights"]')).not.toBeNull()
 		);
@@ -59,7 +64,7 @@ describe('G9 가중치 조정 · 기여도 막대', () => {
 		expect(q('[data-testid="goal-contrib-total"]').textContent).toContain('0.00%p');
 		expect(document.querySelector('[data-testid="goal-weights-reset"]')).toBeNull();
 		// 검증 근거 보기 클릭 시에만 /data/weights/v1.json을 지연 요청한다
-		expect(fetchSpy).not.toHaveBeenCalled();
+		expect(fetchSpy).not.toHaveBeenCalledWith('/data/weights/v1.json');
 		q<HTMLButtonElement>('[data-testid="goal-weights-meta-btn"]').click();
 		await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledWith('/data/weights/v1.json'));
 		expect(q('[data-testid="goal-weights-meta"]').textContent).toContain('Brier 개선 5% 이상');
@@ -67,6 +72,8 @@ describe('G9 가중치 조정 · 기여도 막대', () => {
 
 	it('사용자 조정 + 지표 입력: 양수는 빨강(up), 음수는 파랑(down), 합계 = 기여도 합, 초기화 복원', async () => {
 		render(GoalPage, {
+			initialView: 'edit',
+			initialOpenAdvanced: true,
 			savedPlan: readyPlan(plan()),
 			today: '2026-12-18',
 			factorInputs: {
@@ -109,6 +116,8 @@ describe('G9 가중치 조정 · 기여도 막대', () => {
 		it(w + 'px: 가로 넘침 없음, 모든 조작 버튼 44×44px 이상', async () => {
 			await page.viewport(w, 800);
 			render(GoalPage, {
+				initialView: 'edit',
+				initialOpenAdvanced: true,
 				savedPlan: readyPlan(
 					plan({
 						weights: { valuationMode: 'conservative', overrides: { fx: { retPp: 1 } } }

@@ -334,15 +334,17 @@
 			<span class="cnt">기록한 날 <b class="num">{view.length}</b>일</span>
 		</div>
 	{/if}
-	<table class="sr-only">
-		<caption>날짜별 총 평가금액</caption>
-		<thead><tr><th scope="col">날짜</th><th scope="col">총 평가금액</th></tr></thead>
-		<tbody>
-			{#each view as p (p.as_of)}<tr
-					><th scope="row">{dotDate(p.as_of)}</th><td>{won(p.total)}</td></tr
-				>{/each}
-		</tbody>
-	</table>
+	<div class="sr-only">
+		<table>
+			<caption>날짜별 총 평가금액</caption>
+			<thead><tr><th scope="col">날짜</th><th scope="col">총 평가금액</th></tr></thead>
+			<tbody>
+				{#each view as p (p.as_of)}<tr
+						><th scope="row">{dotDate(p.as_of)}</th><td>{won(p.total)}</td></tr
+					>{/each}
+			</tbody>
+		</table>
+	</div>
 </div>
 
 <style>

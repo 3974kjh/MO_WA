@@ -368,3 +368,45 @@ export async function getGoalPlanHead(
 	)[0];
 	return { data: row ?? null, error: null, missing: false };
 }
+
+export interface GoalPlanRevisionRow {
+	id: number;
+	plan_id: string;
+	version: number;
+	snapshot: Record<string, unknown>;
+	reason: string | null;
+	journal_entry_id: string | null;
+	created_at: string;
+}
+
+/** §35 상세 쌓인 기록: 특정 목표의 저장·변경 이력(최신 버전순) + 총 건수 */
+export async function listGoalPlanRevisions(
+	repo: RepoClient,
+	planId: string,
+	limit: number,
+	offset = 0
+): Promise<{ data: GoalPlanRevisionRow[]; total: number; error: Error | null; missing: boolean }> {
+	const safeLimit = Math.max(1, Math.min(51, Math.trunc(limit)));
+	const safeOffset = Math.max(0, Math.trunc(offset));
+	const { data, count, error } = await withOwnerFilter(
+		fromRepo(repo, 'goal_plan_revisions')
+			.select('id, plan_id, version, snapshot, reason, journal_entry_id, created_at', {
+				count: 'exact'
+			})
+			.eq('plan_id', planId),
+		requireOwnerId(repo)
+	)
+		.order('version', { ascending: false })
+		.range(safeOffset, safeOffset + safeLimit - 1);
+	if (error) {
+		const missing = isMissingRelationError(error);
+		return { data: [], total: 0, error: missing ? null : (error as Error), missing };
+	}
+	const rows = (data ?? []) as GoalPlanRevisionRow[];
+	return {
+		data: rows,
+		total: typeof count === 'number' ? count : safeOffset + rows.length,
+		error: null,
+		missing: false
+	};
+}

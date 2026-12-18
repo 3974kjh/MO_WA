@@ -35,6 +35,10 @@ declare global {
 			mwPicker?: string;
 			/** t514 탭 얕은 이동: 탭 줄 id → 캐시로 보이는 탭 키(서버에 다시 묻지 않은 탭) */
 			mwTab?: Record<string, string>;
+			/** §35 목표 전략 허브에서 pushState로 연 상세(닫기 = history.back) */
+			goalFromHub?: boolean;
+			/** §35 목표 전략 허브 스크롤 위치 */
+			goalHubScroll?: number;
 		}
 		interface Platform {
 			env: Env;
