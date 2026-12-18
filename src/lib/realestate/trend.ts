@@ -184,7 +184,7 @@ export function shortDay(d: string | null | undefined): string {
 
 /**
  * §30 P0-4 발표일 표기: 날짜 부분(`YYYY-MM-DD`)만 읽어 `MM/DD`. 시각·오프셋이 붙어도(`2026-11-30T09:00:00+09:00`)
- * Date로 바꾸지 않아 시간대에 따라 날짜가 밀리지 않는다. 해석 못 하면 '—'.
+ * 표시 값은 Date로 바꾸지 않아 시간대에 따라 날짜가 밀리지 않는다(Date.UTC는 날짜 유효성 확인에만 쓴다). 해석 못 하면 '—'.
  */
 export function publishedDay(d: string | null | undefined): string {
 	const m = d ? /^(\d{4})-(\d{2})-(\d{2})(?:$|[T ])/.exec(d.trim()) : null;
@@ -192,5 +192,10 @@ export function publishedDay(d: string | null | undefined): string {
 	const mo = Number(m[2]);
 	const da = Number(m[3]);
 	if (mo < 1 || mo > 12 || da < 1 || da > 31) return '—';
+	// 리뷰 L-1: 실제 달력에 있는 날짜인지(2026-02-30 등 제외) — UTC 왕복으로 확인
+	const y = Number(m[1]);
+	const dt = new Date(Date.UTC(y, mo - 1, da));
+	if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== da)
+		return '—';
 	return `${m[2]}/${m[3]}`;
 }

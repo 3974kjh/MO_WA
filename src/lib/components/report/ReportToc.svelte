@@ -306,7 +306,7 @@
 		style:--rail-w={wide ? `${railW}px` : undefined}
 		{onkeydown}
 	>
-		{#if open}
+		{#if open && !(contained && head)}
 			<div class="panel" class:mw-panel-in={!wide} id={panelId}>
 				<div class="ph">
 					<span class="pt">목차</span>
@@ -352,12 +352,14 @@
 					{/each}
 				</ol>
 			</div>
-		{:else}
+		{/if}
+		{#if !(open && !(contained && head))}
 			<button
 				type="button"
 				class="pill mw-panel-in"
 				bind:this={toggle}
-				aria-expanded="false"
+				aria-expanded={contained && head ? open : false}
+				aria-controls={contained && head ? panelId : undefined}
 				data-testid="report-toc-toggle"
 				title={current.text}
 				onclick={onToggle}
@@ -369,6 +371,54 @@
 				</span>
 				<span class="sr-only">, 펼치기</span>
 			</button>
+			{#if contained && head && open}
+				<!-- 리뷰 M-1: 머리 안 목차는 펼쳐도 접힌 버튼을 그대로 두어 머리 배치가 바뀌지 않고, 목록은 버튼 아래에 띄운다 -->
+				<div class="panel" class:mw-panel-in={!wide} id={panelId}>
+					<div class="ph">
+						<span class="pt">목차</span>
+						<span class="pn num" aria-hidden="true">{cur + 1} / {items.length}</span>
+						<button
+							type="button"
+							class="close"
+							aria-label="목차 접기"
+							aria-expanded="true"
+							aria-controls={panelId}
+							onclick={() => {
+								open = false;
+								void tick().then(() => toggle?.focus());
+							}}
+						>
+							<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"
+								><path
+									d="M4 6l4 4 4-4"
+									fill="none"
+									stroke="currentColor"
+									stroke-width="1.6"
+									stroke-linecap="round"
+									stroke-linejoin="round"
+								/></svg
+							>
+						</button>
+					</div>
+					<div class="bar" aria-hidden="true">
+						<span style:width="{((cur + 1) / items.length) * 100}%"></span>
+					</div>
+					<ol bind:this={list}>
+						{#each items as t, i (t.id)}
+							<li class="l{t.level}" class:done={i < cur}>
+								<a
+									href="#{t.id}"
+									aria-current={i === cur ? 'location' : undefined}
+									title={t.text}
+									onclick={(e) => go(e, i)}
+									data-testid="report-toc-item"
+									><span class="dot" aria-hidden="true"></span><span class="tt">{t.text}</span></a
+								>
+							</li>
+						{/each}
+					</ol>
+				</div>
+			{/if}
 		{/if}
 	</nav>
 {/if}
@@ -654,12 +704,17 @@
 		top: auto;
 		right: auto;
 		flex: none;
+		/* 리뷰 M-1: 펼쳐도(.open 너비 var(--toc-w)) 머리 안 목차 칸은 접힌 버튼 폭 그대로 — 제목·머리 높이가 눌리지 않게 */
+		width: max-content;
+		max-width: none;
 	}
 	.rtoc.contained.in-head .panel {
 		position: absolute;
-		top: calc(100% + 4px);
+		top: calc(100% + 6px);
 		right: 0;
-		width: var(--toc-w);
+		left: auto;
+		width: min(256px, calc(100vw - 24px));
+		z-index: 6;
 	}
 	.panel,
 	.pill {

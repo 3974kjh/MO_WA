@@ -6,6 +6,7 @@ import {
 	metricsFor,
 	parseTrendQuery,
 	safeHttpUrl,
+	publishedDay,
 	shortDay,
 	trendHref,
 	type StatRow
@@ -161,6 +162,17 @@ describe('표기', () => {
 	it('날짜·주소 도우미', () => {
 		expect(shortDay('2026-11-23')).toBe('11/23');
 		expect(shortDay(null)).toBe('');
+	});
+	it('§30 P0-4 발표일: 날짜 부분만 MM/DD, 달력에 없는 날짜는 —(리뷰 L-1)', () => {
+		expect(publishedDay('2026-11-30T09:00:00+09:00')).toBe('11/30');
+		expect(publishedDay('2026-11-30')).toBe('11/30');
+		expect(publishedDay('2026-02-30')).toBe('—');
+		expect(publishedDay('2026-02-29')).toBe('—');
+		expect(publishedDay('2024-02-29')).toBe('02/29');
+		expect(publishedDay('2026-04-31')).toBe('—');
+		expect(publishedDay('2026-13-01')).toBe('—');
+		expect(publishedDay('not a date')).toBe('—');
+		expect(publishedDay(null)).toBe('—');
 		expect(safeHttpUrl('ftp://x.y')).toBeNull();
 		expect(safeHttpUrl(null)).toBeNull();
 	});
