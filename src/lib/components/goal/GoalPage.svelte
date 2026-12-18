@@ -341,6 +341,9 @@
 			preferKey={wantKey}
 			start={parsedForm.start}
 			{monthly}
+			months={view.months}
+			waterfall={view.waterfall}
+			fanMedianEnd={view.fan ? (view.fan.points[view.fan.points.length - 1]?.p50 ?? null) : null}
 			lossLimit={parsedForm.lossLimit}
 			rules={parsedRules}
 			{weights}

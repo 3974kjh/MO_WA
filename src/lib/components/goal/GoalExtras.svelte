@@ -5,6 +5,7 @@
 	 * 하나의 동적 청크로 묶어 app.js mapDeps 항목 증가 없이 /goal 초기 번들 여유를 확보한다.
 	 */
 	import Card from '$lib/components/ui/Card.svelte';
+	import type { NetResult } from '$lib/goal/cost';
 	import type { GlidePoint, ProtectionConfig } from '$lib/goal/glidePath';
 	import type { GoalRules } from '$lib/goal/rules';
 	import type { ThesisState } from '$lib/goal/thesis';
@@ -13,6 +14,7 @@
 	import DropCompare from './DropCompare.svelte';
 	import GlidePathCard from './GlidePathCard.svelte';
 	import StressTest from './StressTest.svelte';
+	import TaxAccountCompare from './TaxAccountCompare.svelte';
 	import ThesisCheck from './ThesisCheck.svelte';
 	import WeightsCard from './WeightsCard.svelte';
 
@@ -23,6 +25,9 @@
 		preferKey,
 		start,
 		monthly,
+		months,
+		waterfall,
+		fanMedianEnd,
 		lossLimit,
 		rules,
 		weights,
@@ -43,6 +48,9 @@
 		preferKey: string | null;
 		start: number | null;
 		monthly: number | null;
+		months: number | null;
+		waterfall: Extract<NetResult, { status: 'ok' }> | null;
+		fanMedianEnd: number | null;
 		lossLimit: number | null;
 		rules: GoalRules | null;
 		weights: WeightConfig;
@@ -72,6 +80,21 @@
 		{probabilityText}
 		{worstText}
 		onchange={onprotection}
+	/>
+</Card>
+
+<Card title="절세 계좌 비교 (일반 · ISA · 연금저축 · IRP)">
+	<TaxAccountCompare
+		ready={viewOk}
+		{start}
+		{monthly}
+		{months}
+		{assetClass}
+		{waterfall}
+		{fanMedianEnd}
+		riskyAssetRatio={protection.glide.mode !== 'off' && protection.glide.startStockPct !== null
+			? protection.glide.startStockPct / 100
+			: 1}
 	/>
 </Card>
 
