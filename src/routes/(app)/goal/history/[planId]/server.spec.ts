@@ -159,3 +159,45 @@ describe('GET /goal/history/[planId]', () => {
 		expect(body.status).toBe('unavailable');
 	});
 });
+
+describe('GET /goal/history/[planId] 점검 기록 전체 본문', () => {
+	it('목록 요약과 함께 note 원문 전체·result 원본·기록 시각(KST)을 내려준다', async () => {
+		const note =
+			'초기 AI 점검 완료(pending_review→reviewed). MDD 15% vs NAVER(-28.67%)/KT(-13.40%) 변동성 정합성.\n둘째 줄 메모';
+		repo.listGoalPlanChecksForPlan.mockResolvedValue({
+			data: [
+				{
+					id: 10,
+					plan_id: PA,
+					plan_version: 2,
+					as_of: '2026-12-18',
+					kind: 'daily',
+					result: { summary: '점검 필요', metrics: { mdd_limit_pct: 15 }, findings: ['a', 'b'] },
+					note,
+					client_ref: 'ref-1',
+					source_bot_id: 'bot-1',
+					created_at: '2026-12-18T09:00:00Z'
+				}
+			],
+			total: 1,
+			error: null,
+			missing: false
+		});
+		repo.listGoalPlanRevisions.mockResolvedValue({
+			data: [],
+			total: 0,
+			error: null,
+			missing: false
+		});
+		const res = await GET(mkEvent(PA));
+		expect(res.status).toBe(200);
+		const body = await res.json();
+		expect(body.checks.items[0].note).toBe(note);
+		expect(body.checks.items[0].result).toEqual({
+			summary: '점검 필요',
+			metrics: { mdd_limit_pct: 15 },
+			findings: ['a', 'b']
+		});
+		expect(body.checks.items[0].createdAtKst).toBe('2026-12-18 18:00');
+	});
+});

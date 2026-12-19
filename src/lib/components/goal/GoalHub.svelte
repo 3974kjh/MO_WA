@@ -1,15 +1,18 @@
 <script lang="ts">
 	/**
 	 * §35-1 목표 전략 첫 화면: 카드 모아보기 허브(/goal).
-	 * 저장된 목표 카드 영역만 노출. 카드 내 중첩 버튼 없음(제목 버튼 ::after로 카드 전체 클릭).
+	 * 첫 타일 = 점선 '+ 새 목표' 카드, 이어서 목표 카드(상단 요약 + 하단 정보 2단).
+	 * 카드 열기 버튼은 카드 전체를 덮는 sibling 오버레이 버튼(중첩 버튼 없음) → 어디를 한 번 눌러도 상세로 이동.
+	 * 좌상단 상태 아이콘 버튼(오버레이 위) → 허브에서 바로 상태 변경 메뉴.
 	 */
 	import {
 		GOAL_STATUS_LABEL,
+		GOAL_STATUS_ORDER,
 		normalizePlanStatus,
 		type GoalPlanStatus,
 		type SavedPlan
 	} from '$lib/goal/savedPlan';
-	import { formatCardShortDate } from '$lib/goal/history';
+	import { formatCardShortDate, formatKstDateTime } from '$lib/goal/history';
 	import { formatKoreanWonShort, HUB_PRESETS, type HubPresetId } from '$lib/goal/uxPresets';
 
 	let {
@@ -20,7 +23,8 @@
 		today,
 		onopen,
 		onnew,
-		onretry
+		onretry,
+		onplans
 	}: {
 		plans: readonly SavedPlan[];
 		available: boolean;
@@ -30,13 +34,133 @@
 		onopen: (plan: SavedPlan, triggerEl?: HTMLElement | null) => void;
 		onnew: (preset?: HubPresetId, triggerEl?: HTMLElement | null) => void;
 		onretry?: () => void;
+		/** 허브에서 상태를 바꾼 뒤 갱신된 목록 */
+		onplans?: (next: SavedPlan[]) => void;
 	} = $props();
 
-	function statusSymbol(st: GoalPlanStatus): string {
-		if (st === 'tracking') return '●';
-		if (st === 'reviewed') return '✓';
-		if (st === 'inactive') return '–';
-		return '○';
+	type StatusAction = 'deactivate' | 'track' | 'untrack' | 'reactivate';
+
+	/** 기존 setPlanStatus 전이 규칙과 같은 허용 액션만 */
+	function statusActions(
+		st: GoalPlanStatus
+	): { action: StatusAction; label: string; desc: string }[] {
+		if (st === 'reviewed')
+			return [
+				{ action: 'track', label: '추적중으로 전환', desc: '이 목표를 대표로 추적해요' },
+				{ action: 'deactivate', label: '비활성화', desc: 'AI 추적·점검에서 빼요' }
+			];
+		if (st === 'tracking')
+			return [
+				{ action: 'untrack', label: '추적 해제', desc: 'AI 점검 완료 상태로 돌려요' },
+				{ action: 'deactivate', label: '비활성화', desc: 'AI 추적·점검에서 빼요' }
+			];
+		if (st === 'inactive')
+			return [{ action: 'reactivate', label: '다시 켜기', desc: 'AI 점검 대상으로 되돌려요' }];
+		return [{ action: 'deactivate', label: '비활성화', desc: 'AI 추적·점검에서 빼요' }];
+	}
+
+	let statusPlanId = $state<string | null>(null);
+	let statusDlgEl = $state<HTMLDialogElement | null>(null);
+	let statusBusy = $state(false);
+	let statusErr = $state<string | null>(null);
+	let statusMsg = $state('');
+	let statusOpener: HTMLButtonElement | null = null;
+	const statusPlan = $derived(
+		statusPlanId ? (plans.find((p) => p.id === statusPlanId) ?? null) : null
+	);
+	const statusPlanSt = $derived<GoalPlanStatus>(
+		statusPlan ? normalizePlanStatus(statusPlan.status) : 'pending_review'
+	);
+
+	function openStatus(p: SavedPlan, e: MouseEvent) {
+		e.stopPropagation();
+		statusOpener = e.currentTarget as HTMLButtonElement;
+		statusErr = null;
+		statusPlanId = p.id;
+		if (statusDlgEl && !statusDlgEl.open) statusDlgEl.showModal();
+	}
+
+	function closeStatus() {
+		if (statusBusy) return;
+		if (statusDlgEl?.open) statusDlgEl.close();
+		statusPlanId = null;
+		const back = statusOpener;
+		statusOpener = null;
+		if (back && back.isConnected) back.focus();
+	}
+
+	function sortPlans(list: SavedPlan[]): SavedPlan[] {
+		return [...list].sort((a, b) => {
+			const oa = GOAL_STATUS_ORDER[normalizePlanStatus(a.status)];
+			const ob = GOAL_STATUS_ORDER[normalizePlanStatus(b.status)];
+			if (oa !== ob) return oa - ob;
+			return b.updatedAt.localeCompare(a.updatedAt);
+		});
+	}
+
+	async function changeStatus(p: SavedPlan, action: StatusAction) {
+		if (statusBusy) return;
+		statusBusy = true;
+		statusErr = null;
+		try {
+			const { postPlanStatus } = await import('./planSave');
+			const res = await postPlanStatus(p.id, action);
+			if (res.type === 'success' && res.data && (res.data as { ok?: boolean }).ok) {
+				const d = res.data as {
+					id?: string;
+					planId?: string;
+					status: GoalPlanStatus;
+					version?: number;
+					aiReviewedVersion?: number | null;
+					updatedAt?: string;
+					savedPlans?: SavedPlan[];
+				};
+				const targetId = d.id ?? d.planId ?? p.id;
+				const next = Array.isArray(d.savedPlans)
+					? d.savedPlans
+					: sortPlans(
+							plans.map((x) => {
+								if (x.id === targetId) {
+									return {
+										...x,
+										status: d.status,
+										version: d.version ?? x.version,
+										aiReviewedVersion:
+											d.aiReviewedVersion !== undefined ? d.aiReviewedVersion : x.aiReviewedVersion,
+										updatedAt: d.updatedAt ?? x.updatedAt
+									};
+								}
+								if (d.status === 'tracking' && normalizePlanStatus(x.status) === 'tracking') {
+									return { ...x, status: 'reviewed' as GoalPlanStatus };
+								}
+								return x;
+							})
+						);
+				if (onplans) onplans(next);
+				statusMsg =
+					(p.title.trim() || '이름 없는 목표') +
+					' 상태를 ' +
+					GOAL_STATUS_LABEL[normalizePlanStatus(d.status)] +
+					'(으)로 바꿨어요';
+				statusBusy = false;
+				closeStatus();
+				return;
+			}
+			statusErr =
+				res.type === 'failure'
+					? ((res.data as { message?: string } | undefined)?.message ??
+						'상태를 바꾸지 못했어요. 잠시 후 다시 시도해 주세요.')
+					: '상태를 바꾸지 못했어요. 잠시 후 다시 시도해 주세요.';
+		} catch {
+			statusErr = '네트워크 오류로 상태를 바꾸지 못했어요.';
+		} finally {
+			statusBusy = false;
+		}
+	}
+
+	function updatedDate(p: SavedPlan): string {
+		const k = formatKstDateTime(p.updatedAt);
+		return k.slice(0, 10);
 	}
 
 	function parseNum(raw: string): number | null {
@@ -112,27 +236,50 @@
 	}
 </script>
 
+{#snippet statusIcon(st: GoalPlanStatus)}
+	<svg
+		class="gc-st-svg"
+		viewBox="0 0 24 24"
+		width="18"
+		height="18"
+		fill="none"
+		stroke="currentColor"
+		stroke-width="2"
+		stroke-linecap="round"
+		stroke-linejoin="round"
+		aria-hidden="true"
+	>
+		{#if st === 'tracking'}
+			<circle cx="12" cy="12" r="9" />
+			<circle cx="12" cy="12" r="4.5" />
+			<circle cx="12" cy="12" r="1.2" fill="currentColor" />
+		{:else if st === 'reviewed'}
+			<circle cx="12" cy="12" r="9" />
+			<path d="M8 12.5l2.7 2.7L16.2 9.5" />
+		{:else if st === 'inactive'}
+			<circle cx="12" cy="12" r="9" />
+			<path d="M10 8.8v6.4M14 8.8v6.4" />
+		{:else}
+			<circle cx="12" cy="12" r="9" />
+			<path d="M12 7.5V12l3 2" />
+		{/if}
+	</svg>
+{/snippet}
+
 <section class="hub" data-testid="goal-hub" aria-label="내 목표 목록">
 	<header class="hub-head">
 		<div class="hub-title-wrap">
 			<h2 class="hub-title">내 목표</h2>
-			{#if plans.length > 0}
+			{#if available && !planError}
 				<span class="hub-count" data-testid="goal-hub-count">{plans.length}개</span>
 			{/if}
 		</div>
-		<button
-			type="button"
-			class="hub-new-btn"
-			data-testid="goal-new-btn"
-			onclick={(e) => onnew('blank', e.currentTarget)}
-		>
-			+ 새 목표
-		</button>
 	</header>
 
 	{#if missingNotice}
 		<p class="hub-notice" role="status" data-testid="goal-missing-notice">{missingNotice}</p>
 	{/if}
+	<p class="sr-only" role="status" aria-live="polite">{statusMsg}</p>
 
 	{#if planError}
 		<div class="hub-box" data-testid="goal-hub-error">
@@ -152,74 +299,227 @@
 				계산해 보기
 			</button>
 		</div>
-	{:else if plans.length === 0}
-		<div class="hub-empty" data-testid="goal-hub-empty">
-			<h3 class="empty-title">목표를 저장하면 이렇게 쓰여요</h3>
-			<ul class="empty-guide">
-				<li><strong>저장하면</strong> 목표 금액·기간·월 적립액이 버전별로 쌓여요.</li>
-				<li>
-					<strong>AI 점검</strong>은 저장한 목표를 기준으로 달성 가능성을 확인하고 결과를 남겨요.
-				</li>
-				<li>
-					<strong>고칠 때마다</strong> 변경 이력과 점검 기록이 남아 전략이 맞는지 비교할 수 있어요.
-				</li>
-			</ul>
-			<div class="preset-grid" data-testid="goal-hub-presets">
-				{#each HUB_PRESETS as pr (pr.id)}
-					<button
-						type="button"
-						class="preset-btn"
-						data-testid="goal-preset-{pr.id}"
-						onclick={(e) => onnew(pr.id, e.currentTarget)}
-					>
-						<span class="preset-name">{pr.label}</span>
-						<span class="preset-desc">{pr.desc}</span>
-					</button>
-				{/each}
-			</div>
-		</div>
 	{:else}
 		<div class="card-grid" data-testid="goal-card-grid">
+			<button
+				type="button"
+				class="gcard-new"
+				data-testid="goal-new-btn"
+				onclick={(e) => onnew('blank', e.currentTarget)}
+			>
+				<span class="new-plus" aria-hidden="true">
+					<svg
+						viewBox="0 0 24 24"
+						width="26"
+						height="26"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="1.8"
+						stroke-linecap="round"
+					>
+						<path d="M12 5v14M5 12h14" />
+					</svg>
+				</span>
+				<span class="new-label">새 목표</span>
+			</button>
+
 			{#each plans as p (p.id)}
 				{@const st = normalizePlanStatus(p.status)}
 				{@const t = targetSummary(p)}
 				{@const m = monthlySummary(p)}
 				<article class="gcard" data-st={st} data-testid="goal-card-{p.id}">
+					<button
+						type="button"
+						class="gc-hit"
+						data-testid="goal-card-open-{p.id}"
+						aria-label={cardAriaLabel(p)}
+						onclick={(e) => onopen(p, e.currentTarget)}
+					></button>
 					<div class="gc-top">
-						<div class="gc-badges">
-							<span class="gc-s" data-st={st}>
-								<span aria-hidden="true">{statusSymbol(st)}</span>
-								{GOAL_STATUS_LABEL[st]}
-							</span>
-							{#if needsReReview(p, st)}
-								<span class="gc-rerev" data-testid="goal-card-rereview-{p.id}"
-									>수정 후 재점검 대기</span
-								>
-							{/if}
-						</div>
-						<span class="gc-chk">{checkSummaryText(p)}</span>
-					</div>
-					<h3 class="gc-h">
 						<button
 							type="button"
-							class="gc-open"
-							data-testid="goal-card-open-{p.id}"
-							aria-label={cardAriaLabel(p)}
-							onclick={(e) => onopen(p, e.currentTarget)}
+							class="gc-st"
+							data-st={st}
+							data-testid="goal-card-status-{p.id}"
+							aria-haspopup="dialog"
+							aria-label={'상태: ' + GOAL_STATUS_LABEL[st] + ' — 눌러서 상태 바꾸기'}
+							title={GOAL_STATUS_LABEL[st] + ' · 눌러서 상태 바꾸기'}
+							onclick={(e) => openStatus(p, e)}
 						>
-							{p.title.trim() || '이름 없는 목표'}
+							{@render statusIcon(st)}
+							<span class="gc-st-label">{GOAL_STATUS_LABEL[st]}</span>
+							<svg
+								class="gc-st-caret"
+								viewBox="0 0 24 24"
+								width="12"
+								height="12"
+								fill="none"
+								stroke="currentColor"
+								stroke-width="2.4"
+								stroke-linecap="round"
+								stroke-linejoin="round"
+								aria-hidden="true"
+							>
+								<path d="M6 9.5l6 6 6-6" />
+							</svg>
 						</button>
-					</h3>
-					<p class="gc-main">{t.short}</p>
-					<p class="gc-sub">{m.short}</p>
-					<div class="gc-foot">
-						<span>v{p.version} · 수정 {formatCardShortDate(p.updatedAt, today)}</span>
-						<span class="gc-chev" aria-hidden="true">›</span>
+						<div class="gc-sum">
+							<p class="gc-main">{t.short}</p>
+							<p class="gc-sub">{m.short}</p>
+						</div>
+					</div>
+					<div class="gc-bottom">
+						<h3 class="gc-h">{p.title.trim() || '이름 없는 목표'}</h3>
+						{#if needsReReview(p, st)}
+							<p class="gc-rerev" data-testid="goal-card-rereview-{p.id}">수정 후 재점검 대기</p>
+						{/if}
+						<p class="gc-date">{updatedDate(p)} · v{p.version}</p>
+						<div class="gc-foot">
+							<span class="gc-metric" title="점검 기록">
+								<svg
+									viewBox="0 0 24 24"
+									width="15"
+									height="15"
+									fill="none"
+									stroke="currentColor"
+									stroke-width="2"
+									stroke-linecap="round"
+									stroke-linejoin="round"
+									aria-hidden="true"
+								>
+									<rect x="5" y="4" width="14" height="17" rx="2" />
+									<path d="M9 4.5h6v3H9zM8.5 13l2.2 2.2 4.3-4.4" />
+								</svg>
+								<span aria-hidden="true">{typeof p.checkCount === 'number' ? p.checkCount : 0}</span
+								>
+								<span class="sr-only">{checkSummaryText(p)}</span>
+							</span>
+							<span class="gc-metric" title="저장 버전">
+								<svg
+									viewBox="0 0 24 24"
+									width="15"
+									height="15"
+									fill="none"
+									stroke="currentColor"
+									stroke-width="2"
+									stroke-linecap="round"
+									stroke-linejoin="round"
+									aria-hidden="true"
+								>
+									<path d="M12 3.5l8.5 4.5-8.5 4.5L3.5 8z" />
+									<path d="M3.5 12.5L12 17l8.5-4.5M3.5 16.5L12 21l8.5-4.5" />
+								</svg>
+								<span aria-hidden="true">v{p.version}</span>
+								<span class="sr-only">저장 이력 {p.version}번째 버전</span>
+							</span>
+							<span class="gc-detail-ic" aria-hidden="true" title="상세 보기">
+								<svg
+									viewBox="0 0 24 24"
+									width="16"
+									height="16"
+									fill="none"
+									stroke="currentColor"
+									stroke-width="1.8"
+									stroke-linecap="round"
+									stroke-linejoin="round"
+								>
+									<path d="M14 4H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7" />
+									<path d="M8.5 15.5l.6-2.6 6.6-6.6a1.4 1.4 0 0 1 2 2l-6.6 6.6z" />
+								</svg>
+							</span>
+						</div>
 					</div>
 				</article>
 			{/each}
 		</div>
+
+		{#if plans.length === 0}
+			<div class="hub-empty" data-testid="goal-hub-empty">
+				<h3 class="empty-title">목표를 저장하면 이렇게 쓰여요</h3>
+				<ul class="empty-guide">
+					<li><strong>저장하면</strong> 목표 금액·기간·월 적립액이 버전별로 쌓여요.</li>
+					<li>
+						<strong>AI 점검</strong>은 저장한 목표를 기준으로 달성 가능성을 확인하고 결과를 남겨요.
+					</li>
+					<li>
+						<strong>고칠 때마다</strong> 변경 이력과 점검 기록이 남아 전략이 맞는지 비교할 수 있어요.
+					</li>
+				</ul>
+				<div class="preset-grid" data-testid="goal-hub-presets">
+					{#each HUB_PRESETS as pr (pr.id)}
+						<button
+							type="button"
+							class="preset-btn"
+							data-testid="goal-preset-{pr.id}"
+							onclick={(e) => onnew(pr.id, e.currentTarget)}
+						>
+							<span class="preset-name">{pr.label}</span>
+							<span class="preset-desc">{pr.desc}</span>
+						</button>
+					{/each}
+				</div>
+			</div>
+		{/if}
 	{/if}
+
+	<dialog
+		class="st-dlg"
+		aria-labelledby="goal-status-dlg-title"
+		bind:this={statusDlgEl}
+		data-testid="goal-card-status-dialog"
+		oncancel={(e) => {
+			e.preventDefault();
+			closeStatus();
+		}}
+		onclick={(e) => {
+			if (e.target === statusDlgEl) closeStatus();
+		}}
+	>
+		{#if statusPlan}
+			<div class="st-head">
+				<span class="gc-st st-head-ic" data-st={statusPlanSt} aria-hidden="true">
+					{@render statusIcon(statusPlanSt)}
+				</span>
+				<div class="st-head-main">
+					<h3 id="goal-status-dlg-title" class="st-title">상태 바꾸기</h3>
+					<p class="st-sub">
+						<strong>{statusPlan.title.trim() || '이름 없는 목표'}</strong> · 지금
+						{GOAL_STATUS_LABEL[statusPlanSt]}
+					</p>
+				</div>
+			</div>
+			{#if statusPlanSt === 'pending_review'}
+				<p class="st-note">AI 점검이 끝나면 추적중으로 바꿀 수 있어요.</p>
+			{/if}
+			<div class="st-acts">
+				{#each statusActions(statusPlanSt) as a (a.action)}
+					<button
+						type="button"
+						class="st-act"
+						disabled={statusBusy}
+						data-testid="goal-card-status-action-{a.action}"
+						onclick={() => statusPlan && changeStatus(statusPlan, a.action)}
+					>
+						<span class="st-act-label">{a.label}</span>
+						<span class="st-act-desc">{a.desc}</span>
+					</button>
+				{/each}
+			</div>
+			{#if statusErr}
+				<p class="st-err" role="alert" data-testid="goal-card-status-error">{statusErr}</p>
+			{/if}
+			<div class="st-foot">
+				<button
+					type="button"
+					class="st-cancel"
+					data-testid="goal-card-status-cancel"
+					onclick={closeStatus}
+				>
+					닫기
+				</button>
+			</div>
+		{/if}
+	</dialog>
 </section>
 
 <style>
@@ -251,26 +551,6 @@
 		font-size: var(--text-sm);
 		color: var(--color-muted);
 		font-variant-numeric: tabular-nums;
-	}
-	.hub-new-btn {
-		min-height: 44px;
-		padding: 0 14px;
-		border: 1px solid var(--color-line-strong);
-		border-radius: var(--radius-sm);
-		background: transparent;
-		color: var(--color-text);
-		font-size: var(--text-base);
-		font-weight: 600;
-		cursor: pointer;
-		white-space: nowrap;
-	}
-	.hub-new-btn:hover {
-		border-color: var(--color-accent);
-		color: var(--color-accent);
-	}
-	.hub-new-btn:focus-visible {
-		outline: 2px solid var(--color-focus);
-		outline-offset: 2px;
 	}
 	.hub-notice {
 		margin: 0;
@@ -388,7 +668,7 @@
 		gap: 12px;
 		min-width: 0;
 	}
-	@media (min-width: 640px) {
+	@media (min-width: 768px) {
 		.card-grid {
 			grid-template-columns: repeat(2, minmax(0, 1fr));
 			gap: 16px;
@@ -400,142 +680,323 @@
 			gap: 16px;
 		}
 	}
+	.gcard-new {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		gap: 10px;
+		min-height: 196px;
+		padding: 20px;
+		border: 1.5px dashed var(--color-line-strong);
+		border-radius: var(--radius-md);
+		background: transparent;
+		color: var(--color-muted);
+		cursor: pointer;
+		touch-action: manipulation;
+		transition: border-color 150ms var(--ease-out);
+	}
+	.gcard-new:hover {
+		border-color: var(--color-accent);
+		color: var(--color-accent);
+	}
+	.gcard-new:focus-visible {
+		outline: 2px solid var(--color-focus);
+		outline-offset: 2px;
+	}
+	.new-plus {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 56px;
+		height: 56px;
+		border: 1.5px solid currentColor;
+		border-radius: var(--radius-full);
+	}
+	.new-label {
+		font-size: var(--text-md);
+		font-weight: 600;
+	}
 	.gcard {
 		position: relative;
-		display: grid;
-		gap: 6px;
+		display: flex;
+		flex-direction: column;
 		min-width: 0;
-		padding: 16px;
+		min-height: 196px;
+		overflow: hidden;
 		background: var(--color-surface);
 		border: 1px solid var(--color-card-line);
 		border-radius: var(--radius-md);
 		box-shadow: var(--shadow-card);
-		transition:
-			transform 150ms var(--ease-out),
-			box-shadow 150ms var(--ease-out);
+		transition: box-shadow 150ms var(--ease-out);
 	}
 	.gcard[data-st='inactive'] {
-		background: var(--color-surface-2);
+		opacity: 0.82;
 	}
 	@media (hover: hover) {
 		.gcard:hover {
 			box-shadow: var(--shadow-pop);
-			transform: translateY(-1px);
 		}
 	}
-	.gcard:has(.gc-open:focus-visible) {
+	.gcard:has(.gc-hit:focus-visible) {
 		outline: 2px solid var(--color-focus);
 		outline-offset: 2px;
 	}
+	.gc-hit {
+		position: absolute;
+		inset: 0;
+		z-index: 1;
+		margin: 0;
+		padding: 0;
+		border: 0;
+		border-radius: inherit;
+		background: transparent;
+		cursor: pointer;
+		touch-action: manipulation;
+		-webkit-tap-highlight-color: transparent;
+	}
+	.gc-hit:focus-visible {
+		outline: none;
+	}
 	.gc-top {
+		position: relative;
 		display: flex;
+		flex-direction: column;
 		align-items: center;
-		justify-content: space-between;
-		flex-wrap: wrap;
-		gap: 6px 8px;
-		min-width: 0;
-	}
-	.gc-badges {
-		display: flex;
-		align-items: center;
-		flex-wrap: wrap;
+		justify-content: center;
 		gap: 6px;
+		flex: 1 1 auto;
+		min-height: 112px;
+		padding: 52px 14px 14px;
+		background: var(--color-surface-2);
+		text-align: center;
+		pointer-events: none;
 	}
-	.gc-s {
+	.gc-st {
 		display: inline-flex;
 		align-items: center;
 		gap: 4px;
-		padding: 2px 9px;
-		border-radius: var(--radius-full);
-		border: 1px solid var(--color-line);
+		min-height: 44px;
+		min-width: 44px;
+		padding: 0 8px;
+		border: 0;
+		border-radius: var(--radius-sm);
+		background: transparent;
+		color: var(--color-muted);
+		font: inherit;
 		font-size: var(--text-sm);
 		font-weight: 600;
-		color: var(--color-muted);
-		line-height: 1.4;
+		cursor: pointer;
+		touch-action: manipulation;
 	}
-	.gc-s[data-st='reviewed'] {
+	button.gc-st {
+		position: absolute;
+		top: 2px;
+		left: 4px;
+		z-index: 2;
+		pointer-events: auto;
+	}
+	.gc-st:hover {
+		background: var(--color-surface);
+	}
+	.gc-st:focus-visible {
+		outline: 2px solid var(--color-focus);
+		outline-offset: 0;
+	}
+	.gc-st[data-st='reviewed'] {
 		color: var(--color-text);
 	}
-	.gc-s[data-st='tracking'] {
+	.gc-st[data-st='tracking'] {
 		color: var(--color-accent);
-		border-color: var(--color-accent);
 	}
-	.gc-rerev {
-		font-size: var(--text-sm);
-		font-weight: 600;
-		color: var(--color-warn);
-	}
-	.gc-chk {
-		font-size: var(--text-sm);
+	.gc-st[data-st='inactive'] {
 		color: var(--color-muted);
-		font-variant-numeric: tabular-nums;
 	}
-	.gc-h {
-		margin: 2px 0 0;
+	.gc-st-svg {
+		flex: none;
+	}
+	.gc-st-label {
+		white-space: nowrap;
+	}
+	.gc-st-caret {
+		flex: none;
+		opacity: 0.75;
+	}
+	.gc-sum {
+		display: grid;
+		gap: 2px;
+		min-width: 0;
+		max-width: 100%;
+	}
+	.gc-main {
+		margin: 0;
 		font-size: var(--text-lg);
 		font-weight: 700;
-		line-height: 1.35;
-		min-width: 0;
+		color: var(--color-text);
+		font-variant-numeric: tabular-nums;
+		overflow-wrap: anywhere;
 	}
-	.gc-open {
+	.gc-sub {
+		margin: 0;
+		font-size: var(--text-base);
+		color: var(--color-muted);
+		font-variant-numeric: tabular-nums;
+		overflow-wrap: anywhere;
+	}
+	.gc-bottom {
+		display: grid;
+		gap: 2px;
+		padding: 12px 14px 12px;
+		min-width: 0;
+		pointer-events: none;
+	}
+	.gc-h {
+		margin: 0;
+		font-size: var(--text-md);
+		font-weight: 700;
+		line-height: 1.35;
+		color: var(--color-text);
 		display: -webkit-box;
 		-webkit-line-clamp: 2;
 		line-clamp: 2;
 		-webkit-box-orient: vertical;
 		overflow: hidden;
-		width: 100%;
-		padding: 0;
-		border: 0;
-		background: transparent;
-		color: var(--color-text);
-		font: inherit;
-		text-align: left;
-		cursor: pointer;
 		overflow-wrap: anywhere;
 		word-break: keep-all;
 	}
-	.gc-open:focus-visible {
-		outline: none;
-	}
-	.gc-open::after {
-		content: '';
-		position: absolute;
-		inset: 0;
-		border-radius: inherit;
-	}
-	.gc-main {
-		margin: 2px 0 0;
-		font-size: var(--text-md);
-		font-weight: 700;
-		color: var(--color-text);
-		font-variant-numeric: tabular-nums;
-	}
-	.gc-sub {
+	.gc-rerev {
 		margin: 0;
-		font-size: var(--text-md);
-		color: var(--color-text);
+		font-size: var(--text-sm);
+		font-weight: 600;
+		color: var(--color-warn);
+	}
+	.gc-date {
+		margin: 0;
+		font-size: var(--text-sm);
+		color: var(--color-muted);
 		font-variant-numeric: tabular-nums;
 	}
 	.gc-foot {
 		display: flex;
 		align-items: center;
-		justify-content: space-between;
-		gap: 8px;
-		margin-top: 4px;
+		gap: 12px;
+		margin-top: 6px;
 		font-size: var(--text-sm);
 		color: var(--color-muted);
 		font-variant-numeric: tabular-nums;
 	}
-	.gc-chev {
+	.gc-metric {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+	}
+	.gc-detail-ic {
+		margin-left: auto;
+		display: inline-flex;
+		align-items: center;
+		color: var(--color-muted);
+		opacity: 0.8;
+	}
+	.st-dlg {
+		width: min(380px, calc(100vw - 32px));
+		margin: auto;
+		padding: 18px;
+		border: 1px solid var(--color-card-line);
+		border-radius: var(--radius-lg);
+		background: var(--color-surface);
+		color: var(--color-text);
+		box-shadow: var(--shadow-pop);
+	}
+	.st-dlg::backdrop {
+		background: var(--color-scrim);
+	}
+	.st-head {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		margin-bottom: 12px;
+	}
+	.st-head-ic {
+		padding: 0;
+		min-width: 32px;
+		justify-content: center;
+		cursor: default;
+	}
+	.st-head-main {
+		display: grid;
+		gap: 2px;
+		min-width: 0;
+	}
+	.st-title {
+		margin: 0;
 		font-size: var(--text-lg);
-		line-height: 1;
+		font-weight: 700;
+	}
+	.st-sub {
+		margin: 0;
+		font-size: var(--text-sm);
+		color: var(--color-muted);
+		overflow-wrap: anywhere;
+	}
+	.st-note {
+		margin: 0 0 10px;
+		font-size: var(--text-sm);
+		color: var(--color-muted);
+	}
+	.st-acts {
+		display: grid;
+		gap: 8px;
+	}
+	.st-act {
+		display: grid;
+		gap: 2px;
+		text-align: left;
+		min-height: 52px;
+		padding: 8px 14px;
+		border: 1px solid var(--color-line-strong);
+		border-radius: var(--radius-sm);
+		background: var(--color-surface-2);
+		color: var(--color-text);
+		cursor: pointer;
+	}
+	.st-act:focus-visible {
+		outline: 2px solid var(--color-focus);
+		outline-offset: 2px;
+	}
+	.st-act-label {
+		font-size: var(--text-base);
+		font-weight: 700;
+	}
+	.st-act-desc {
+		font-size: var(--text-sm);
+		color: var(--color-muted);
+	}
+	.st-err {
+		margin: 10px 0 0;
+		font-size: var(--text-sm);
+		color: var(--color-warn);
+	}
+	.st-foot {
+		display: flex;
+		justify-content: flex-end;
+		margin-top: 12px;
+	}
+	.st-cancel {
+		min-height: 44px;
+		min-width: 64px;
+		padding: 0 16px;
+		border: 1px solid var(--color-line-strong);
+		border-radius: var(--radius-sm);
+		background: transparent;
+		color: var(--color-text);
+		font-size: var(--text-base);
+		font-weight: 600;
+		cursor: pointer;
 	}
 	@media (prefers-reduced-motion: reduce) {
-		.gcard {
+		.gcard,
+		.gcard-new {
 			transition: none;
-		}
-		.gcard:hover {
-			transform: none;
 		}
 	}
 </style>

@@ -92,7 +92,10 @@ export const GET: RequestHandler = async ({ locals, params, url }) => {
 		kindLabel: formatCheckKind(r.kind),
 		sourceLabel: r.source_bot_id ? 'AI 점검' : '직접 점검',
 		summary: extractCheckSummary(r.result, r.note),
-		note: r.note && r.note.trim() ? r.note.trim() : null
+		note: r.note && r.note.trim() ? r.note.trim() : null,
+		createdAtKst: formatKstDateTime(r.created_at),
+		// 전체 보기용: 저장된 result 원본을 그대로 내려준다(목록에서는 요약만 보이므로 잘린 본문이 없게)
+		result: r.result && typeof r.result === 'object' && !Array.isArray(r.result) ? r.result : {}
 	}));
 
 	const rawRevs = revsRes.data;

@@ -3,10 +3,11 @@
 	 * §35-4 쌓인 기록(점검 기록 · 저장·변경 이력).
 	 * 상세를 열 때 GET /goal/history/<planId>로 해당 목표의 기록만 조회한다.
 	 */
-	import type {
-		GoalCheckHistoryItem,
-		GoalHistoryPayload,
-		GoalRevisionHistoryItem
+	import {
+		describeCheckResult,
+		type GoalCheckHistoryItem,
+		type GoalHistoryPayload,
+		type GoalRevisionHistoryItem
 	} from '$lib/goal/history';
 	import type { ThesisItem } from '$lib/goal/thesis';
 
@@ -31,6 +32,30 @@
 	let loadingMoreRevs = $state(false);
 
 	let seq = 0;
+
+	// 점검 기록 전체 보기 <dialog>
+	let selectedCheck = $state<GoalCheckHistoryItem | null>(null);
+	let checkDialogEl = $state<HTMLDialogElement | null>(null);
+	let checkCloseEl = $state<HTMLButtonElement | null>(null);
+	let checkOpener: HTMLButtonElement | null = null;
+	const selectedRows = $derived(selectedCheck ? describeCheckResult(selectedCheck.result) : []);
+
+	function openCheck(c: GoalCheckHistoryItem, e: MouseEvent) {
+		checkOpener = e.currentTarget as HTMLButtonElement;
+		selectedCheck = c;
+		if (checkDialogEl && !checkDialogEl.open) checkDialogEl.showModal();
+		checkCloseEl?.focus();
+	}
+
+	function closeCheck() {
+		// 목표가 바뀌면 열려 있던 전체 보기를 닫는다
+		const dlg = checkDialogEl;
+		if (dlg?.open) dlg.close();
+		selectedCheck = null;
+		const back = checkOpener;
+		checkOpener = null;
+		if (back && back.isConnected) back.focus();
+	}
 
 	async function loadInitial(targetId: string) {
 		const req = ++seq;
@@ -119,6 +144,10 @@
 		const id = planId;
 		void refreshKey;
 		if (id) loadInitial(id);
+		// 목표가 바뀌면 열려 있던 전체 보기를 닫는다
+		const dlg = checkDialogEl;
+		if (dlg?.open) dlg.close();
+		selectedCheck = null;
 	});
 </script>
 
@@ -159,17 +188,29 @@
 				{:else}
 					<ul class="hist-list">
 						{#each checks as c (c.id)}
-							<li class="hist-item" data-testid="goal-check-item">
-								<div class="hist-meta">
-									<span class="hist-date">{c.asOf}</span>
-									<span class="hist-badge">{c.sourceLabel}</span>
-									<span>{c.kindLabel}</span>
-									<span>v{c.planVersion} 기준</span>
-								</div>
-								<p class="hist-sum">{c.summary}</p>
-								{#if c.note && c.note !== c.summary}
-									<p class="hist-note">{c.note}</p>
-								{/if}
+							<li class="hist-item hist-item-check" data-testid="goal-check-item">
+								<button
+									type="button"
+									class="hist-check-btn"
+									data-testid="goal-check-open"
+									aria-haspopup="dialog"
+									onclick={(e) => openCheck(c, e)}
+								>
+									<span class="hist-meta">
+										<span class="hist-date">{c.asOf}</span>
+										<span class="hist-badge">{c.sourceLabel}</span>
+										<span>{c.kindLabel}</span>
+										<span>v{c.planVersion} 기준</span>
+									</span>
+									<span class="hist-sum">{c.summary}</span>
+									{#if c.note && c.note !== c.summary}
+										<span class="hist-note">{c.note}</span>
+									{/if}
+									<span class="hist-more" aria-hidden="true"
+										>전체 보기 <span class="hist-more-ic">›</span></span
+									>
+									<span class="sr-only">— 전체 작성본 보기</span>
+								</button>
 							</li>
 						{/each}
 					</ul>
@@ -227,6 +268,82 @@
 			</div>
 		</div>
 	{/if}
+	<dialog
+		class="chk-dlg"
+		aria-labelledby="goal-check-dlg-title"
+		bind:this={checkDialogEl}
+		data-testid="goal-check-dialog"
+		oncancel={(e) => {
+			e.preventDefault();
+			closeCheck();
+		}}
+		onclose={() => {
+			if (selectedCheck) closeCheck();
+		}}
+		onclick={(e) => {
+			if (e.target === checkDialogEl) closeCheck();
+		}}
+	>
+		{#if selectedCheck}
+			<div class="chk-head">
+				<div class="chk-head-main">
+					<h3 id="goal-check-dlg-title" class="chk-title">점검 기록 전체 보기</h3>
+					<div class="hist-meta chk-meta">
+						<span class="hist-date">{selectedCheck.asOf}</span>
+						<span class="hist-badge">{selectedCheck.sourceLabel}</span>
+						<span>{selectedCheck.kindLabel}</span>
+						<span>v{selectedCheck.planVersion} 기준</span>
+					</div>
+					{#if selectedCheck.createdAtKst}
+						<p class="chk-recorded">기록 시각 {selectedCheck.createdAtKst} (KST)</p>
+					{/if}
+				</div>
+				<button
+					type="button"
+					class="chk-close"
+					bind:this={checkCloseEl}
+					data-testid="goal-check-close"
+					aria-label="닫기"
+					onclick={closeCheck}
+				>
+					✕
+				</button>
+			</div>
+			<div class="chk-body" data-testid="goal-check-dialog-body">
+				<section class="chk-sec">
+					<h4 class="chk-sec-h">요약</h4>
+					<p class="chk-text" data-testid="goal-check-full-summary">{selectedCheck.summary}</p>
+				</section>
+				{#if selectedCheck.note}
+					<section class="chk-sec">
+						<h4 class="chk-sec-h">전체 작성본</h4>
+						<p class="chk-text" data-testid="goal-check-full-note">{selectedCheck.note}</p>
+					</section>
+				{/if}
+				{#if selectedRows.length > 0}
+					<section class="chk-sec">
+						<h4 class="chk-sec-h">점검 상세</h4>
+						<dl class="chk-dl" data-testid="goal-check-full-result">
+							{#each selectedRows as row, i (i)}
+								<div class="chk-row" data-depth={Math.min(row.depth, 4)}>
+									<dt class="chk-dt">{row.label}</dt>
+									{#if row.value}
+										<dd class="chk-dd">{row.value}</dd>
+									{/if}
+								</div>
+							{/each}
+						</dl>
+					</section>
+				{/if}
+				{#if !selectedCheck.note && selectedRows.length === 0}
+					<p class="hist-empty">이 점검에는 요약 외에 추가로 작성된 내용이 없어요.</p>
+				{/if}
+			</div>
+			<div class="chk-foot">
+				<button type="button" class="hist-btn chk-foot-btn" onclick={closeCheck}>닫기</button>
+			</div>
+		{/if}
+	</dialog>
 </section>
 
 <style>
@@ -396,5 +513,200 @@
 	.hist-btn:focus-visible {
 		outline: 2px solid var(--color-focus);
 		outline-offset: 2px;
+	}
+	.hist-item-check {
+		padding: 0;
+	}
+	.hist-check-btn {
+		display: grid;
+		gap: 4px;
+		width: 100%;
+		min-height: 44px;
+		margin: 0;
+		padding: 10px 4px;
+		border: 0;
+		border-radius: var(--radius-sm);
+		background: transparent;
+		color: inherit;
+		font: inherit;
+		text-align: left;
+		cursor: pointer;
+		min-width: 0;
+	}
+	.hist-item-check:first-child .hist-check-btn {
+		padding-top: 2px;
+	}
+	.hist-check-btn:hover {
+		background: var(--color-surface-2);
+	}
+	.hist-check-btn:focus-visible {
+		outline: 2px solid var(--color-focus);
+		outline-offset: 2px;
+	}
+	.hist-check-btn .hist-sum,
+	.hist-check-btn .hist-note {
+		display: -webkit-box;
+	}
+	.hist-more {
+		justify-self: end;
+		display: inline-flex;
+		align-items: center;
+		gap: 2px;
+		font-size: var(--text-sm);
+		font-weight: 700;
+		color: var(--color-accent);
+	}
+	.hist-more-ic {
+		font-size: var(--text-md);
+		line-height: 1;
+	}
+	.chk-dlg {
+		width: min(640px, calc(100vw - 24px));
+		max-height: calc(100dvh - 32px);
+		margin: auto;
+		padding: 0;
+		border: 1px solid var(--color-card-line);
+		border-radius: var(--radius-lg);
+		background: var(--color-surface);
+		color: var(--color-text);
+		box-shadow: var(--shadow-pop);
+		overflow: hidden;
+	}
+	.chk-dlg[open] {
+		display: flex;
+		flex-direction: column;
+	}
+	.chk-dlg::backdrop {
+		background: var(--color-scrim);
+	}
+	.chk-head {
+		display: flex;
+		align-items: flex-start;
+		justify-content: space-between;
+		gap: 8px;
+		padding: 14px 12px 12px 16px;
+		border-bottom: 1px solid var(--color-line);
+	}
+	.chk-head-main {
+		display: grid;
+		gap: 6px;
+		min-width: 0;
+	}
+	.chk-title {
+		margin: 0;
+		font-size: var(--text-lg);
+		font-weight: 700;
+		line-height: 1.4;
+	}
+	.chk-recorded {
+		margin: 0;
+		font-size: var(--text-sm);
+		color: var(--color-muted);
+		font-variant-numeric: tabular-nums;
+	}
+	.chk-close {
+		flex: none;
+		width: 44px;
+		height: 44px;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		border: 1px solid var(--color-line);
+		border-radius: var(--radius-sm);
+		background: var(--color-surface-2);
+		color: var(--color-text);
+		font-size: var(--text-md);
+		cursor: pointer;
+	}
+	.chk-close:focus-visible {
+		outline: 2px solid var(--color-focus);
+		outline-offset: 2px;
+	}
+	.chk-body {
+		flex: 1 1 auto;
+		min-height: 0;
+		display: grid;
+		gap: 14px;
+		align-content: start;
+		padding: 14px 16px;
+		overflow-y: auto;
+		overflow-x: hidden;
+		overscroll-behavior: contain;
+	}
+	.chk-sec {
+		display: grid;
+		gap: 6px;
+		min-width: 0;
+	}
+	.chk-sec-h {
+		margin: 0;
+		font-size: var(--text-sm);
+		font-weight: 700;
+		color: var(--color-muted);
+	}
+	.chk-text {
+		margin: 0;
+		font-size: var(--text-base);
+		line-height: 1.6;
+		color: var(--color-text);
+		white-space: pre-wrap;
+		word-break: break-word;
+		overflow-wrap: anywhere;
+	}
+	.chk-dl {
+		margin: 0;
+		display: grid;
+		gap: 6px;
+		min-width: 0;
+	}
+	.chk-row {
+		display: grid;
+		grid-template-columns: minmax(0, 34%) minmax(0, 1fr);
+		gap: 4px 10px;
+		min-width: 0;
+	}
+	.chk-row[data-depth='1'] {
+		padding-left: 12px;
+	}
+	.chk-row[data-depth='2'] {
+		padding-left: 24px;
+	}
+	.chk-row[data-depth='3'] {
+		padding-left: 36px;
+	}
+	.chk-row[data-depth='4'] {
+		padding-left: 48px;
+	}
+	.chk-dt {
+		font-size: var(--text-sm);
+		font-weight: 600;
+		color: var(--color-muted);
+		line-height: 1.55;
+		word-break: break-word;
+		overflow-wrap: anywhere;
+	}
+	.chk-dd {
+		margin: 0;
+		font-size: var(--text-base);
+		color: var(--color-text);
+		line-height: 1.55;
+		white-space: pre-wrap;
+		word-break: break-word;
+		overflow-wrap: anywhere;
+	}
+	@media (max-width: 420px) {
+		.chk-row {
+			grid-template-columns: minmax(0, 1fr);
+			gap: 0;
+		}
+	}
+	.chk-foot {
+		display: flex;
+		justify-content: flex-end;
+		padding: 10px 16px 14px;
+		border-top: 1px solid var(--color-line);
+	}
+	.chk-foot-btn {
+		justify-self: end;
 	}
 </style>

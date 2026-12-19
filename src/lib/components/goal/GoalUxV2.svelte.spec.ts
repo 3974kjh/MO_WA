@@ -222,12 +222,13 @@ describe('§35 목표 전략 UX v2', () => {
 		expect(
 			document.querySelector('[data-testid="goal-card-rereview-' + PA + '"]')?.textContent
 		).toContain('수정 후 재점검 대기');
-		// 카드 내 중첩 버튼 없음(각 카드에 button 1개만)
+		// 카드 내 중첩 버튼 없음(카드 열기 오버레이 버튼 + 상태 아이콘 버튼, 서로 sibling)
 		const cardA = document.querySelector('[data-testid="goal-card-' + PA + '"]')!;
-		expect(cardA.querySelectorAll('button').length).toBe(1);
+		expect(cardA.querySelectorAll('button').length).toBe(2);
+		expect(cardA.querySelectorAll('button button').length).toBe(0);
 
 		// 카드 클릭 → 상세 전환
-		cardA.querySelector<HTMLButtonElement>('button')!.click();
+		cardA.querySelector<HTMLButtonElement>('[data-testid="goal-card-open-' + PA + '"]')!.click();
 		flushSync();
 		expect(document.querySelector('[data-testid="goal-detail"]')).not.toBeNull();
 		expect(document.querySelector('[data-testid="goal-detail-heading"]')?.textContent?.trim()).toBe(

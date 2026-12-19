@@ -13,6 +13,10 @@ export interface GoalCheckHistoryItem {
 	sourceLabel: 'AI 점검' | '직접 점검';
 	summary: string;
 	note: string | null;
+	/** 기록 시각(created_at) KST 'YYYY-MM-DD HH:MM' */
+	createdAtKst: string;
+	/** goal_plan_checks.result 원본(jsonb 객체, 저장 상한 8192B) — 전체 보기에서 구조화 상세로 표시 */
+	result: Record<string, unknown>;
 }
 
 export interface GoalRevisionHistoryItem {
@@ -147,6 +151,12 @@ function getFormSnap(snap: Snap): Snap {
 	return asObj(assump?.form) ?? {};
 }
 
+/** 퍼센트 값 표기: 값이 없으면 단위 없이 '없음' */
+function fmtPct(v: string): string {
+	if (!v) return '없음';
+	return v.endsWith('%') ? v : v + '%';
+}
+
 function strVal(v: unknown): string {
 	return typeof v === 'string' ? v.trim() : '';
 }
@@ -195,19 +205,146 @@ export function summarizeRevisionDiff(
 
 	const er1 = strVal(f1.expectedRatePct);
 	const er2 = strVal(f2.expectedRatePct);
-	if (er1 !== er2) diffs.push('기대 연수익률 ' + (er1 || '없음') + '% → ' + (er2 || '없음') + '%');
+	if (er1 !== er2) diffs.push('기대 연수익률 ' + fmtPct(er1) + ' → ' + fmtPct(er2));
 
 	const vol1 = strVal(f1.volatilityPct);
 	const vol2 = strVal(f2.volatilityPct);
-	if (vol1 !== vol2) diffs.push('연 변동성 ' + (vol1 || '없음') + '% → ' + (vol2 || '없음') + '%');
+	if (vol1 !== vol2) diffs.push('연 변동성 ' + fmtPct(vol1) + ' → ' + fmtPct(vol2));
 
 	const ll1 = strVal(f1.lossLimitPct);
 	const ll2 = strVal(f2.lossLimitPct);
-	if (ll1 !== ll2) diffs.push('최대 손실 한도 ' + (ll1 || '없음') + '% → ' + (ll2 || '없음') + '%');
+	if (ll1 !== ll2) diffs.push('최대 손실 한도 ' + fmtPct(ll1) + ' → ' + fmtPct(ll2));
 
 	const r1 = JSON.stringify(prev.rules ?? null);
 	const r2 = JSON.stringify(current.rules ?? null);
 	if (r1 !== r2) diffs.push('적립 규칙 변경');
 
 	return diffs.length > 0 ? diffs.join(' · ') : '세부 설정 변경';
+}
+
+/** 점검 기록 전체 보기: result(jsonb)를 읽기 쉬운 한국어 라벨 줄로 편 것 */
+export interface GoalCheckDetailRow {
+	label: string;
+	value: string;
+	/** 중첩 깊이(0 = 최상위) */
+	depth: number;
+	/** 여러 줄 원문(줄바꿈 보존) */
+	multiline: boolean;
+}
+
+const CHECK_KEY_LABELS: Record<string, string> = {
+	summary: '요약',
+	verdict: '판단',
+	message: '메시지',
+	headline: '한 줄 요약',
+	label: '구분',
+	text: '내용',
+	action: '조치',
+	actions: '조치',
+	status: '상태',
+	required: '필요 연수익률',
+	probability: '달성 가능성',
+	core: '핵심 사업·성장 논지',
+	finance: '재무 건전성',
+	premise: '장기 투자 전제',
+	outcome: '점검 결과',
+	drop_from_ref_pct: '기준가 대비 하락률',
+	source: '출처',
+	sources: '출처',
+	as_of: '기준일',
+	findings: '점검 항목',
+	metrics: '지표',
+	notes: '메모',
+	note: '메모',
+	memo: '메모',
+	detail: '상세',
+	details: '상세',
+	body: '본문',
+	checks: '점검 항목',
+	issues: '확인 필요',
+	warnings: '주의',
+	recommendation: '권고',
+	recommendations: '권고',
+	next_action: '다음 조치',
+	payload: '상세 데이터',
+	meta: '부가 정보',
+	item: '항목',
+	ok: '이상 없음',
+	name: '이름',
+	ticker: '종목 코드',
+	value: '값',
+	reason: '이유'
+};
+
+const CHECK_VALUE_LABELS: Record<string, string> = {
+	keep: '유지',
+	review: '검토 필요',
+	pause_extra: '추가 적립 일시 중지 권고',
+	hold: '유지',
+	yes: '예',
+	no: '아니요',
+	pending_review: 'AI 점검 대기',
+	reviewed: '점검 완료',
+	active: '진행 중',
+	paused: '일시 중지',
+	completed: '완료'
+};
+
+function checkKeyLabel(key: string): string {
+	return CHECK_KEY_LABELS[key] ?? key;
+}
+
+function checkScalar(v: unknown): string {
+	if (v === null || v === undefined) return '없음';
+	if (typeof v === 'boolean') return v ? '예' : '아니요';
+	if (typeof v === 'number') return Number.isFinite(v) ? v.toLocaleString('ko-KR') : String(v);
+	if (typeof v === 'string') {
+		const t = v.trim();
+		if (!t) return '없음';
+		return CHECK_VALUE_LABELS[t] ?? v;
+	}
+	return String(v);
+}
+
+function isScalar(v: unknown): boolean {
+	return v === null || v === undefined || typeof v !== 'object';
+}
+
+function pushCheckRows(rows: GoalCheckDetailRow[], label: string, v: unknown, depth: number) {
+	if (isScalar(v)) {
+		const value = checkScalar(v);
+		rows.push({ label, value, depth, multiline: value.includes('\n') });
+		return;
+	}
+	if (Array.isArray(v)) {
+		if (v.length === 0) {
+			rows.push({ label, value: '없음', depth, multiline: false });
+			return;
+		}
+		if (v.every(isScalar)) {
+			const value = v.map(checkScalar).join(', ');
+			rows.push({ label, value, depth, multiline: false });
+			return;
+		}
+		rows.push({ label, value: v.length + '개', depth, multiline: false });
+		v.forEach((item, i) => pushCheckRows(rows, i + 1 + ')', item, depth + 1));
+		return;
+	}
+	const entries = Object.entries(v as Record<string, unknown>);
+	if (entries.length === 0) {
+		rows.push({ label, value: '없음', depth, multiline: false });
+		return;
+	}
+	rows.push({ label, value: '', depth, multiline: false });
+	for (const [k, child] of entries) pushCheckRows(rows, checkKeyLabel(k), child, depth + 1);
+}
+
+/** result 객체 전체를 표시 줄로 변환(깊이 ≤5, 저장 상한 8192B라 전부 표시) */
+export function describeCheckResult(
+	result: Record<string, unknown> | null | undefined
+): GoalCheckDetailRow[] {
+	const rows: GoalCheckDetailRow[] = [];
+	if (!result || typeof result !== 'object' || Array.isArray(result)) return rows;
+	for (const [k, v] of Object.entries(result)) pushCheckRows(rows, checkKeyLabel(k), v, 0);
+	return rows;
 }

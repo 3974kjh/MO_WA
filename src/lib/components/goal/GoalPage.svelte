@@ -900,6 +900,7 @@
 			{today}
 			onopen={openPlan}
 			onnew={openNew}
+			onplans={(next: SavedPlan[]) => (plans = next)}
 		/>
 	{:else}
 		<div class="detail" data-testid="goal-detail">
