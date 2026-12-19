@@ -369,10 +369,16 @@
 						</div>
 					</div>
 					<div class="gc-bottom">
-						<h3 class="gc-h">{p.title.trim() || '이름 없는 목표'}</h3>
-						{#if needsReReview(p, st)}
-							<p class="gc-rerev" data-testid="goal-card-rereview-{p.id}">수정 후 재점검 대기</p>
-						{/if}
+						<div class="gc-h-row">
+							<h3 class="gc-h" title={p.title.trim() || '이름 없는 목표'}>
+								{p.title.trim() || '이름 없는 목표'}
+							</h3>
+							{#if needsReReview(p, st)}
+								<span class="gc-rerev" data-testid="goal-card-rereview-{p.id}"
+									>수정 후 재점검 대기</span
+								>
+							{/if}
+						</div>
 						<p class="gc-date">{updatedDate(p)} · v{p.version}</p>
 						<div class="gc-foot">
 							<span class="gc-metric" title="점검 기록">
@@ -850,23 +856,31 @@
 		min-width: 0;
 		pointer-events: none;
 	}
+	.gc-h-row {
+		display: flex;
+		align-items: baseline;
+		gap: 8px;
+		min-width: 0;
+	}
 	.gc-h {
 		margin: 0;
 		font-size: var(--text-md);
 		font-weight: 700;
 		line-height: 1.35;
 		color: var(--color-text);
-		display: -webkit-box;
-		-webkit-line-clamp: 2;
-		line-clamp: 2;
-		-webkit-box-orient: vertical;
+		flex: 0 1 auto;
+		min-width: 0;
 		overflow: hidden;
-		overflow-wrap: anywhere;
-		word-break: keep-all;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 	.gc-rerev {
 		margin: 0;
+		flex: 0 0 auto;
+		white-space: nowrap;
 		font-size: var(--text-sm);
+		/* 본문 line-height(24px)를 물려받으면 제목 줄(21.6px)보다 행이 2.4px 높아져 같은 행 카드의 경계가 어긋난다 → 제목과 같은 줄 높이 */
+		line-height: 1.35;
 		font-weight: 600;
 		color: var(--color-warn);
 	}
