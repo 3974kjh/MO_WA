@@ -410,7 +410,8 @@
 
 	<!-- 보유 요약 타일 (§30 P1-1: 보유 0건이면 빈 카드 대신 '보유 종목' 카드만) -->
 	{#if data.valuationError || held.length > 0}
-		<div class="c-12 t-6 tiles-wrap wide-4">
+		<!-- 요약 타일: 태블릿(640~1023)에서도 전폭 — 옆에 놓일 카드가 없어(다음이 전폭 자산 추이) t-6 반폭이면 오른쪽 절반이 빈다 -->
+		<div class="c-12 tiles-wrap wide-4">
 			{#if data.valuationError}
 				<Card><ErrorState desc="잠시 후 다시 시도해 주세요." /></Card>
 			{:else}
@@ -1052,11 +1053,6 @@
 	@media (max-width: 1023px) {
 		.tiles {
 			grid-template-columns: repeat(2, minmax(0, 1fr));
-		}
-	}
-	@media (min-width: 640px) and (max-width: 1023px) {
-		.tiles {
-			grid-template-columns: minmax(0, 1fr);
 		}
 	}
 	@media (max-width: 639px) {
