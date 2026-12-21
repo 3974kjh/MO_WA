@@ -1304,11 +1304,33 @@
 		hintTimer = setTimeout(() => (hintOn = false), WHEEL_HINT_MS);
 	}
 
-	/** 배경 탭: 겹친 단지 목록을 닫고 묶음으로 포커스 */
+	/** 배경 탭: 열린 정보 카드를 닫고(겹친 목록에서 연 정보는 그 목록으로), 겹친 단지 목록이면 닫고 묶음으로 포커스 */
 	function onBoxClick(e: MouseEvent) {
-		if (!stackIds || selectedId || isMobile.current) return;
-		if ((e.target as HTMLElement).closest?.('.iw,.rm-cl,.rm-pin,.ctls')) return;
+		if (isMobile.current) return;
+		if ((e.target as HTMLElement).closest?.('.iw,.rm-cl,.rm-pin,.ctls,.count')) return;
+		if (selectedId && cardItem) {
+			void deselect(false);
+			return;
+		}
+		if (!stackIds || selectedId) return;
 		void closeStack(true);
+	}
+
+	/**
+	 * Esc는 포커스가 지도 밖(목록 행·페이지 등)에 있어도 열린 카드·겹친 목록을 닫는다.
+	 * 지도 상자 안에서 누른 Esc는 onKey가 처리하고 전파를 멈추므로 여기서 두 번 처리하지 않는다.
+	 * 위에 열린 대화상자·시트(dialog·aria-modal)가 있으면 그쪽 Esc에 맡긴다.
+	 */
+	function onWinKey(e: KeyboardEvent) {
+		if (e.key !== 'Escape' || e.defaultPrevented || mapState !== 'ready' || isMobile.current)
+			return;
+		if (!hasCard) return;
+		const t = e.target as HTMLElement | null;
+		if (t && box?.contains(t)) return;
+		// 닫힌 시트도 aria-modal을 단 채 inert로 남아 있으므로 열려 있는(inert 아닌) 것만 본다
+		if (document.querySelector('dialog[open], [aria-modal="true"]:not([inert])')) return;
+		if (selectedId) void deselect(false);
+		else if (stackIds) void closeStack(false);
 	}
 
 	function onKey(e: KeyboardEvent) {
@@ -1460,6 +1482,7 @@
 	onMount(() => {
 		box.addEventListener('wheel', onWheel, { passive: false });
 		box.addEventListener('click', onBoxClick);
+		window.addEventListener('keydown', onWinKey);
 		let io: IntersectionObserver | undefined;
 		if (observe && typeof IntersectionObserver !== 'undefined') {
 			io = new IntersectionObserver(
@@ -1478,6 +1501,7 @@
 		return () => {
 			box.removeEventListener('wheel', onWheel);
 			box.removeEventListener('click', onBoxClick);
+			window.removeEventListener('keydown', onWinKey);
 			clearTimeout(hintTimer);
 			io?.disconnect();
 			offAuth?.();
@@ -2291,8 +2315,8 @@
 		border-radius: var(--radius-xs);
 	}
 	.x {
-		width: 40px;
-		height: 40px;
+		width: 44px;
+		height: 44px;
 		margin: -8px -10px 0 0;
 		flex: none;
 		border: 0;
@@ -2311,15 +2335,58 @@
 		outline: 2px solid var(--color-focus);
 	}
 	@media (min-width: 640px) and (max-width: 1023px) {
+		/* 태블릿 카드: 지도 칸 안 하단 시트. 낮은 지도(가로 태블릿 등)에서도 위·오른쪽이 잘리지 않게
+		   지도 높이 안에서 상한을 두고, 오른쪽은 줌·전체 보기 버튼(오른쪽 12px + 44px) 자리를 비운다.
+		   머리(제목·닫기)와 아래 버튼은 고정, 가운데 정보만 카드 안에서 스크롤 */
 		.iw {
 			left: 12px !important;
-			right: 12px;
+			right: 64px;
 			top: auto !important;
 			bottom: 34px;
 			width: auto;
+			max-width: calc(100% - 76px);
+			max-height: calc(100% - 46px);
+			box-sizing: border-box;
+			display: flex;
+			flex-direction: column;
+			overflow: hidden;
 		}
 		.iw::after {
 			display: none;
+		}
+		.iw > .hd,
+		.iw > .dsub,
+		.iw > .ft,
+		.iw > .sd {
+			flex: none;
+		}
+		.iw > .bdw {
+			position: relative;
+			flex: 1 1 auto;
+			min-height: 0;
+			display: flex;
+			flex-direction: column;
+		}
+		.iw > .bdw > .bd {
+			flex: 1 1 auto;
+			min-height: 0;
+			overflow-y: auto;
+			overscroll-behavior: contain;
+		}
+		.iw.stack > .sl {
+			flex: 1 1 auto;
+			min-height: 0;
+		}
+		/* 머리: 제목 1줄 말줄임 · 닫기(44×44)는 늘 오른쪽 위에 */
+		.iw > .hd {
+			align-items: center;
+		}
+		.iw > .hd h3 {
+			flex: 1 1 auto;
+			min-width: 0;
+		}
+		.iw > .hd .x {
+			margin-top: -6px;
 		}
 	}
 

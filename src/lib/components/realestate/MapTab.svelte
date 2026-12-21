@@ -24,6 +24,7 @@
 	import Layers from '@lucide/svelte/icons/layers';
 	import List from '@lucide/svelte/icons/list';
 	import MapIcon from '@lucide/svelte/icons/map';
+	import X from '@lucide/svelte/icons/x';
 	import Card from '$lib/components/ui/Card.svelte';
 	import Sheet from '$lib/components/ui/Sheet.svelte';
 	import { lazyImport } from '$lib/lazyImport';
@@ -563,15 +564,6 @@
 					</div>
 				{/if}
 			</div>
-			{#if !fallback}
-				<p class="rm-keys" id="rm-help">
-					<b>키보드</b> 지도 핀에서 <kbd>←</kbd><kbd>↑</kbd><kbd>→</kbd><kbd>↓</kbd> 이웃 단지로
-					이동 ·
-					<kbd>Enter</kbd> 정보 열기(묶음은 확대) · <kbd>Esc</kbd> 닫기 · <kbd>+</kbd> <kbd>−</kbd>
-					확대·축소 · <kbd>Shift</kbd>+방향키 지도 이동. 목록으로 바로 가려면 맨 위 ‘건너뛰기’
-					링크를 쓰세요.
-				</p>
-			{/if}
 		</div>
 		<div class="rm-listcol" bind:this={listEl}>
 			<Card flush>
@@ -620,6 +612,17 @@
 	{/if}
 {/snippet}
 
+{#snippet sheetClose()}
+	<!-- 모바일 하단 시트는 공용 X가 숨겨져 있어(손잡이만) 머리 오른쪽에 44×44 닫기 버튼을 둔다 -->
+	<button
+		type="button"
+		class="sheet-x"
+		aria-label="닫기"
+		data-testid="map-sheet-close"
+		onclick={closeSheet}><X size={22} aria-hidden="true" /></button
+	>
+{/snippet}
+
 {#if sheetKind}
 	<Sheet
 		open
@@ -627,6 +630,7 @@
 		title={openSheetItem ? openSheetItem.name : `겹친 단지 ${stackItems.length}곳`}
 		variant="bottom"
 		footer={openSheetItem ? infoFooter : undefined}
+		headEnd={sheetClose}
 	>
 		{#if openSheetItem}
 			<ComplexInfo item={openSheetItem} spark rationale {jeonse} />
@@ -646,6 +650,31 @@
 {/if}
 
 <style>
+	.sheet-x {
+		width: 44px;
+		height: 44px;
+		margin: -8px -8px -8px 4px;
+		flex: none;
+		border: 0;
+		background: transparent;
+		border-radius: var(--radius-sm);
+		display: none;
+		place-items: center;
+		color: var(--color-muted);
+		cursor: pointer;
+	}
+	.sheet-x:hover {
+		background: var(--color-surface-2);
+		color: var(--color-text);
+	}
+	.sheet-x:focus-visible {
+		outline: 2px solid var(--color-focus);
+	}
+	@media (max-width: 639px) {
+		.sheet-x {
+			display: grid;
+		}
+	}
 	.sd {
 		font-size: var(--text-sm);
 		color: var(--color-muted);
@@ -798,22 +827,6 @@
 		flex-direction: column;
 		gap: 8px;
 		width: 100%;
-	}
-	.rm-keys {
-		margin-top: 8px;
-		font-size: var(--text-sm);
-		color: var(--color-subtle);
-		line-height: 1.2rem;
-	}
-	.rm-keys kbd {
-		font: inherit;
-		font-weight: 700;
-		border: 1px solid var(--color-line-strong);
-		border-bottom-width: 2px;
-		border-radius: 4px;
-		padding: 0 5px;
-		background: var(--color-surface);
-		color: var(--color-text);
 	}
 	.rm-live {
 		position: absolute;
@@ -997,9 +1010,6 @@
 		}
 		.rm[data-fallback='1'] .rm-legbtn {
 			justify-content: center;
-		}
-		.rm-keys {
-			display: none;
 		}
 	}
 	:global(html.rm-lock),

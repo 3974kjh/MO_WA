@@ -843,7 +843,7 @@ describe('ComplexMap 카드 본문·하단·도킹(디자이너 F3)', () => {
 		const kids = [...hd.children];
 		expect(kids.indexOf(h3)).toBeLessThan(kids.indexOf(sc));
 		expect(kids.at(-1)?.classList.contains('x')).toBe(true);
-		expect((kids.at(-1) as HTMLElement).getBoundingClientRect().height).toBe(40);
+		expect((kids.at(-1) as HTMLElement).getBoundingClientRect().height).toBe(44);
 		// 둘째 줄: 등급 칩 + 실거래 중앙값(정확값 팝오버 버튼 유지)
 		const sub = card.querySelector('.dsub') as HTMLElement;
 		expect(sub.querySelector('.gb')).not.toBeNull();
@@ -2249,5 +2249,51 @@ describe('ComplexMap과 당겨서 새로고침 (B1 리뷰 M-1)', () => {
 			detach();
 			await page.viewport(1280, 800);
 		}
+	});
+});
+
+describe('지도 항목 닫기(배경 탭·바깥 Esc) · 닫기 버튼 44px', () => {
+	it('지도 배경을 누르면 열린 정보 카드가 닫힌다(카드·핀·컨트롤 누름은 닫지 않음)', async () => {
+		await page.viewport(900, 640);
+		const sdk = fakeSdk();
+		const { r, ondeselect } = await mount({ items: CROSS, selectedId: 'mid' }, sdk);
+		sdk.map().setZoom(16);
+		flushSync();
+		const card = root().querySelector('[data-testid="complex-card"]') as HTMLElement;
+		expect(card).toBeTruthy();
+		(card.querySelector('h3') as HTMLElement).click();
+		(root().querySelector('.ctls .ctl') as HTMLElement).click();
+		expect(ondeselect).not.toHaveBeenCalled();
+		(root().querySelector('.canvas') as HTMLElement).click();
+		expect(ondeselect).toHaveBeenCalledWith(false);
+		r.unmount();
+		await page.viewport(1280, 800);
+	});
+
+	it('포커스가 지도 밖에 있어도 Esc로 열린 카드가 닫힌다', async () => {
+		await page.viewport(900, 640);
+		const sdk = fakeSdk();
+		const { r, ondeselect } = await mount({ items: CROSS, selectedId: 'mid' }, sdk);
+		sdk.map().setZoom(16);
+		flushSync();
+		(document.activeElement as HTMLElement | null)?.blur?.();
+		key(document.body, 'Escape');
+		expect(ondeselect).toHaveBeenCalledTimes(1);
+		r.unmount();
+		await page.viewport(1280, 800);
+	});
+
+	it('닫기 버튼은 44×44 이상', async () => {
+		await page.viewport(900, 640);
+		const sdk = fakeSdk();
+		const { r } = await mount({ items: CROSS, selectedId: 'mid' }, sdk);
+		sdk.map().setZoom(16);
+		flushSync();
+		const x = root().querySelector('[data-testid="complex-card"] .x') as HTMLElement;
+		const b = x.getBoundingClientRect();
+		expect(b.width).toBeGreaterThanOrEqual(44);
+		expect(b.height).toBeGreaterThanOrEqual(44);
+		r.unmount();
+		await page.viewport(1280, 800);
 	});
 });
