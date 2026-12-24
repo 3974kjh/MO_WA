@@ -830,11 +830,20 @@
 			grid-column: 1 / -1;
 		}
 	}
-	/* §30 P1-1: PC에서 감시 가격 카드는 옆 카드 높이에 맞춰 늘어나지 않고 내용 높이만 */
-	@media (min-width: 1024px) {
-		.dash > :global(.watch) {
-			align-self: start;
-		}
+	/* t719: PC에서 감시 가격 카드는 같은 행 옆 카드 높이에 맞춰 늘어난다(기본 stretch).
+	   카드 안은 세로 flex로 목록(또는 빈 상태)이 남는 높이를 채우고 안내 문구는 맨 아래에 둔다 */
+	.dash > :global(.watch) {
+		display: flex;
+		flex-direction: column;
+	}
+	.dash > :global(.watch > .list),
+	.dash > :global(.watch > .pad) {
+		flex: 1 1 auto;
+	}
+	.dash > :global(.watch > .pad) {
+		display: flex;
+		flex-direction: column;
+		justify-content: center;
 	}
 	/* t508 넓은 PC(≥1600): 3열 — 타일 2×2 + 자산 추이, 비중·코스피·감시 가격, 최근 브리핑 + 보유 종목 */
 	@media (min-width: 1600px) {

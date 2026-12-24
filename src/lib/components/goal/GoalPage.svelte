@@ -1168,7 +1168,6 @@
 		display: flex;
 		flex-direction: column;
 		gap: 12px;
-		max-width: var(--size-content);
 		min-width: 0;
 	}
 	.detail {

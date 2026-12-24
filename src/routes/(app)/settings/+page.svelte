@@ -679,7 +679,6 @@
 		flex-direction: column;
 		gap: 16px;
 		padding: 8px 0 40px;
-		max-width: 720px;
 	}
 	.head h1 {
 		margin: 0;

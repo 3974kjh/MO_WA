@@ -387,7 +387,7 @@
 	}
 	.pr-grid {
 		display: grid;
-		grid-template-columns: minmax(0, calc(70ch + 64px)) 248px;
+		grid-template-columns: minmax(0, 1fr) 248px;
 		gap: 32px;
 		align-items: start;
 	}
@@ -811,7 +811,6 @@
 		text-align: center;
 		gap: 8px;
 		padding: 40px 24px;
-		max-width: calc(70ch + 64px);
 	}
 	.s-ic {
 		color: var(--color-muted);
