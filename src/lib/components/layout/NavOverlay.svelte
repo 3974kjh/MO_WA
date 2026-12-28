@@ -24,11 +24,7 @@
 
 <div class="wrap" class:leaving data-testid="nav-overlay">
 	<section class="ov" class:done>
-		<svg class="ic" viewBox="0 0 32 32" width="48" height="48" aria-hidden="true">
-			<rect x="1" y="1" width="30" height="30" rx="7.5" />
-			<path d="M7.5 13V7L16 13 24.5 7v6" />
-			<path d="M7.5 19v6L16 19 24.5 25v-6" />
-		</svg>
+		<img class="ic" src="/favicon.svg" alt="" width="48" height="48" />
 		<!-- 값 없는(indeterminate) progressbar: 얼마나 됐는지는 말하지 않는다 -->
 		<div class="bars" role="progressbar" aria-label="{name} 화면 준비" aria-valuetext={step}>
 			{#each [1, 2, 3, 4] as n (n)}
@@ -88,16 +84,6 @@
 		display: block;
 		transform-origin: 50% 100%;
 		animation: ov-drop 560ms cubic-bezier(0.3, 0, 0.4, 1) both;
-	}
-	.ic rect {
-		fill: var(--color-accent);
-	}
-	.ic path {
-		fill: none;
-		stroke: var(--color-on-accent);
-		stroke-width: 3;
-		stroke-linecap: round;
-		stroke-linejoin: round;
 	}
 	.bars {
 		display: flex;

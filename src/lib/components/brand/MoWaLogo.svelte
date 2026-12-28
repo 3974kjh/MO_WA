@@ -1,7 +1,7 @@
 <script lang="ts">
 	/**
-	 * MO_WA 마크 — 1안 반사 (handoff §19-5, 사용자 확정 11/27 13:50): 틸 타일 + M(위)·거울 W(아래).
-	 * 색은 토큰: 타일 var(--color-accent), 획 var(--color-on-accent) → data-theme·OS 다크를 따른다.
+	 * MO_WA 마크 — 2번 밀키 바둑돌 — PPMB-112 사용자 채택 (handoff §41): 정적 /favicon.svg 를 <img>로 쓴다.
+	 * 밀키 표면과 잉크 #073F39 는 라이트·다크 공통이라 테마를 따르지 않는다.
 	 * 기본 28×28. 옆에 'MO_WA' 글자가 있으면 SVG는 aria-hidden, 로고만 있는 링크는 aria-label="MO_WA 홈".
 	 * 부모 inline-flex items-center gap 10px(gap-2.5) — 글자 줄높이 28px로 마크와 세로 가운데.
 	 */
@@ -23,32 +23,15 @@
 </script>
 
 {#snippet body()}
-	<svg
-		viewBox="0 0 32 32"
+	<img
+		src="/favicon.svg"
+		alt=""
 		width={size}
 		height={size}
 		class="block shrink-0"
 		aria-hidden="true"
-		focusable="false"
-	>
-		<rect x="1" y="1" width="30" height="30" rx="7.5" fill="var(--color-accent)" />
-		<path
-			d="M7.5 13V7L16 13 24.5 7v6"
-			fill="none"
-			stroke="var(--color-on-accent)"
-			stroke-width="3"
-			stroke-linecap="round"
-			stroke-linejoin="round"
-		/>
-		<path
-			d="M7.5 19v6L16 19 24.5 25v-6"
-			fill="none"
-			stroke="var(--color-on-accent)"
-			stroke-width="3"
-			stroke-linecap="round"
-			stroke-linejoin="round"
-		/>
-	</svg>
+		decoding="async"
+	/>
 	{#if showWordmark}<span class="mw-logo-text">MO_WA</span>{/if}
 {/snippet}
 

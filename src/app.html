@@ -88,7 +88,6 @@
 			.mw-splash #mw-splash {
 				--c: #f5f6f8;
 				--t: #0b6e67;
-				--k: #fff;
 				--x: #12161d;
 				--m: #5c6573;
 				--g1: #d5d9e0;
@@ -112,7 +111,6 @@
 				.mw-splash:not([data-theme='light']) #mw-splash {
 					--c: #0d1017;
 					--t: #4fc4b8;
-					--k: #04201d;
 					--x: #eef0f4;
 					--m: #a0a8b6;
 					--g1: #232936;
@@ -123,7 +121,6 @@
 			.mw-splash[data-theme='dark'] #mw-splash {
 				--c: #0d1017;
 				--t: #4fc4b8;
-				--k: #04201d;
 				--x: #eef0f4;
 				--m: #a0a8b6;
 				--g1: #232936;
@@ -140,16 +137,6 @@
 				height: 76px;
 				transform-origin: 50% 100%;
 				animation: mwDrop 0.78s cubic-bezier(0.3, 0, 0.4, 1) both;
-			}
-			#mw-splash .ic rect {
-				fill: var(--t);
-			}
-			#mw-splash .ic path {
-				fill: none;
-				stroke: var(--k);
-				stroke-width: 3;
-				stroke-linecap: round;
-				stroke-linejoin: round;
 			}
 			#mw-splash .wm {
 				display: flex;
@@ -353,7 +340,7 @@
 			href="/fonts/pretendard/woff2-dynamic-subset/PretendardVariable.subset.90.woff2"
 		/>
 		<link rel="stylesheet" href="/fonts/pretendard/pretendard.css" />
-		<!-- 파비콘·앱 아이콘 1안 반사 (handoff §19-5, 사용자 확정 11/27 13:50). favicon.svg 는 탭 다크에서 색이 바뀜 -->
+		<!-- 파비콘·앱 아이콘 2번 밀키 바둑돌 (handoff §41, PPMB-112 사용자 채택) -->
 		<link rel="icon" href="/favicon.ico" sizes="32x32" />
 		<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
 		<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
@@ -364,11 +351,7 @@
 	</head>
 	<body data-sveltekit-preload-data="hover">
 		<div id="mw-splash" aria-hidden="true">
-			<svg class="ic" viewBox="0 0 32 32">
-				<rect x="1" y="1" width="30" height="30" rx="7.5" />
-				<path d="M7.5 13V7L16 13 24.5 7v6" />
-				<path d="M7.5 19v6L16 19 24.5 25v-6" />
-			</svg>
+			<img class="ic" src="/favicon.svg" alt="" width="76" height="76" />
 			<div class="wm">
 				<span style="animation-delay: 0.42s">M</span><span style="animation-delay: 0.48s">O</span
 				><span style="animation-delay: 0.54s">_</span><span style="animation-delay: 0.6s">W</span

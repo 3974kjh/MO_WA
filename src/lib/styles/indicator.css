@@ -13,6 +13,9 @@
 	background: transparent !important;
 	box-shadow: none !important;
 }
+[data-ind='pill'] > [aria-pressed='true'] {
+	color: var(--mw-stone-ink) !important;
+}
 [data-ind='bar'] > [aria-current] {
 	border-bottom-color: transparent !important;
 }
@@ -29,9 +32,10 @@
 }
 .mw-ind-pill {
 	z-index: 0;
-	border-radius: calc(var(--radius-sm) - 1px);
-	background: var(--color-surface);
-	box-shadow: var(--shadow-card);
+	/* §41 활성 세그먼트 필 = 밀키 바둑돌 표면 */
+	border-radius: 8px;
+	background: var(--mw-stone);
+	box-shadow: var(--mw-stone-sh);
 }
 .mw-ind-bar {
 	top: auto;

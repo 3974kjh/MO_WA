@@ -10,7 +10,7 @@ const bar = () => document.querySelector<HTMLElement>('[role="progressbar"]')!;
 describe('NavOverlay', () => {
 	it('아이콘 + 막대 4개. 퍼센트 숫자·단계 수 표시가 없다', () => {
 		render(NavOverlay, { name: '종목', step: '종목 정보 불러오는 중' });
-		expect(document.querySelector('svg.ic')).not.toBeNull();
+		expect(document.querySelector('img.ic')).not.toBeNull();
 		expect(bars()).toHaveLength(4);
 		expect(document.body.textContent).not.toMatch(/\d+%|\d\/4/);
 	});

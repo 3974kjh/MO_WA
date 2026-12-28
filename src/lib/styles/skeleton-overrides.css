@@ -96,3 +96,65 @@ input[type='checkbox']:disabled { opacity: 0.45; cursor: not-allowed; }
 
 /* 카드: Skeleton card 는 반경만 → 우리 카드 = 흰 면 + 연한 2층 그림자, 테두리 없음(다크만 7% 선). 왼쪽 세로 색선 금지 */
 .card { background: var(--color-surface); border: 1px solid var(--color-card-line); box-shadow: var(--shadow-card); border-left-width: 1px; }
+
+/* §41 카드 상단 1px 새틴 선(기존 소프트 2층 그림자 유지) */
+.card {
+	box-shadow:
+		var(--shadow-card),
+		inset 0 1px 0 rgb(255 255 255 / 0.7);
+}
+/* §41 Primary·Secondary 버튼 안쪽 상단 쿠션 하이라이트(Ghost·위험·비활성은 그대로) */
+.btn.preset-filled-brand:not(:disabled) {
+	box-shadow:
+		inset 0 1px 0 rgb(255 255 255 / 0.28),
+		0 1px 2px rgb(11 110 103 / 0.22);
+}
+.btn.preset-outlined-surface-500:not(:disabled) {
+	box-shadow:
+		inset 0 1px 0 rgb(255 255 255 / 0.6),
+		0 1px 2px rgb(16 24 40 / 0.06);
+}
+
+/* §41 내비 활성 아이콘 = 밀키 바둑돌 배지. 글리프 20/22 + 패딩 5 = 30/32 배지, 음수 마진으로 자리 크기 유지 */
+.item > svg,
+.more-btn > svg,
+.inv .disc > svg:first-child {
+	box-sizing: content-box;
+	padding: 5px;
+	margin: -5px;
+	border-radius: 10px; /* 약 31%, 원본 둥근 사각 비율 */
+}
+:is(.item, .more-btn)[aria-current='page'] > svg,
+.inv.cur .disc > svg:first-child {
+	background: var(--mw-stone);
+	box-shadow: var(--mw-stone-sh);
+	color: var(--mw-stone-ink);
+	animation: mw-stone-in var(--mw-dur-3) var(--mw-ease-out);
+}
+a.item:active > svg,
+.more-btn:active > svg {
+	transform: scale(0.94);
+}
+@keyframes mw-stone-in {
+	from {
+		transform: scale(0.82);
+		opacity: 0.35;
+	}
+	70% {
+		transform: scale(1.06);
+	}
+	to {
+		transform: scale(1);
+		opacity: 1;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	:is(.item, .more-btn)[aria-current='page'] > svg,
+	.inv.cur .disc > svg:first-child {
+		animation: none;
+	}
+	a.item:active > svg,
+	.more-btn:active > svg {
+		transform: none;
+	}
+}

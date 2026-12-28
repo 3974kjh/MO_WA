@@ -58,8 +58,9 @@
 		font-size: var(--text-sm);
 	}
 	button[aria-pressed='true'] {
-		background: var(--color-surface);
-		color: var(--color-accent);
+		/* §41 하이드레이션 전에도 밀키 바둑돌 필 */
+		background: var(--mw-stone);
+		color: var(--mw-stone-ink);
 		font-weight: 700;
 		box-shadow: var(--shadow-card);
 	}

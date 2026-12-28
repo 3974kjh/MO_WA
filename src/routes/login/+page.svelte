@@ -447,9 +447,11 @@
 	.fi {
 		width: 40px;
 		height: 40px;
-		border-radius: var(--radius-base);
-		background: var(--color-accent-soft);
-		color: var(--color-accent);
+		/* §41 로그인 기능 소개 타일 = 밀키 바둑돌 */
+		border-radius: 13px;
+		background: var(--mw-stone);
+		box-shadow: var(--mw-stone-sh);
+		color: var(--mw-stone-ink);
 		display: grid;
 		place-items: center;
 	}
