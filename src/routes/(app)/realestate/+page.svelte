@@ -489,9 +489,16 @@
 		text-decoration: none;
 	}
 	.subnav a[aria-current='page'] {
-		color: var(--color-accent);
+		background: var(--mw-stone) !important;
+		color: var(--mw-stone-ink) !important;
+		box-shadow: var(--mw-stone-sh) !important;
+		border-color: transparent !important;
+		border-radius: 8px;
 		font-weight: 700;
-		border-bottom-color: var(--color-accent);
+	}
+	.subnav a[aria-current='page']:focus-visible {
+		outline: 2px solid var(--mw-stone-ink);
+		outline-offset: -3px;
 	}
 	/* PPMB-50: 390에서 다섯 번째 탭('지도')이 줄 끝에서 잘리지 않게 좁은 폭에서는 간격·좌우 여백을 줄여 한 줄에 다 보이게 */
 	@media (max-width: 420px) {

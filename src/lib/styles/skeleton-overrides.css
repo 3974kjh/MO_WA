@@ -116,23 +116,21 @@ input[type='checkbox']:disabled { opacity: 0.45; cursor: not-allowed; }
 }
 
 /* §41 내비 활성 아이콘 = 밀키 바둑돌 배지. 글리프 20/22 + 패딩 5 = 30/32 배지, 음수 마진으로 자리 크기 유지 */
-.item > svg,
-.more-btn > svg,
+.item:not(.tab) > svg,
 .inv .disc > svg:first-child {
 	box-sizing: content-box;
 	padding: 5px;
 	margin: -5px;
 	border-radius: 10px; /* 약 31%, 원본 둥근 사각 비율 */
 }
-:is(.item, .more-btn)[aria-current='page'] > svg,
+.item:not(.tab)[aria-current='page'] > svg,
 .inv.cur .disc > svg:first-child {
 	background: var(--mw-stone);
 	box-shadow: var(--mw-stone-sh);
 	color: var(--mw-stone-ink);
 	animation: mw-stone-in var(--mw-dur-3) var(--mw-ease-out);
 }
-a.item:active > svg,
-.more-btn:active > svg {
+a.item:not(.tab):active > svg {
 	transform: scale(0.94);
 }
 @keyframes mw-stone-in {
@@ -149,12 +147,11 @@ a.item:active > svg,
 	}
 }
 @media (prefers-reduced-motion: reduce) {
-	:is(.item, .more-btn)[aria-current='page'] > svg,
+	.item:not(.tab)[aria-current='page'] > svg,
 	.inv.cur .disc > svg:first-child {
 		animation: none;
 	}
-	a.item:active > svg,
-	.more-btn:active > svg {
+	a.item:not(.tab):active > svg {
 		transform: none;
 	}
 }

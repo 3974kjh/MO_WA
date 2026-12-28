@@ -258,12 +258,24 @@
 		transition: border-color 120ms ease;
 	}
 	.chip.on {
-		border-color: var(--color-accent);
-		color: var(--color-text);
+		background: var(--mw-stone) !important;
+		color: var(--mw-stone-ink) !important;
+		box-shadow: var(--mw-stone-sh) !important;
+		border-color: transparent !important;
+		border-radius: 8px;
+		font-weight: 700;
+	}
+	.chip.on:focus-visible {
+		outline: 2px solid var(--mw-stone-ink);
+		outline-offset: -3px;
 	}
 	.chip b {
 		margin-left: 4px;
 		color: var(--color-down);
+	}
+	.chip.on b {
+		/* 밝은 바둑돌 위에서도 읽히는 하락 파랑 */
+		color: #002a70;
 	}
 	@media (prefers-reduced-motion: reduce) {
 		.chip {

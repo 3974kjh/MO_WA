@@ -402,8 +402,16 @@
 			color 140ms ease;
 	}
 	.seg-btn.on {
-		background: var(--color-accent);
-		color: #fff;
+		background: var(--mw-stone) !important;
+		color: var(--mw-stone-ink) !important;
+		box-shadow: var(--mw-stone-sh) !important;
+		border-color: transparent !important;
+		border-radius: 8px;
+		font-weight: 700;
+	}
+	.seg-btn.on:focus-visible {
+		outline: 2px solid var(--mw-stone-ink);
+		outline-offset: -3px;
 	}
 	.grid {
 		display: grid;

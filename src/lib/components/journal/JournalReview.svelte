@@ -342,13 +342,16 @@
 			color var(--mw-dur-1, 120ms) ease;
 	}
 	.opt.on {
-		background: var(--color-surface-3, var(--color-line));
-		color: var(--color-text);
+		background: var(--mw-stone) !important;
+		color: var(--mw-stone-ink) !important;
+		box-shadow: var(--mw-stone-sh) !important;
+		border-color: transparent !important;
+		border-radius: 8px;
 		font-weight: 700;
 	}
-	.opt.on.broken {
-		background: var(--color-accent);
-		color: var(--color-on-accent, #fff);
+	.opt.on:focus-visible {
+		outline: 2px solid var(--mw-stone-ink);
+		outline-offset: -3px;
 	}
 	.foot {
 		display: flex;

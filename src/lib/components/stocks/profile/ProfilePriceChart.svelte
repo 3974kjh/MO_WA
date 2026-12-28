@@ -310,10 +310,16 @@
 		font-size: var(--text-sm);
 	}
 	.chip[aria-pressed='true'] {
-		border-color: var(--color-line-strong);
-		background: var(--color-surface-2);
-		color: var(--color-text);
-		font-weight: 600;
+		background: var(--mw-stone) !important;
+		color: var(--mw-stone-ink) !important;
+		box-shadow: var(--mw-stone-sh) !important;
+		border-color: transparent !important;
+		border-radius: 8px;
+		font-weight: 700;
+	}
+	.chip[aria-pressed='true']:focus-visible {
+		outline: 2px solid var(--mw-stone-ink);
+		outline-offset: -3px;
 	}
 	.legend {
 		display: flex;

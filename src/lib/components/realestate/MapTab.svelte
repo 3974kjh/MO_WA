@@ -1031,8 +1031,15 @@
 		font-weight: 600;
 	}
 	.seg button[aria-pressed='true'] {
-		background: var(--color-surface);
-		color: var(--color-text);
-		box-shadow: var(--shadow-card);
+		background: var(--mw-stone) !important;
+		color: var(--mw-stone-ink) !important;
+		box-shadow: var(--mw-stone-sh) !important;
+		border-color: transparent !important;
+		border-radius: 8px;
+		font-weight: 700;
+	}
+	.seg button[aria-pressed='true']:focus-visible {
+		outline: 2px solid var(--mw-stone-ink);
+		outline-offset: -3px;
 	}
 </style>

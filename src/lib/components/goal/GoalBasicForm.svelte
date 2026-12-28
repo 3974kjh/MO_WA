@@ -525,10 +525,16 @@
 		cursor: pointer;
 	}
 	.chip[aria-pressed='true'] {
-		background: var(--color-accent-soft);
-		border-color: var(--color-accent);
-		color: var(--color-accent);
-		font-weight: 600;
+		background: var(--mw-stone) !important;
+		color: var(--mw-stone-ink) !important;
+		box-shadow: var(--mw-stone-sh) !important;
+		border-color: transparent !important;
+		border-radius: 8px;
+		font-weight: 700;
+	}
+	.chip[aria-pressed='true']:focus-visible {
+		outline: 2px solid var(--mw-stone-ink);
+		outline-offset: -3px;
 	}
 	.chip:focus-visible {
 		outline: 2px solid var(--color-focus);
@@ -559,9 +565,16 @@
 		word-break: keep-all;
 	}
 	.risk-btn[aria-pressed='true'] {
-		background: var(--color-accent-soft);
-		border-color: var(--color-accent);
-		color: var(--color-accent);
+		background: var(--mw-stone) !important;
+		color: var(--mw-stone-ink) !important;
+		box-shadow: var(--mw-stone-sh) !important;
+		border-color: transparent !important;
+		border-radius: 8px;
+		font-weight: 700;
+	}
+	.risk-btn[aria-pressed='true']:focus-visible {
+		outline: 2px solid var(--mw-stone-ink);
+		outline-offset: -3px;
 	}
 	.risk-btn:focus-visible {
 		outline: 2px solid var(--color-focus);
@@ -576,6 +589,6 @@
 		color: var(--color-muted);
 	}
 	.risk-btn[aria-pressed='true'] .risk-desc {
-		color: var(--color-accent);
+		color: var(--mw-stone-ink);
 	}
 </style>

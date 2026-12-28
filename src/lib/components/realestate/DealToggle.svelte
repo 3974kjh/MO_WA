@@ -50,10 +50,16 @@
 		text-decoration: none;
 	}
 	a[aria-current='true'] {
-		background: var(--color-surface);
-		color: var(--color-accent);
+		background: var(--mw-stone) !important;
+		color: var(--mw-stone-ink) !important;
+		box-shadow: var(--mw-stone-sh) !important;
+		border-color: transparent !important;
+		border-radius: 8px;
 		font-weight: 700;
-		box-shadow: var(--shadow-card);
+	}
+	a[aria-current='true']:focus-visible {
+		outline: 2px solid var(--mw-stone-ink);
+		outline-offset: -3px;
 	}
 	a:focus-visible {
 		outline: 2px solid var(--color-focus);

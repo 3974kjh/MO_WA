@@ -389,8 +389,16 @@
 		text-decoration: none;
 	}
 	.rule[aria-current='true'] {
-		background: var(--color-canvas-parchment);
-		font-weight: 600;
+		background: var(--mw-stone) !important;
+		color: var(--mw-stone-ink) !important;
+		box-shadow: var(--mw-stone-sh) !important;
+		border-color: transparent !important;
+		border-radius: 8px;
+		font-weight: 700;
+	}
+	.rule[aria-current='true']:focus-visible {
+		outline: 2px solid var(--mw-stone-ink);
+		outline-offset: -3px;
 	}
 	.tool {
 		font-family: var(--font-mono, monospace);

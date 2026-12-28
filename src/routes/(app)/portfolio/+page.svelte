@@ -1071,9 +1071,16 @@
 		text-decoration: none;
 	}
 	.tabs a[aria-current='true'] {
-		color: var(--color-accent);
+		background: var(--mw-stone) !important;
+		color: var(--mw-stone-ink) !important;
+		box-shadow: var(--mw-stone-sh) !important;
+		border-color: transparent !important;
+		border-radius: 8px;
 		font-weight: 700;
-		border-bottom-color: var(--color-accent);
+	}
+	.tabs a[aria-current='true']:focus-visible {
+		outline: 2px solid var(--mw-stone-ink);
+		outline-offset: -3px;
 	}
 	/* t487: 구역 탭(같은 화면 안 이동)은 칩 대신 상단바 아래에 붙어 늘 보인다 — 지금 구역이 항상 보이고 바로 바꿀 수 있다 */
 	.tabs {

@@ -515,10 +515,16 @@
 		color: var(--color-text);
 	}
 	.chip[aria-checked='true'] {
-		border-color: var(--color-accent);
-		background: var(--color-accent-soft);
-		color: var(--color-accent);
+		background: var(--mw-stone) !important;
+		color: var(--mw-stone-ink) !important;
+		box-shadow: var(--mw-stone-sh) !important;
+		border-color: transparent !important;
+		border-radius: 8px;
 		font-weight: 700;
+	}
+	.chip[aria-checked='true']:focus-visible {
+		outline: 2px solid var(--mw-stone-ink);
+		outline-offset: -3px;
 	}
 	.chip:focus-visible {
 		outline: 2px solid var(--color-focus);
