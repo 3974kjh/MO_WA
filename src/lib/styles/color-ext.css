@@ -37,19 +37,8 @@
 :root {
 	--mw-stone: radial-gradient(120% 120% at 42% 32%, #d3f1e6, #a9dfcf 45%, #7fc7b5 80%, #5eae9c);
 	--mw-stone-ink: #073f39;
+	/* 균일한 1px 링은 위쪽 흰 하이라이트 위에 선을 겹쳐 보이게 해서, 위는 밝은 광택·아래는 쿠션 그림자로 볼록함을 낸다 */
 	--mw-stone-sh:
-		inset 0 1px 0 rgb(255 255 255 / 0.75), inset 0 -2px 3px rgb(23 79 71 / 0.26),
-		inset 0 0 0 1px #3e8c7b, 0 1px 2px rgb(2 17 15 / 0.18);
-}
-:root[data-theme='dark'] {
-	--mw-stone-sh:
-		inset 0 1px 0 rgb(255 255 255 / 0.6), inset 0 -2px 3px rgb(2 17 15 / 0.3),
-		inset 0 0 0 1px rgb(255 255 255 / 0.28), 0 1px 3px rgb(0 0 0 / 0.45);
-}
-@media (prefers-color-scheme: dark) {
-	:root:not([data-theme='light']):not([data-theme='dark']) {
-		--mw-stone-sh:
-			inset 0 1px 0 rgb(255 255 255 / 0.6), inset 0 -2px 3px rgb(2 17 15 / 0.3),
-			inset 0 0 0 1px rgb(255 255 255 / 0.28), 0 1px 3px rgb(0 0 0 / 0.45);
-	}
+		inset 0 1px 1px rgb(255 255 255 / 0.85), inset 0 -1px 1px rgb(15 74 66 / 0.35),
+		0 1px 2px rgb(23 79 71 / 0.25);
 }
