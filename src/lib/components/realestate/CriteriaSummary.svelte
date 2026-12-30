@@ -61,6 +61,7 @@
 		--color-subtle: var(--mw-card-sub);
 		--color-chart-axis: var(--mw-card-sub);
 		--color-flat: var(--mw-card-sub);
+		--color-line: var(--mw-div);
 	}
 	.tx {
 		margin: 0;

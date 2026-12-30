@@ -9,7 +9,7 @@
 @plugin '@tailwindcss/forms';
 /* Skeleton v5 (handoff §19-2, D-1): 프리셋 테마 import 없음 · <html data-theme>는 우리 light|dark 전용 */
 @import '@skeletonlabs/skeleton';
-@import '@skeletonlabs/skeleton-svelte';
+@import './lib/styles/skeleton-svelte-used.css' layer(base);
 @import './lib/styles/skeleton-mowa.css';
 @import './tokens.css' theme(static); /* 컴포넌트 <style>의 var(--color-*)도 쓰므로 모든 토큰 변수를 항상 출력 */
 @import './lib/styles/motion.css';

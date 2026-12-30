@@ -372,8 +372,18 @@
 			display: none;
 		}
 		.cards tr {
-			padding: 12px 14px;
-			border-bottom: 1px solid var(--color-line);
+			padding: 10px 12px;
+			background: var(--mw-w);
+			box-shadow: var(--mw-ws);
+			border-bottom: 0;
+			border-radius: 8px;
+		}
+		.cards tr + tr {
+			margin-top: 8px;
+		}
+		:global(.card.flush) .tbl-wrap:has(.cards) {
+			background: transparent;
+			padding: 0 12px 12px;
 		}
 		.cards tr:last-child {
 			border-bottom: 0;
@@ -403,6 +413,8 @@
 			font-size: var(--text-md);
 			padding-bottom: 6px;
 			text-align: left;
+			border-bottom: 1px solid var(--color-line);
+			margin-bottom: 4px;
 		}
 		.cards td.title-cell::before {
 			display: none;

@@ -407,7 +407,10 @@
 	.plot {
 		position: relative;
 		touch-action: pan-y;
-		border-radius: var(--radius-sm);
+		border-radius: 8px;
+		background: var(--mw-w);
+		box-shadow: var(--mw-ws);
+		padding: 8px 10px;
 	}
 	.plot:focus-visible {
 		outline: 2px solid var(--color-accent);
@@ -422,7 +425,7 @@
 		overflow: visible;
 	}
 	.grid {
-		stroke: var(--color-chart-grid);
+		stroke: var(--mw-div);
 		stroke-width: 1;
 	}
 	.ax {
@@ -497,6 +500,8 @@
 		flex-wrap: wrap;
 		gap: 4px 18px;
 		margin-top: 10px;
+		border-top: 1px solid var(--color-line);
+		padding-top: 10px;
 		font-size: var(--text-sm);
 		color: var(--color-muted);
 	}

@@ -65,7 +65,8 @@
 		margin-top: 8px;
 		padding: 10px 12px;
 		border-radius: var(--radius-sm);
-		background: var(--color-surface-2);
+		background: var(--mw-w);
+		box-shadow: var(--mw-ws);
 	}
 	.tooltip {
 		position: absolute;

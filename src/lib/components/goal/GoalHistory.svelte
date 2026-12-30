@@ -390,6 +390,7 @@
 		--color-subtle: var(--mw-card-sub);
 		--color-chart-axis: var(--mw-card-sub);
 		--color-flat: var(--mw-card-sub);
+		--color-line: var(--mw-div);
 	}
 	.hist-skel {
 		min-height: 120px;
@@ -579,6 +580,7 @@
 		--color-subtle: var(--mw-card-sub);
 		--color-chart-axis: var(--mw-card-sub);
 		--color-flat: var(--mw-card-sub);
+		--color-line: var(--mw-div);
 	}
 	.chk-dlg[open] {
 		display: flex;

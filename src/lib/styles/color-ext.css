@@ -49,6 +49,11 @@
 :root {
 	--mw-stone: radial-gradient(120% 120% at 42% 32%, #d3f1e6, #a9dfcf 45%, #7fc7b5 80%, #5eae9c);
 	--mw-stone-ink: #073f39;
+	/* §41-R7 카드 안쪽 구분(개선안 1): 반투명 잉크 구분선 · 오목한 묶음 면 · 제목 잉크 */
+	--mw-div: light-dark(#073f3926, #ffffff1f);
+	--mw-w: light-dark(#f7fcf9, #0d1922);
+	--mw-ws: inset 0 2px 5px light-dark(#073f3929, #0000006b);
+	--mw-title: light-dark(#073f39, #fff);
 	/* 균일한 1px 링은 위쪽 흰 하이라이트 위에 선을 겹쳐 보이게 해서, 위는 밝은 광택·아래는 쿠션 그림자로 볼록함을 낸다 */
 	--mw-stone-sh:
 		inset 0 1px 1px rgb(255 255 255 / 0.85), inset 0 -1px 1px rgb(15 74 66 / 0.35),

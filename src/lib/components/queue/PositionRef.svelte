@@ -199,7 +199,8 @@
 	.pv {
 		border: 1px solid var(--color-card-line, var(--color-line));
 		border-radius: var(--radius-lg, 16px);
-		background: var(--color-surface-2);
+		background: var(--mw-w);
+		box-shadow: var(--mw-ws);
 		padding: 12px 14px;
 		display: flex;
 		flex-direction: column;

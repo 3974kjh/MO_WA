@@ -222,6 +222,10 @@
 	.bar-chart {
 		position: relative;
 		width: 100%;
+		background: var(--mw-w);
+		box-shadow: var(--mw-ws);
+		border-radius: 8px;
+		padding: 8px 10px;
 		/* SSR 첫 렌더에서도 폭(<480)에 맞는 높이를 CSS로 잡아 CLS를 줄인다 */
 		container-type: inline-size;
 	}

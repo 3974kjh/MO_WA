@@ -580,6 +580,7 @@
 		--color-subtle: var(--mw-card-sub);
 		--color-chart-axis: var(--mw-card-sub);
 		--color-flat: var(--mw-card-sub);
+		--color-line: var(--mw-div);
 	}
 	.hub-box-msg {
 		margin: 0;
@@ -613,6 +614,7 @@
 		--color-subtle: var(--mw-card-sub);
 		--color-chart-axis: var(--mw-card-sub);
 		--color-flat: var(--mw-card-sub);
+		--color-line: var(--mw-div);
 	}
 	@media (min-width: 768px) {
 		.hub-empty {
@@ -747,6 +749,7 @@
 		--color-subtle: var(--mw-card-sub);
 		--color-chart-axis: var(--mw-card-sub);
 		--color-flat: var(--mw-card-sub);
+		--color-line: var(--mw-div);
 	}
 	.gcard[data-st='inactive'] {
 		opacity: 0.82;
@@ -936,6 +939,7 @@
 		--color-subtle: var(--mw-card-sub);
 		--color-chart-axis: var(--mw-card-sub);
 		--color-flat: var(--mw-card-sub);
+		--color-line: var(--mw-div);
 	}
 	.st-dlg::backdrop {
 		background: var(--color-scrim);

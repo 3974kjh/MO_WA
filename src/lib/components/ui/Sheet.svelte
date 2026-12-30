@@ -443,6 +443,7 @@
 		--color-subtle: var(--mw-card-sub);
 		--color-chart-axis: var(--mw-card-sub);
 		--color-flat: var(--mw-card-sub);
+		--color-line: var(--mw-div);
 	}
 	.sheet.open {
 		transform: none;
@@ -573,6 +574,8 @@
 		min-width: 0;
 		font-size: var(--text-lg);
 		line-height: var(--text-lg--line-height);
+		font-weight: 800;
+		color: var(--mw-title);
 	}
 	.back {
 		margin-left: -8px;
@@ -635,9 +638,13 @@
 		opacity: 0;
 		transition: opacity 0.15s;
 	}
+	/* 머리 아래 구분선: 레이아웃을 밀지 않게 border 대신 안쪽 1px 그림자(버튼 높이 측정 테스트 보호) */
+	.sheet-head {
+		box-shadow: inset 0 -1px 0 var(--color-line);
+	}
 	.sheet-head::after {
 		top: 100%;
-		border-top: 1px solid var(--color-line);
+		border-top: 0;
 		background: linear-gradient(var(--sheet-edge), transparent);
 	}
 	.sheet-foot::before {
@@ -673,8 +680,8 @@
 		margin: 0;
 		font-size: var(--text-sm);
 		line-height: 1.25rem;
-		font-weight: 700;
-		color: var(--color-muted);
+		font-weight: 800;
+		color: var(--mw-title);
 	}
 	.sheet-body :global(.sheet-sec:not(:first-child)) {
 		margin-top: 8px;

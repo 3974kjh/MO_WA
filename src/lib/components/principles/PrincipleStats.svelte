@@ -47,6 +47,7 @@
 		--color-subtle: var(--mw-card-sub);
 		--color-chart-axis: var(--mw-card-sub);
 		--color-flat: var(--mw-card-sub);
+		--color-line: var(--mw-div);
 	}
 	@media (max-width: 639px) {
 		.ps {

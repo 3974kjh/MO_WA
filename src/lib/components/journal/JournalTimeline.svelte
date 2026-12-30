@@ -119,6 +119,7 @@
 		--color-subtle: var(--mw-card-sub);
 		--color-chart-axis: var(--mw-card-sub);
 		--color-flat: var(--mw-card-sub);
+		--color-line: var(--mw-div);
 	}
 	.tl-card:hover {
 		background: var(--color-surface-2);
@@ -132,7 +133,8 @@
 		box-shadow: 0 0 0 1px var(--color-line-strong);
 	}
 	.title {
-		font-weight: 600;
+		font-weight: 700;
+		color: var(--mw-title);
 		line-height: 1.4rem;
 	}
 	.mw-sub {

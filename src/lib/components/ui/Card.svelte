@@ -48,8 +48,12 @@
 		justify-content: space-between;
 		gap: 8px;
 		margin-bottom: 12px;
+		border-bottom: 1px solid var(--color-line);
+		padding-bottom: 10px;
 	}
 	.card-title {
+		font-weight: 800;
+		color: var(--mw-title);
 		font-size: var(--text-lg);
 		line-height: var(--text-lg--line-height);
 		letter-spacing: -0.02em;
@@ -67,6 +71,6 @@
 		overflow: hidden;
 	}
 	.flush .card-head {
-		padding: 14px 16px 0;
+		padding: 14px 16px 10px;
 	}
 </style>

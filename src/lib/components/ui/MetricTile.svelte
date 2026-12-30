@@ -74,8 +74,8 @@
 	}
 	.tile-label {
 		font-size: var(--text-sm);
-		font-weight: 500;
-		color: var(--color-muted);
+		font-weight: 700;
+		color: var(--mw-title);
 		display: flex;
 		align-items: center;
 		gap: 6px;
@@ -104,6 +104,8 @@
 	}
 	.tile-foot {
 		margin-top: 8px;
+		border-top: 1px solid var(--color-line);
+		padding-top: 6px;
 		font-size: var(--text-sm);
 		color: var(--color-subtle);
 		display: flex;

@@ -24,6 +24,8 @@
 	.diff {
 		border: 1px solid var(--color-line);
 		border-radius: var(--radius-sm);
+		background: var(--mw-w);
+		box-shadow: var(--mw-ws);
 		overflow: hidden;
 		font-size: var(--text-sm);
 		/* 열 너비를 표 전체에서 한 번만 정하고 행은 subgrid로 따른다(행마다 첫 열 너비가 달라 열이 어긋나던 문제). */
@@ -45,14 +47,14 @@
 		overflow-wrap: anywhere;
 	}
 	.h {
-		background: var(--color-surface-2);
+		background: transparent;
 		color: var(--color-muted);
 		font-weight: 600;
 		font-size: var(--text-xs);
 	}
 	.k {
 		font-weight: 600;
-		background: var(--color-surface-2);
+		background: transparent;
 	}
 	.before {
 		color: var(--color-muted);

@@ -1009,13 +1009,15 @@
 		grid-template-columns: repeat(4, minmax(0, 1fr));
 		gap: 12px;
 		margin-top: 6px;
+		background: var(--mw-w);
+		box-shadow: var(--mw-ws);
+		border-radius: 8px;
+		padding: 10px 12px;
 	}
 	.metrics > div {
 		display: flex;
 		flex-direction: column;
 		gap: 2px;
-		border-top: 1px solid var(--color-line);
-		padding-top: 10px;
 		font-size: var(--text-sm);
 	}
 	.metrics b {

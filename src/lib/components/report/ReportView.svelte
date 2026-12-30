@@ -101,6 +101,7 @@
 
 <style>
 	.report-body {
+		--color-line: var(--mw-div);
 		font-size: var(--text-md);
 		line-height: 1.7rem;
 		max-width: var(--size-prose);
@@ -126,8 +127,8 @@
 	}
 	.part :global(h3) {
 		font-size: var(--text-lg);
-		font-weight: 700;
-		color: var(--color-accent);
+		font-weight: 800;
+		color: var(--mw-title);
 		margin: 28px 0 8px;
 		scroll-margin-top: 84px;
 	}
@@ -233,7 +234,8 @@
 		max-width: 100%;
 		border: 1px solid var(--color-line);
 		border-radius: var(--radius-md);
-		background: var(--color-surface);
+		background: var(--mw-w);
+		box-shadow: var(--mw-ws);
 	}
 	.part :global(.tbl) {
 		width: 100%;
@@ -249,7 +251,7 @@
 		white-space: nowrap;
 	}
 	.part :global(.tbl th) {
-		background: var(--color-surface-2);
+		background: var(--mw-w);
 		font-weight: 700;
 		color: var(--color-label);
 	}
@@ -262,11 +264,11 @@
 		position: sticky;
 		left: 0;
 		z-index: 1;
-		background: var(--color-surface);
+		background: var(--mw-w);
 		transition: box-shadow 0.15s ease;
 	}
 	.part :global(.tbl thead tr > :first-child) {
-		background: var(--color-surface-2);
+		background: var(--mw-w);
 		z-index: 3;
 	}
 	.part :global(.tbl-wrap[data-scrolled] .tbl tr > :first-child) {
@@ -463,7 +465,8 @@
 		grid-template-columns: repeat(3, minmax(0, 1fr));
 	}
 	.part :global(.k) {
-		background: var(--color-surface-2);
+		background: var(--mw-w);
+		box-shadow: var(--mw-ws);
 		border-radius: var(--radius-md);
 		padding: 12px 14px;
 		display: grid;
@@ -789,8 +792,8 @@
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 	}
 	.part :global(.vz-cards.kpi .vz-card) {
-		background: var(--color-surface-2);
-		box-shadow: none;
+		background: var(--mw-w);
+		box-shadow: var(--mw-ws);
 		border-color: transparent;
 	}
 	.part :global(.vz-cards.kpi .vz-card-t) {
@@ -1003,7 +1006,8 @@
 	.part :global(.vz-key) {
 		padding: 12px 14px;
 		border-radius: var(--radius-md);
-		background: var(--color-accent-soft);
+		background: var(--mw-w);
+		box-shadow: var(--mw-ws);
 	}
 	@container rb (min-width: 560px) {
 		.part :global(.vz-cards:not(.wide)) {

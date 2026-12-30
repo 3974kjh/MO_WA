@@ -95,7 +95,10 @@ input[type='checkbox']:disabled { opacity: 0.45; cursor: not-allowed; }
 .chip { min-height: var(--size-touch); }
 
 /* 카드: §41 사용자 채택 B 중간 바둑돌 배경. 상단 별도 선·왼쪽 세로 색선 금지 */
-.card, .tile { background: var(--mw-card-bg); border: 1px solid transparent; box-shadow: var(--mw-card-sh); border-left-width: 1px; --color-muted: var(--mw-card-sub); --color-subtle: var(--mw-card-sub); --color-chart-axis: var(--mw-card-sub); --color-flat: var(--mw-card-sub); }
+.card, .tile { background: var(--mw-card-bg); border: 1px solid transparent; box-shadow: var(--mw-card-sh); border-left-width: 1px; --color-muted: var(--mw-card-sub); --color-subtle: var(--mw-card-sub); --color-chart-axis: var(--mw-card-sub); --color-flat: var(--mw-card-sub); --color-line: var(--mw-div); }
+
+/* §41-R7 카드 안 직접 넣은 제목(설정 등의 h2.mw-h2)도 Card 제목과 같이 굵고 진하게 + 아래 구분선 */
+.card > h2.mw-h2 { font-weight: 800; color: var(--mw-title); border-bottom: 1px solid var(--color-line); padding-bottom: 10px; margin-bottom: 12px; }
 
 /* §41 Primary·Secondary 버튼 안쪽 상단 쿠션 하이라이트(Ghost·위험·비활성은 그대로) */
 .btn.preset-filled-brand:not(:disabled) {

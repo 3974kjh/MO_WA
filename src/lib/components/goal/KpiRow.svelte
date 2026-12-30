@@ -56,6 +56,7 @@
 		--color-subtle: var(--mw-card-sub);
 		--color-chart-axis: var(--mw-card-sub);
 		--color-flat: var(--mw-card-sub);
+		--color-line: var(--mw-div);
 	}
 	.kpis li,
 	.kpis li > :global(.explain-host) {
@@ -63,8 +64,8 @@
 	}
 	.kpi-label {
 		font-size: var(--text-sm);
-		font-weight: 500;
-		color: var(--color-muted);
+		font-weight: 700;
+		color: var(--mw-title);
 	}
 	.kpi-value {
 		margin-top: 6px;

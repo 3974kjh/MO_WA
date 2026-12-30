@@ -1192,6 +1192,7 @@
 		--color-subtle: var(--mw-card-sub);
 		--color-chart-axis: var(--mw-card-sub);
 		--color-flat: var(--mw-card-sub);
+		--color-line: var(--mw-div);
 	}
 	.more,
 	.foot-note {
@@ -1220,7 +1221,8 @@
 		padding: 0 16px 16px;
 	}
 	.t-name {
-		font-weight: 600;
+		font-weight: 800;
+		color: var(--mw-title);
 		overflow-wrap: anywhere;
 		display: flex;
 		flex-wrap: wrap;

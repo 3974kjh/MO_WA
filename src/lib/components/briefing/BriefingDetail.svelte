@@ -199,7 +199,8 @@
 	}
 	.title {
 		font-size: var(--text-xl);
-		font-weight: 700;
+		font-weight: 800;
+		color: var(--mw-title);
 	}
 	.date {
 		color: var(--color-muted);
@@ -240,6 +241,7 @@
 		--color-subtle: var(--mw-card-sub);
 		--color-chart-axis: var(--mw-card-sub);
 		--color-flat: var(--mw-card-sub);
+		--color-line: var(--mw-div);
 	}
 	.adj:hover {
 		background: var(--color-surface-2);
@@ -296,6 +298,10 @@
 		gap: 6px;
 		padding-left: 18px;
 		list-style: disc;
+		background: var(--mw-w);
+		box-shadow: var(--mw-ws);
+		border-radius: 8px;
+		padding: 10px 12px 10px 30px;
 	}
 	.pending {
 		color: var(--color-muted);
@@ -306,7 +312,7 @@
 	}
 	.foot {
 		color: var(--color-subtle);
-		border-top: 1px solid var(--color-line);
+		border-top: 1px solid var(--mw-div);
 		padding-top: 12px;
 	}
 </style>

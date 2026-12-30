@@ -380,3 +380,5 @@ src/
 - [SvelteKit Load](https://svelte.dev/docs/kit/load)
 - [Supabase SSR (SvelteKit)](https://supabase.com/docs/guides/auth/server-side/sveltekit)
 - [Tailwind CSS v4 @theme](https://tailwindcss.com/docs/theme)
+
+> §41-R7 (2026-12-30, 사용자 채택 카드 안쪽 구분 개선안 1): B 중간 바둑돌 배경 위에서 카드 안 구분이 묻히지 않게 한다. 카드 안 구분선은 반투명 잉크색(`--mw-div`: 라이트 #073f39 15%, 다크 흰색 12%)을 쓰고, 카드 제목·지표 라벨은 더 굵고 진하게(`--mw-title`) 하며 Card 제목 아래에 구분선을 둔다. 카드 안 항목 묶음(홈 지표, 모바일 보유 종목 카드, 차트 그림 영역, 리포트 표·핵심 상자, 시트 안 비교표 등)은 평평하게 오목한 면(`--mw-w`/`--mw-ws`: 라이트 밝은 민트, 다크 어두운 남색)으로 묶는다. 바둑돌 배경은 카드 바깥면에만 두고 카드 안쪽 면은 평평하게 한다. 홈 초기 번들 여유를 위해 skeleton-svelte CSS는 실제 쓰는 토스트 규칙만(`skeleton-svelte-used.css`) 가져온다.
