@@ -47,10 +47,15 @@
 		list-style: none;
 		margin: 0;
 		padding: 0;
-		background: var(--color-surface);
-		border: 1px solid var(--color-line);
+		background: var(--mw-card-bg);
+		border: 1px solid transparent;
 		border-radius: var(--radius-md);
 		overflow: hidden;
+		box-shadow: var(--mw-card-sh);
+		--color-muted: var(--mw-card-sub);
+		--color-subtle: var(--mw-card-sub);
+		--color-chart-axis: var(--mw-card-sub);
+		--color-flat: var(--mw-card-sub);
 	}
 	.list > li {
 		border-bottom: 1px solid var(--color-line);

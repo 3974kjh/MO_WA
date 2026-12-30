@@ -382,10 +382,14 @@
 		align-content: start;
 		min-width: 0;
 		padding: 16px;
-		background: var(--color-surface);
-		border: 1px solid var(--color-card-line);
+		background: var(--mw-card-bg);
+		border: 1px solid transparent;
 		border-radius: var(--radius-md);
-		box-shadow: var(--shadow-card);
+		box-shadow: var(--mw-card-sh);
+		--color-muted: var(--mw-card-sub);
+		--color-subtle: var(--mw-card-sub);
+		--color-chart-axis: var(--mw-card-sub);
+		--color-flat: var(--mw-card-sub);
 	}
 	.hist-skel {
 		min-height: 120px;
@@ -565,12 +569,16 @@
 		max-height: calc(100dvh - 32px);
 		margin: auto;
 		padding: 0;
-		border: 1px solid var(--color-card-line);
+		border: 1px solid transparent;
 		border-radius: var(--radius-lg);
-		background: var(--color-surface);
+		background: var(--mw-card-bg);
 		color: var(--color-text);
-		box-shadow: var(--shadow-pop);
+		box-shadow: var(--mw-card-in), var(--shadow-pop);
 		overflow: hidden;
+		--color-muted: var(--mw-card-sub);
+		--color-subtle: var(--mw-card-sub);
+		--color-chart-axis: var(--mw-card-sub);
+		--color-flat: var(--mw-card-sub);
 	}
 	.chk-dlg[open] {
 		display: flex;

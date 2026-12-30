@@ -737,8 +737,13 @@
 		align-items: end;
 		padding: 18px 20px;
 		border-radius: var(--radius-md);
-		background: var(--color-surface);
-		border: 1px solid var(--color-line);
+		background: var(--mw-card-bg);
+		border: 1px solid transparent;
+		box-shadow: var(--mw-card-sh);
+		--color-muted: var(--mw-card-sub);
+		--color-subtle: var(--mw-card-sub);
+		--color-chart-axis: var(--mw-card-sub);
+		--color-flat: var(--mw-card-sub);
 	}
 	.net {
 		display: flex;

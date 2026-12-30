@@ -1363,11 +1363,15 @@
 	.adv-details {
 		min-width: 0;
 		max-width: 100%;
-		border: 1px solid var(--color-card-line);
+		border: 1px solid transparent;
 		border-radius: var(--radius-md);
-		background: var(--color-surface);
-		box-shadow: var(--shadow-card);
+		background: var(--mw-card-bg);
+		box-shadow: var(--mw-card-sh);
 		padding: 0;
+		--color-muted: var(--mw-card-sub);
+		--color-subtle: var(--mw-card-sub);
+		--color-chart-axis: var(--mw-card-sub);
+		--color-flat: var(--mw-card-sub);
 	}
 	.adv-summary {
 		list-style: none;
@@ -1438,11 +1442,15 @@
 		width: min(400px, calc(100vw - 32px));
 		margin: auto;
 		padding: 20px;
-		border: 1px solid var(--color-card-line);
+		border: 1px solid transparent;
 		border-radius: var(--radius-lg);
-		background: var(--color-surface);
+		background: var(--mw-card-bg);
 		color: var(--color-text);
-		box-shadow: var(--shadow-pop);
+		box-shadow: var(--mw-card-in), var(--shadow-pop);
+		--color-muted: var(--mw-card-sub);
+		--color-subtle: var(--mw-card-sub);
+		--color-chart-axis: var(--mw-card-sub);
+		--color-flat: var(--mw-card-sub);
 	}
 	.dirty-dlg::backdrop {
 		background: var(--color-scrim);

@@ -39,10 +39,14 @@
 <style>
 	.ps {
 		padding: 16px 20px;
-		background: var(--color-surface);
-		border: 1px solid var(--color-card-line, var(--color-line));
+		background: var(--mw-card-bg);
+		border: 1px solid transparent;
 		border-radius: var(--radius-md);
-		box-shadow: var(--shadow-card);
+		box-shadow: var(--mw-card-sh);
+		--color-muted: var(--mw-card-sub);
+		--color-subtle: var(--mw-card-sub);
+		--color-chart-axis: var(--mw-card-sub);
+		--color-flat: var(--mw-card-sub);
 	}
 	@media (max-width: 639px) {
 		.ps {

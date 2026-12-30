@@ -374,11 +374,15 @@
 		display: flex;
 		gap: 10px;
 		align-items: flex-start;
-		background: var(--color-surface);
-		border: 1px solid var(--color-line);
+		background: var(--mw-card-bg);
+		border: 1px solid transparent;
 		border-radius: var(--radius-lg);
 		padding: 10px 12px;
-		box-shadow: var(--shadow-card);
+		box-shadow: var(--mw-card-sh);
+		--color-muted: var(--mw-card-sub);
+		--color-subtle: var(--mw-card-sub);
+		--color-chart-axis: var(--mw-card-sub);
+		--color-flat: var(--mw-card-sub);
 	}
 	.part :global(.fs-n),
 	.part :global(.fs-qm) {
@@ -762,10 +766,14 @@
 		display: grid;
 		gap: 4px;
 		align-content: start;
-		background: var(--color-surface);
-		border: 1px solid var(--color-line);
+		background: var(--mw-card-bg);
+		border: 1px solid transparent;
 		border-radius: var(--radius-md);
-		box-shadow: var(--shadow-card);
+		box-shadow: var(--mw-card-sh);
+		--color-muted: var(--mw-card-sub);
+		--color-subtle: var(--mw-card-sub);
+		--color-chart-axis: var(--mw-card-sub);
+		--color-flat: var(--mw-card-sub);
 	}
 	.part :global(.vz-card-t) {
 		font-weight: 700;
@@ -910,10 +918,14 @@
 	.part :global(.vz-cmp-col) {
 		min-width: 0;
 		padding: 12px 14px;
-		border: 1px solid var(--color-line);
+		border: 1px solid transparent;
 		border-radius: var(--radius-lg);
-		background: var(--color-surface);
-		box-shadow: var(--shadow-card);
+		background: var(--mw-card-bg);
+		box-shadow: var(--mw-card-sh);
+		--color-muted: var(--mw-card-sub);
+		--color-subtle: var(--mw-card-sub);
+		--color-chart-axis: var(--mw-card-sub);
+		--color-flat: var(--mw-card-sub);
 	}
 	.part :global(.vz-cmp-h) {
 		display: flex;

@@ -94,8 +94,8 @@ input[type='checkbox']:disabled { opacity: 0.45; cursor: not-allowed; }
 .badge > svg { width: 0.875rem; height: 0.875rem; }
 .chip { min-height: var(--size-touch); }
 
-/* 카드: Skeleton card 는 반경만 → 우리 카드 = 흰 면 + 연한 2층 그림자, 테두리 없음(다크만 7% 선). 왼쪽 세로 색선 금지 */
-.card { background: var(--color-surface); border: 1px solid var(--color-card-line); box-shadow: var(--shadow-card); border-left-width: 1px; }
+/* 카드: §41 사용자 채택 B 중간 바둑돌 배경. 상단 별도 선·왼쪽 세로 색선 금지 */
+.card, .tile { background: var(--mw-card-bg); border: 1px solid transparent; box-shadow: var(--mw-card-sh); border-left-width: 1px; --color-muted: var(--mw-card-sub); --color-subtle: var(--mw-card-sub); --color-chart-axis: var(--mw-card-sub); --color-flat: var(--mw-card-sub); }
 
 /* §41 Primary·Secondary 버튼 안쪽 상단 쿠션 하이라이트(Ghost·위험·비활성은 그대로) */
 .btn.preset-filled-brand:not(:disabled) {

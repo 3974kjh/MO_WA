@@ -84,13 +84,13 @@ describe('NavLoading 렌더·접근성', () => {
 		}
 	});
 
-	it('메뉴 이름(.name)은 13px·500·muted — 디자이너 v1.8이 참조하는 클래스', () => {
+	it('메뉴 이름(.name)은 13px·500·카드 안 muted — 디자이너 v1.8이 참조하는 클래스', () => {
 		render(NavLoading, { name: '종목', step: 's' });
 		const n = getComputedStyle(document.querySelector('.name')!);
 		expect(n.fontSize).toBe('13px');
 		expect(n.fontWeight).toBe('500');
 		const probe = document.createElement('i');
-		probe.style.color = 'var(--color-muted)';
+		probe.style.color = 'var(--mw-card-sub)';
 		document.body.append(probe);
 		expect(n.color).toBe(getComputedStyle(probe).color);
 		probe.remove();

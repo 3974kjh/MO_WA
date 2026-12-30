@@ -426,10 +426,10 @@
 		display: flex;
 		flex-direction: column;
 		overflow: hidden;
-		background: var(--color-surface);
+		background: var(--mw-card-bg);
 		color: var(--color-text);
 		border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-		box-shadow: var(--shadow-sheet);
+		box-shadow: var(--mw-card-in), var(--shadow-sheet);
 		z-index: 70;
 		transform: translateY(105%);
 		visibility: hidden;
@@ -439,6 +439,10 @@
 			opacity var(--mw-dur-2) var(--mw-ease-in),
 			visibility 0s var(--mw-dur-2);
 		outline: none;
+		--color-muted: var(--mw-card-sub);
+		--color-subtle: var(--mw-card-sub);
+		--color-chart-axis: var(--mw-card-sub);
+		--color-flat: var(--mw-card-sub);
 	}
 	.sheet.open {
 		transform: none;
@@ -561,7 +565,7 @@
 		gap: 8px;
 		padding: 12px 16px;
 		position: relative;
-		background: var(--color-surface);
+		background: transparent;
 		z-index: 2;
 	}
 	.title {
@@ -604,7 +608,7 @@
 		display: flex;
 		gap: 8px;
 		flex-wrap: wrap;
-		background: var(--color-surface);
+		background: transparent;
 		padding: 12px 16px max(16px, var(--inset-b));
 	}
 	.sheet-foot :global(.btn) {

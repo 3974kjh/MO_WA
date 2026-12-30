@@ -280,15 +280,19 @@
 
 <style>
 	.qi {
-		background: var(--color-surface);
-		border: 1px solid var(--color-card-line);
+		background: var(--mw-card-bg);
+		border: 1px solid transparent;
 		border-radius: var(--radius-md);
-		box-shadow: var(--shadow-card);
+		box-shadow: var(--mw-card-sh);
 		padding: 16px;
 		min-width: 0;
 		display: flex;
 		flex-direction: column;
 		gap: 10px;
+		--color-muted: var(--mw-card-sub);
+		--color-subtle: var(--mw-card-sub);
+		--color-chart-axis: var(--mw-card-sub);
+		--color-flat: var(--mw-card-sub);
 	}
 	.q-head {
 		display: flex;

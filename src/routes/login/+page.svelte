@@ -389,11 +389,15 @@
 			min-height: max-content; /* v1.7.4: 0fr+stretch 에서 긴 알림이 카드 밖으로 넘치지 않게 */
 			margin: 0;
 			max-width: none;
-			background: var(--color-surface);
-			border: 1px solid var(--color-card-line);
+			background: var(--mw-card-bg);
+			border: 1px solid transparent;
 			border-radius: var(--radius-container);
-			box-shadow: var(--shadow-card);
+			box-shadow: var(--mw-card-sh);
 			padding: 36px 32px;
+			--color-muted: var(--mw-card-sub);
+			--color-subtle: var(--mw-card-sub);
+			--color-chart-axis: var(--mw-card-sub);
+			--color-flat: var(--mw-card-sub);
 		}
 		.lg-panel .lg-foot {
 			margin-top: auto;
@@ -434,7 +438,7 @@
 		margin: 28px 0 0;
 		padding: 0;
 		display: grid;
-		gap: 4px;
+		gap: 10px;
 		max-width: 30rem;
 	}
 	.feat li {
@@ -442,7 +446,14 @@
 		grid-template-columns: 40px minmax(0, 1fr);
 		column-gap: 14px;
 		align-items: center;
-		padding: 10px 0;
+		padding: 10px 12px;
+		border-radius: var(--radius-md);
+		background: var(--mw-card-bg);
+		box-shadow: var(--mw-card-sh);
+		--color-muted: var(--mw-card-sub);
+		--color-subtle: var(--mw-card-sub);
+		--color-chart-axis: var(--mw-card-sub);
+		--color-flat: var(--mw-card-sub);
 	}
 	.fi {
 		width: 40px;

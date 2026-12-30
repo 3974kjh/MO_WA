@@ -304,8 +304,6 @@
 		gap: 8px;
 	}
 	.tile {
-		background: var(--color-surface);
-		border: 1px solid var(--color-line);
 		border-radius: var(--radius-md);
 		padding: 14px 12px;
 		min-width: 0;

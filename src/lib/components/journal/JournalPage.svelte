@@ -783,10 +783,14 @@
 		display: flex;
 		flex-direction: column;
 		overflow: hidden;
-		background: var(--color-surface);
-		border: 1px solid var(--color-card-line, var(--color-line));
+		background: var(--mw-card-bg);
+		border: 1px solid transparent;
 		border-radius: var(--radius-md);
-		box-shadow: var(--shadow-card);
+		box-shadow: var(--mw-card-sh);
+		--color-muted: var(--mw-card-sub);
+		--color-subtle: var(--mw-card-sub);
+		--color-chart-axis: var(--mw-card-sub);
+		--color-flat: var(--mw-card-sub);
 	}
 	.np {
 		margin-bottom: 16px;
@@ -809,7 +813,7 @@
 		flex: none;
 		padding: 8px 12px;
 		border-top: 1px solid var(--color-line);
-		background: var(--color-surface);
+		background: transparent;
 	}
 	.sfnav {
 		flex: 0 0 calc(100% + 32px);

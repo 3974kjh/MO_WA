@@ -230,11 +230,16 @@
 		min-height: 64px;
 		min-width: 0;
 		padding: 12px 16px;
-		border: 1px solid var(--color-line);
+		border: 1px solid transparent;
 		border-radius: var(--radius-md);
-		background: var(--color-surface);
+		background: var(--mw-card-bg);
 		color: inherit;
 		text-decoration: none;
+		box-shadow: var(--mw-card-sh);
+		--color-muted: var(--mw-card-sub);
+		--color-subtle: var(--mw-card-sub);
+		--color-chart-axis: var(--mw-card-sub);
+		--color-flat: var(--mw-card-sub);
 	}
 	.adj:hover {
 		background: var(--color-surface-2);

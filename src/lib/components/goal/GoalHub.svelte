@@ -572,10 +572,14 @@
 		gap: 12px;
 		justify-items: start;
 		padding: 20px;
-		background: var(--color-surface);
-		border: 1px solid var(--color-card-line);
+		background: var(--mw-card-bg);
+		border: 1px solid transparent;
 		border-radius: var(--radius-md);
-		box-shadow: var(--shadow-card);
+		box-shadow: var(--mw-card-sh);
+		--color-muted: var(--mw-card-sub);
+		--color-subtle: var(--mw-card-sub);
+		--color-chart-axis: var(--mw-card-sub);
+		--color-flat: var(--mw-card-sub);
 	}
 	.hub-box-msg {
 		margin: 0;
@@ -601,10 +605,14 @@
 		display: grid;
 		gap: 16px;
 		padding: 20px;
-		background: var(--color-surface);
-		border: 1px solid var(--color-card-line);
+		background: var(--mw-card-bg);
+		border: 1px solid transparent;
 		border-radius: var(--radius-md);
-		box-shadow: var(--shadow-card);
+		box-shadow: var(--mw-card-sh);
+		--color-muted: var(--mw-card-sub);
+		--color-subtle: var(--mw-card-sub);
+		--color-chart-axis: var(--mw-card-sub);
+		--color-flat: var(--mw-card-sub);
 	}
 	@media (min-width: 768px) {
 		.hub-empty {
@@ -730,11 +738,15 @@
 		min-width: 0;
 		min-height: 196px;
 		overflow: hidden;
-		background: var(--color-surface);
-		border: 1px solid var(--color-card-line);
+		background: var(--mw-card-bg);
+		border: 1px solid transparent;
 		border-radius: var(--radius-md);
-		box-shadow: var(--shadow-card);
+		box-shadow: var(--mw-card-sh);
 		transition: box-shadow 150ms var(--ease-out);
+		--color-muted: var(--mw-card-sub);
+		--color-subtle: var(--mw-card-sub);
+		--color-chart-axis: var(--mw-card-sub);
+		--color-flat: var(--mw-card-sub);
 	}
 	.gcard[data-st='inactive'] {
 		opacity: 0.82;
@@ -915,11 +927,15 @@
 		width: min(380px, calc(100vw - 32px));
 		margin: auto;
 		padding: 18px;
-		border: 1px solid var(--color-card-line);
+		border: 1px solid transparent;
 		border-radius: var(--radius-lg);
-		background: var(--color-surface);
+		background: var(--mw-card-bg);
 		color: var(--color-text);
-		box-shadow: var(--shadow-pop);
+		box-shadow: var(--mw-card-in), var(--shadow-pop);
+		--color-muted: var(--mw-card-sub);
+		--color-subtle: var(--mw-card-sub);
+		--color-chart-axis: var(--mw-card-sub);
+		--color-flat: var(--mw-card-sub);
 	}
 	.st-dlg::backdrop {
 		background: var(--color-scrim);

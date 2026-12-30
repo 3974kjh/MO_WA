@@ -7,16 +7,28 @@
  * 상승·하락 색은 오르내림에만 쓴다(굵은 강조·라벨에는 쓰지 않음 — 오르내림으로 오해하지 않게).
  */
 :root {
+	--mw-card-bg: radial-gradient(120% 120% at 42% 32%, #fbfefc, #e8f6ef 45%, #dcf1e7 80%, #d3ece2);
+	--mw-card-in: inset 0 -14px 24px -10px rgb(23 79 71 / 0.12);
+	--mw-card-sh: var(--mw-card-in), 0 3px 6px rgb(16 65 56 / 0.06), 0 8px 20px rgb(16 65 56 / 0.1);
+	--mw-card-sub: #414c59;
 	--color-emph: #0a5a55;
 	--color-label: #6a3fa8;
 	--color-flat: var(--color-muted);
 }
 :root[data-theme='dark'] {
+	--mw-card-bg: radial-gradient(120% 120% at 42% 32%, #22353d, #1a2b34 45%, #14222d 80%, #101c27);
+	--mw-card-in: inset 0 -14px 24px -10px rgb(0 0 0 / 0.2);
+	--mw-card-sh: var(--mw-card-in), 0 3px 6px rgb(0 0 0 / 0.3), 0 9px 20px rgb(0 0 0 / 0.34);
+	--mw-card-sub: #b4bec9;
 	--color-emph: #7fe0d5;
 	--color-label: #c3a6f2;
 }
 @media (prefers-color-scheme: dark) {
 	:root:not([data-theme='light']):not([data-theme='dark']) {
+		--mw-card-bg: radial-gradient(120% 120% at 42% 32%, #22353d, #1a2b34 45%, #14222d 80%, #101c27);
+		--mw-card-in: inset 0 -14px 24px -10px rgb(0 0 0 / 0.2);
+		--mw-card-sh: var(--mw-card-in), 0 3px 6px rgb(0 0 0 / 0.3), 0 9px 20px rgb(0 0 0 / 0.34);
+		--mw-card-sub: #b4bec9;
 		--color-emph: #7fe0d5;
 		--color-label: #c3a6f2;
 	}

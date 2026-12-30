@@ -53,9 +53,14 @@
 		margin-bottom: 8px;
 		padding: 4px 4px 4px 12px;
 		min-height: 52px;
-		border: 1px solid var(--color-line);
+		border: 1px solid transparent;
 		border-radius: var(--radius-md, 12px);
-		background: var(--color-surface);
+		background: var(--mw-card-bg);
+		box-shadow: var(--mw-card-sh);
+		--color-muted: var(--mw-card-sub);
+		--color-subtle: var(--mw-card-sub);
+		--color-chart-axis: var(--mw-card-sub);
+		--color-flat: var(--mw-card-sub);
 	}
 	.tx {
 		margin: 0;

@@ -108,13 +108,17 @@
 		width: 100%;
 		min-height: 56px;
 		text-align: left;
-		background: var(--color-surface);
+		background: var(--mw-card-bg);
 		color: var(--color-text);
-		border: 1px solid var(--color-card-line, var(--color-line));
+		border: 1px solid transparent;
 		border-radius: var(--radius-md);
 		padding: 12px 14px;
-		box-shadow: var(--shadow-card);
+		box-shadow: var(--mw-card-sh);
 		cursor: pointer;
+		--color-muted: var(--mw-card-sub);
+		--color-subtle: var(--mw-card-sub);
+		--color-chart-axis: var(--mw-card-sub);
+		--color-flat: var(--mw-card-sub);
 	}
 	.tl-card:hover {
 		background: var(--color-surface-2);
