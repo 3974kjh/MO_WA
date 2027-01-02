@@ -370,7 +370,12 @@
 		{#if mode === 'flow'}<p class="foot">합계는 입력한 값, 없으면 예정 금액으로 더해요.</p>{/if}
 	{/if}
 
-	<div class="save" class:on={dirtyCount > 0} aria-live="polite">
+	<div
+		class="save"
+		class:on={dirtyCount > 0}
+		aria-live="polite"
+		data-scrolltop-hide={dirtyCount > 0 ? '' : undefined}
+	>
 		<span class="cnt"
 			>{#if dirtyCount > 0}<b class="num">{dirtyCount}</b>칸 바뀜 · 아직 저장 안 됨{:else}바뀐 칸이
 				없어요{/if}</span

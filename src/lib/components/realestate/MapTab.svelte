@@ -470,6 +470,7 @@
 	class="rm"
 	bind:this={rootEl}
 	data-view={effView}
+	data-scrolltop-hide={effView === 'map' ? '' : undefined}
 	data-fallback={fallback ? '1' : undefined}
 	data-legend={legendOpen ? 'open' : undefined}
 	data-state={failReason ?? mapStatus}

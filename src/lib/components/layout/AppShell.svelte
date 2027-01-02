@@ -18,6 +18,7 @@
 	import NavInvest from './NavInvest.svelte';
 	import NavItem from './NavItem.svelte';
 	import TopBar from './TopBar.svelte';
+	import ScrollTop from './ScrollTop.svelte';
 	import {
 		ACCOUNT_NAV,
 		ALL_NAV,
@@ -174,6 +175,8 @@
 		<Ellipsis size={22} strokeWidth={1.8} aria-hidden="true" />더보기
 	</button>
 </nav>
+
+<ScrollTop blocked={moreOpen} />
 
 {#if MoreSheet}
 	<MoreSheet open={moreOpen} {current} onclose={() => (moreOpen = false)} />

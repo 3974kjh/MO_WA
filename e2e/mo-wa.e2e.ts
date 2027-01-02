@@ -87,5 +87,6 @@ test.describe('MO_WA auth and dashboard shell', () => {
 		await expect(page.getByLabel('이메일', { exact: true })).toBeVisible();
 		await expect(page.getByLabel('비밀번호', { exact: true })).toBeVisible();
 		await expect(page.getByRole('button', { name: '로그인' })).toBeVisible();
+		await expect(page.getByTestId('scroll-top')).toHaveCount(0);
 	});
 });
