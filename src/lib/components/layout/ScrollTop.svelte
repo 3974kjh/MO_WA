@@ -3,7 +3,7 @@
 	 * 맨 위로 버튼. 전체 페이지는 window(문서)가 스크롤한다. 표·목록·시트의 내부 스크롤은 무시한다.
 	 * 시트·대화상자·지도·하단 저장 바가 보이면 CSS(:has)로 숨긴다.
 	 */
-	import ArrowUp from '@lucide/svelte/icons/arrow-up';
+	import ChevronUp from '@lucide/svelte/icons/chevron-up';
 
 	let { blocked = false }: { blocked?: boolean } = $props();
 	let visible = $state(false);
@@ -59,7 +59,7 @@
 	data-testid="scroll-top"
 	onclick={toTop}
 >
-	<ArrowUp size={22} strokeWidth={1.8} aria-hidden="true" focusable="false" />
+	<ChevronUp size={24} strokeWidth={1.8} aria-hidden="true" focusable="false" />
 </button>
 
 <style>
